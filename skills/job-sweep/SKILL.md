@@ -115,6 +115,9 @@ The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `application-email` when the card already has the channel). Roles to keep only as a record go to
 `opportunity-log` as opportunity-only.
 
+When the profile keeps an **Application queue**, the roles that fit go there instead, one file per
+run, and `job-apply` takes them in a run of its own — the sweep never applies.
+
 ## What this skill never does
 
 - Apply, message, create an account or log in
