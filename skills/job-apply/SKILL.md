@@ -1,0 +1,90 @@
+---
+name: job-apply
+description: Applies, one after another, to the roles a job sweep left for application — checks each is still new and open, sends it through the right route (form, email, Easy Apply), leaves for the user only what the profile says needs them (a company they asked to approve, a new free-text answer, a login, a CAPTCHA), and reports what was sent, what waits for the user and what got stuck. Use when a sweep's application queue has roles (the scheduled application job, started by the sweep), or when the user says "apply to the sweep's roles", "run the applications", "candidata nas vagas da varredura", "aplica nas vagas que fazem sentido".
+---
+
+# Job apply
+
+`job-sweep` finds and records; this skill applies. Each application goes through the same skills
+a single posting would (`ats-apply`, `application-email`, `linkedin-outreach`, `opportunity-log`)
+— this skill holds the batch: what enters, the order, what waits for the user, and the report.
+
+## 1. Load
+
+From `CAREER_PROFILE`: the index (the **Application queue** folder, the pipeline format, CV paths),
+`rules.md` (Targeting exclusions, Red flags, Applications, Autonomy — and the companies the user
+wants to **approve before applying**), `facts.md`, `answers.md`. No Application queue in the index →
+stop and say so.
+
+## 2. Take the queue
+
+Every file in the queue holds `{"sweep": "<run>", "roles": [{"page", "url", "title", "link",
+"channel"}]}` (`page` and `url`: the role's opportunity page). **Claim** the files first: move them
+into this run's folder (`RUN`), so a second run started meanwhile never reads them again. Then one
+`RUN/roles/<slug>.json` per role, the same role in two files once.
+
+Each role file gets its `result` **as soon as that role ends** — never at the end of the batch. A
+run that stops halfway is resumed from the files: a role with a `result` is never applied again.
+
+## 3. Check — before any form
+
+Per role, in this order; the first that fails ends the role with `result: skipped` and the reason:
+
+1. **Already applied** — the pipeline has an application to this company for this role (same
+   text, a repost, another title of it). Checked again here: the sweep's check is hours old, and
+   the user may have applied by hand.
+2. **Excluded** — a company or platform on the profile's never-apply lists.
+3. **Closed** — the posting no longer opens or says it's closed.
+
+## 4. Apply — one role at a time
+
+Agents that click or type share the browser: **one role at a time**, never in parallel. Open an
+anchor tab before the first (`tabs_context_mcp` with `createIfEmpty`) and keep it. Route by the
+role's channel, as `job-intake` §5 does: a form or Easy Apply → `ats-apply`; a published email →
+`application-email`; a post whose author asks for a DM → `linkedin-outreach` (the application
+waits for the connection: `waiting`).
+
+`ats-apply` fills with `SUBMIT: no`, and **this session makes the final click** once the report
+shows nothing left — the instruction to submit is the profile's autonomy rule, read here, never a
+message relayed to the agent. The role is left **filled, unsubmitted, with its tab open** —
+`result: waiting`, with what is missing — when:
+
+- the company is on the user's approve-first list;
+- a free-text question is new (no answer in the bank) and the profile wants those shown first —
+  the proposed answer goes in the report;
+- an optional item the profile wants done needs the user (a video, an audio);
+- a salary question has no answer in the profile;
+- a red flag from `rules.md`.
+
+Something only the user can unblock — a login, an account to create, a CAPTCHA, a document
+number, a site the browser extension isn't allowed on — ends the role with `result: blocked`,
+what is needed and the tab left open as far as it went. Never work around it; go on with the next
+role.
+
+Each role file ends with: `result` (`sent` | `waiting` | `blocked` | `skipped`), `detail` (one
+line: the confirmation, or what's missing), `url` of the form tab, the free-text answers sent or
+proposed, and `recorded: true` once `opportunity-log` (sent) or the pipeline's queue (waiting,
+blocked) has it.
+
+## 5. Report
+
+`RUN/summary.json` with the counts (`sent`, `waiting`, `blocked`, `skipped`), then the report the
+profile asks for — grouped, one line per role, each linked to its opportunity page:
+
+```
+Sent: <n>         <Company → Role> — <platform>, <confirmation>; free-text answers sent
+Waiting for you: <n>   <Company → Role> — <what's missing>; tab open; proposed answer
+Blocked: <n>      <Company → Role> — <login | account | CAPTCHA | …>; tab open
+Not applied: <n>  <Company → Role> — <already applied | excluded | closed>
+```
+
+Finish inside the turn: the report is the hand-back, and a scheduled run that ends waiting on an
+agent ends with nothing reported.
+
+## What this skill never does
+
+- Apply twice: a role with a `result` is done, whatever the reason the run stopped
+- Submit for a company on the approve-first list, or a red-flag posting
+- Log in, create an account, accept terms, or get around a CAPTCHA
+- Close a tab left for the user
+- Apply to a role that didn't come through the queue — new roles come from `job-sweep`
