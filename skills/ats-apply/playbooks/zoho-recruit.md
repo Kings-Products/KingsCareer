@@ -16,6 +16,6 @@
   A level can't be changed later: remove the tag and add it again.
 - **Education and experience:** "Add" / "Add More" blocks with Title, Company, Summary
   (`form_input`), and dates in custom lists (not `<select>`): click the field, type to filter
-  ("Feb", "2023"), **click the option** (Enter doesn't select). "I currently work here"
+  ("<Mon>", "<YYYY>"), **click the option** (Enter doesn't select). "I currently work here"
   disables the end date.
 - Confirmation: "Success!".

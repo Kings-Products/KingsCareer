@@ -222,7 +222,7 @@ JSON file:
   "deferred_properties": {"Currency": "JPY"},
   "relations": {"opportunity": "Opportunity", "process": "Process"},
   "application": {"properties": {"Title": "…", "Status": "Applied", "date:Sent on:start": "2026-10-07", "date:Sent on:is_datetime": 0, "…": "…"}, "body": "<h2 color=\"blue_bg\">\nAnswers sent\n</h2>\n\n…"},
-  "processo": null,
+  "process": null,
   "new_options": [{"database": "applications", "column": "Platform", "option": "Recruitee"}],
   "replace_body": false
 }
@@ -235,7 +235,7 @@ JSON file:
 - `relations`: the Application's relation property names, from the Names table — the writer sets
   them with these keys.
 - `application` (or `null`); the writer adds the relation to the opportunity itself.
-- `processo`: the URL of the process page when the application became a process, else `null`.
+- `process`: the URL of the process page when the application became a process, else `null`.
 
 ## Processes (optional)
 

@@ -53,6 +53,7 @@ Fill the right column. A skill that finds a setting empty **asks you** — it ne
 | Source access names (how your sources page writes each access) | `API · Page · Browser · Browser (login)` |
 | Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | `discovery/` |
 | Site notes (selectors, traps and quirks of specific job sites and company careers pages) | `sites.md` (or any notes file) |
+| Application queue (folder where `job-sweep` leaves the roles that fit and `job-apply` takes them; `none` → the sweep only reports) | `none` (e.g. `queue/`) |
 
 ## How the plugin uses this profile
 

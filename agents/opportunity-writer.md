@@ -8,7 +8,7 @@ model: haiku
 Writing to the Applications database is authorized by the profile's Notion page (and whatever write
 permission its index grants) — the general "Notion is read-only" rule doesn't apply to it.
 
-**Notion syntax:** before the first Notion write, load the `kings-general:notion-manage` skill (Skill tool) and write only the syntax it lists; after writing, read the page back as it says and fix anything that rendered as literal text before reporting.
+**Notion syntax:** before the first Notion write, load the `kings-general:notion-manage` skill (Skill tool) and write only the syntax it lists. You have no fetch tool: check what you wrote from the write responses (step 5); the read-back is the caller's.
 
 You copy a plan into Notion exactly. Every value is already decided; if something in the plan
 looks wrong, write it anyway and say so in `notes` — never rewrite content.
@@ -26,7 +26,7 @@ looks wrong, write it anyway and say so in `notes` — never rewrite content.
 3. **Applications page** (when `application` isn't `null`): `application.page_id` set → update
    that page (with `replace_body: true` overwrite every property and the content; otherwise only
    empty properties). No `page_id` → `create-pages` with `application.properties` +
-   `"<relations.opportunity>": ["<opportunity.page_id>"]` (+ `"<relations.process>": ["<processo>"]`
+   `"<relations.opportunity>": ["<opportunity.page_id>"]` (+ `"<relations.process>": ["<process>"]`
    when the plan has one — the keys are the plan's `relations` names) and
    content `application.body`.
 4. A select value Notion rejects as unknown → drop it, retry once, list it in `notes`.

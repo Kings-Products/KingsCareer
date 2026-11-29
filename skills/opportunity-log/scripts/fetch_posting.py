@@ -18,7 +18,7 @@ block per line, inside a synced block (Notion connector syntax: kings-general's 
 --unavailable-text gives it.
 
 Supported: Greenhouse (boards, and company pages that carry the job id as ?gh_jid= or at the end of the path), Lever, Ashby,
-Gupy (job pages and the portal's /job/<base64> links), InHire, Capgemini, Phenom job pages, GitHub issues, Hacker News comments,
+Gupy (job pages and the portal's /job/<base64> links), InHire, WordPress careers sites with the /wp-json/llm/v1/jobs/<slug> route, Phenom job pages, GitHub issues, Hacker News comments,
 Comeet, Personio,
 SmartRecruiters, Recruitee, Workday, Oracle Cloud HCM, Eightfold, JazzHR (applytojob.com), Himalayas, amazon.jobs, LinkedIn job pages (the logged-out jobs-guest endpoint) and
 any page that embeds the posting as schema.org JSON-LD (Teamtailor and many careers sites). LinkedIn posts need a session and are
@@ -504,11 +504,13 @@ def inhire(url):
     }
 
 
-def capgemini(url):
-    match = re.search(r"capgemini\.com/(?:[a-z-]+/)?jobs/([^/?#]+)", url)
+def wordpress_jobs(url):
+    # WordPress careers sites that expose each posting at /wp-json/llm/v1/jobs/<slug>; a site
+    # without that route answers 404 or HTML, which raises and lets the next reader try.
+    match = re.search(r"^(https?://[^/]+)/(?:[a-z-]+/)?jobs/([^/?#]+)", url)
     if not match:
         return None
-    data = json.loads(get(f"https://www.capgemini.com/wp-json/llm/v1/jobs/{match.group(1)}"))
+    data = json.loads(get(f"{match.group(1)}/wp-json/llm/v1/jobs/{match.group(2)}"))
     sections = data.get("sections") or []
     text = "\n".join(
         (f"**{part['heading']}**\n" if part.get("heading") else "") + (part.get("content") or "") for part in sections
@@ -516,7 +518,7 @@ def capgemini(url):
     if not text:
         return None
     return {
-        "source": "capgemini",
+        "source": "wordpress-jobs",
         "title": data.get("title"),
         "location": data.get("location"),
         "posted_at": (data.get("date_published") or data.get("last_updated") or "")[:10] or None,
@@ -718,7 +720,7 @@ def main():
     sys.exit(2)
 
 
-FETCHERS = (lever, ashby, linkedin_job, gupy, inhire, capgemini, github_issue, hacker_news, comeet, personio, smartrecruiters,
+FETCHERS = (lever, ashby, linkedin_job, gupy, inhire, wordpress_jobs, github_issue, hacker_news, comeet, personio, smartrecruiters,
             recruitee, workday, oracle_hcm, amazon_jobs, himalayas, jazzhr, eightfold, greenhouse, phenom, json_ld)
 
 

@@ -26,7 +26,7 @@ listed at the top of the step. UK flows have no Self Identify step.
 - **One dropdown per JS call:** looping over several with `await`s can hit the CDP timeout.
 - **Website URL fields:** Tab out (blur) before "Save", or they come back empty on Review.
 - **School and Field of Study** (selectinputs): the input's value stays empty once picked; check
-  the parent's text. "Computer Science" may exist only as "Computer and Information Science".
+  the parent's text. A field of study may exist only under a broader name (e.g. "<Field> and Information Science").
 - **Gender** can be a multiselect chip instead of a dropdown.
 
 ## Autofill traps

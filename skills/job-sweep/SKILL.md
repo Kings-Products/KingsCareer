@@ -1,6 +1,6 @@
 ---
 name: job-sweep
-description: Sweeps the candidate's job sources — aggregators, curated lists, talent platforms, company boards, ATS-domain searches — for open roles that match the profile, drops what is closed or already in the pipeline, and reports the new ones. Use when the user says "run the job search", "sweep the job sites", "any new roles this week", "faz a busca de vagas", or when the profile's sweep frequency says a run is due. Never applies: the user picks, and each pick goes to job-intake.
+description: Sweeps the candidate's job sources — aggregators, curated lists, talent platforms, company boards, ATS-domain searches — for open roles that match the profile, drops what is closed or already in the pipeline, and reports the new ones. Use when the user says "run the job search", "sweep the job sites", "any new roles this week", "faz a busca de vagas", or when the profile's sweep frequency says a run is due. Never applies: the user picks and each pick goes to job-intake — or, when the profile keeps an Application queue, the roles that fit are queued for job-apply.
 ---
 
 # Job sweep
@@ -116,7 +116,18 @@ The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `opportunity-log` as opportunity-only.
 
 When the profile keeps an **Application queue**, the roles that fit go there instead, one file per
-run, and `job-apply` takes them in a run of its own — the sweep never applies.
+run, and `job-apply` takes them in a run of its own — the sweep never applies. The queue file is
+`<queue>/<run>.json`:
+
+```json
+{"sweep": "<run id>", "roles": [
+  {"page": "<opportunity page id>", "url": "<opportunity page URL>", "title": "<Company → Role>",
+   "link": "<posting / ATS link>", "channel": "form | email | easy-apply | dm"}
+]}
+```
+
+`page` and `url` point to the role's opportunity page (recorded before the role is queued);
+`channel` is the route `job-intake` §5 would take.
 
 ## What this skill never does
 

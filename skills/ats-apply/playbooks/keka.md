@@ -11,7 +11,7 @@ with the user (CAPTCHA, consent checkbox, "Apply Now").
 - Text: native value setter + `input`/`change`/`blur`. Native `<select>`: value + `change`.
   No custom dropdowns.
 - Names: `firstName`, `middleName`, `lastName`, `email`, `mobilePhone.countryCode` (select; codes
-  repeat, match the exact text "+55"), `mobilePhone.number`, `gender`,
+  repeat, match the exact text "+<code>"), `mobilePhone.number`, `gender`,
   `standardFields.nationality.answer`, `standardFields.dateOfBirth.answer` (read-only datepicker),
   `workExperience.years` + `workExperience.months`, `currentSalary.currency` +
   `currentSalary.amount`, `expectedSalary.currency` (read-only, USD) + `expectedSalary.amount`,

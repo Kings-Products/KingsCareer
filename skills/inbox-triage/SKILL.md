@@ -21,7 +21,7 @@ invitations, tests and anything with a deadline.
 |---|---|---|
 | **Rejection** | "not moving forward", "other candidates", "não seguiremos" | `status` → `rejected` |
 | **Confirmation** | "application received", "thank you for applying", ATS no-reply | `status` → `confirmed` (only if the row is `sent`) |
-| **Process** | interview slot, test link, screening, "next steps" | `status` → `in-process`, next step with the **deadline** |
+| **Process** | interview slot, test link, screening, "next steps" | `status` → `in-process`, next step with the **deadline**; with a Processes database in the profile's Notion page, hand the email to `process-log` (it creates or updates the process page) |
 | **Action for the user** | activate account, verify email, complete profile, sign a form | `queue` row, owner = user |
 | **Recruiter message** (a person writing) | a real name, a question | Hand to `reply-drafter`; don't answer here |
 | **Noise** | newsletters, platform marketing, "your profile is incomplete" from a platform the user dropped | Nothing |

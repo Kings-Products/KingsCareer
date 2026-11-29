@@ -7,8 +7,9 @@ base data come from the Gupy profile, which the user maintains.
   (some common skills don't exist in Gupy's catalog), language level. The phone lives in the
   account settings, not in the form.
 - The posting's own questions (additional data, disability, institution) from the answer bank.
-- **"Finalizar candidatura"** is the submit: with autonomy granted, the agent clicks it; the
-  dashboard then shows the stage (e.g. "Currículo 1/5").
+- **"Finalizar candidatura"** is the submit: the agent stops with it visible (`SUBMIT: no`) and
+  the main session makes the final click (`ats-apply` §3); the dashboard then shows the stage
+  (e.g. "Currículo 1/5").
 - Each application sends a confirmation email.
 
 ## Steps and traps

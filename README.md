@@ -34,7 +34,7 @@ Flow, autonomy, requirements and setup: [wiki](https://github.com/Kings-Platform
 | [`source-sweeper`](agents/source-sweeper.md) | Agent | Sonnet. Reads a group of sources, confirms each role is open through the ATS API, applies the targeting, returns cards |
 | [`source-validator`](agents/source-validator.md) | Agent | Sonnet. One source: climbs the ladder ATS API → feed / embedded data → HTML → the page's own calls, tests the method with curl and counts it against the page |
 | [`linkedin-reader`](agents/linkedin-reader.md) | Agent | Sonnet. Read-only LinkedIn pages for `source-discovery`: recruiter connections, every employer of a recruiter, a company's website |
-| [`form-filler`](agents/form-filler.md) | Agent | Fills and submits one ATS form from a playbook and resolved answers |
+| [`form-filler`](agents/form-filler.md) | Agent | Fills one ATS form from a playbook and resolved answers, stopping before the submit — the final click is `ats-apply`'s |
 | [`profile-filler`](agents/profile-filler.md) | Agent | Sonnet. Maps or fills one platform's profile editor section by section, saves and reads back; never deletes or publishes |
 | [`cv-tailor`](agents/cv-tailor.md) | Agent | Sonnet. Tailors the CV to one posting from the base CV's keyword report — only facts already in the master CV or the facts file; builds and re-checks the PDF |
 | [`cv-match-reviewer`](agents/cv-match-reviewer.md) | Agent | Haiku. Final check of a tailored CV: each missing or near term → add (where, which fact), ignore (context only) or honest gap |

@@ -19,11 +19,12 @@ caller decides; you report.
   pipeline check). Not given → every link is `NEW`; the caller dedupes
 - `SINCE` — only roles posted or updated after this date matter
 - `ATS_LIST` (API groups) — the path to `job-sweep/scripts/ats_list.py`, used by the API procedure below
-- `CARDS_DIR` and `CARD_FORMAT` (optional) — when given, you also write one JSON file per role kept
-  into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields), **including the
-  posting's literal text** in `description`; `FETCH` (the `fetch_posting.py` path) gives it as `text`
-  for supported ATSs, and a text read in the browser goes in as read. One file per role, named by
-  its slug; never overwrite a file another sweeper wrote
+- `CARDS_DIR`, `CARD_FORMAT` and `FETCH` (optional, together) — when given, you also write one JSON
+  file per role kept into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields),
+  **including the posting's literal text** in `description`; `FETCH` (the `fetch_posting.py` path)
+  gives it as `text` for supported ATSs, and a text read in the browser goes in as read. One file
+  per role, named by its slug; never overwrite a file another sweeper wrote. Not given (the
+  default) → the cards go inline, under `cards:` in your output
 
 ## API sources — the exact procedure
 
@@ -52,16 +53,17 @@ browser, no WebFetch, no judgement beyond what each step says.
    page, and use it as the card's link and for this check. Run `KNOWN` (when given) on every remaining
    link, all at once, quoting each one. `KNOWN` → count it, no card. Only `NEW`
    links go on. Two links of the same posting (the aggregator and the ATS) are one card.
-4. **Text.** For each `NEW` link run `FETCH` (`fetch_posting.py <link>`). Its `text` is the card's
+4. **Text** — only when `CARDS_DIR` is given; otherwise skip to step 5. For each `NEW` link run
+   `FETCH` (`fetch_posting.py <link>`). Its `text` is the card's
    `description`, literal: the posting's own words, never an aggregator's summary. No text (an
    error, an empty page) → no card; count it with the reason and the link, so the caller can read
    it another way. A posting whose company is hidden or whose text is a placeholder ("lorem
    ipsum", a paywall teaser) is not a card.
-5. **Date.** The posting's **first publication** date: `posted_at` from the fetched text wins over
-   the list's date, which is often the last update. Older than the caller's window (about two
+5. **Date.** The posting's **first publication** date: `posted_at` from the fetched text (when
+   step 4 ran) wins over the list's date, which is often the last update. Older than the caller's window (about two
    months) → drop, even when the list shows a recent update. No date anywhere → keep, and say so.
-6. **Card.** Write one file per posting into `CARDS_DIR`, with the "found" fields of `CARD_FORMAT`:
-   company = the employer named in the posting (the source's company for a company board; never
+6. **Card.** With `CARDS_DIR`: write one file per posting into it, with the "found" fields of
+   `CARD_FORMAT`. Without it: one entry under `cards:` in the **Output** below. Either way: company = the employer named in the posting (the source's company for a company board; never
    the aggregator's name); role = the title as written; link = the ATS link from step 3;
    date = the date from step 5. Never overwrite a file that already exists.
 7. **Source line.** `ok, <pages read>/<total> pages, <total> read, <n> matched, <n> cards` — or `partial (<read>/<total> pages: <why>)` / `nothing new` / `down (<why>)`.

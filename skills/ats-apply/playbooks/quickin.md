@@ -8,7 +8,7 @@ CAPTCHA seen. Final button: "Finish".
 
 - Text inputs (`#name`, `#salary`, `#email`, `#input-questio-job_question_<id>`): native value
   setter + `input`/`change`/`blur`.
-- `#salary` has a currency mask: type the plain amount; it shows as "$20,000.00" whatever the
+- `#salary` has a currency mask: type the plain amount; it shows as "$12,345.00" whatever the
   currency. The amount is what counts.
 - Radios — screening `radio-yes-questio-job_question_<id>` / `radio-no-questio-job_question_<id>`,
   gender (`#male`…), diversity `diversity-<race|sexual_orientation|gender_identity>-option-<n>`:
@@ -21,7 +21,7 @@ CAPTCHA seen. Final button: "Finish".
 
 No `name`. The country is a flag button defaulting to "+1": real click → click the "Buscar
 código" search input (it doesn't take focus by itself) → type the country → click its row
-("Brasil - BR (+55)"). Then real-click the number input, type the digits, Tab. The search box
+("<Country> - <ISO code> (+<code>)"). Then real-click the number input, type the digits, Tab. The search box
 keeps its text; harmless, but it shows up in a read-back of all text inputs. Filter the country
 list out of `find` results — it inflates the output.
 

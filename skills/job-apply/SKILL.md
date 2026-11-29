@@ -18,8 +18,8 @@ stop and say so.
 
 ## 2. Take the queue
 
-Every file in the queue holds `{"sweep": "<run>", "roles": [{"page", "url", "title", "link",
-"channel"}]}` (`page` and `url`: the role's opportunity page). **Claim** the files first: move them
+Every file in the queue has the shape `job-sweep` §6 defines (a `sweep` id and its `roles`, each
+with its opportunity page, link and channel). **Claim** the files first: move them
 into this run's folder (`RUN`), so a second run started meanwhile never reads them again. Then one
 `RUN/roles/<slug>.json` per role, the same role in two files once.
 

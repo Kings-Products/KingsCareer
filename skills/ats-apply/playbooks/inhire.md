@@ -10,7 +10,7 @@ questionnaire.
   country/city and a referral radio on some boards. Brazilian boards add a **CPF** field: the
   user's, always (`pending`).
 - Real click by ref + keyboard `type` works. The salary field formats digits as currency: type
-  the plain number and read the result (`20000` → `R$ 20.000,00`).
+  the plain number and read the result (`12345` → `R$ 12.345,00`).
 - **Phone country** defaults to +1: open the selector, type the country, scroll and click the
   exact entry (`find "<Country> +<code>"`); then type the number again — changing the country
   clears it.

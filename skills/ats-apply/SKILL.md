@@ -36,6 +36,7 @@ From the application URL:
 | `icims.com` | [icims](playbooks/icims.md) |
 | `/careers/apply?pid=` on `explore.jobs.*` / `careers.*` (Eightfold) | [eightfold](playbooks/eightfold.md) |
 | `*.homerun.co` | [homerun](playbooks/homerun.md) |
+| `wellfound.com/jobs` | [wellfound](playbooks/wellfound.md) |
 | `people-ksa.com` | [people-ksa](playbooks/people-ksa.md) |
 | `docs.google.com/forms` / `forms.gle` | [google-forms](playbooks/google-forms.md) |
 | `linkedin.com/jobs/view` with Easy Apply (only when the profile's rules allow it) | [linkedin-easy-apply](playbooks/linkedin-easy-apply.md) |
@@ -49,10 +50,11 @@ profile's site notes for that specific site.
 
 1. `CAREER_PROFILE` → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
    `rules.md`.
-2. **Map the form's questions first** — through the agent, never by reading the page here. Call
-   `form-filler` with `SUBMIT: map`: it opens the form, lists every field and question with what
-   matched the profile and what didn't, types nothing, and returns. The answers are resolved
-   **here**, never improvised there.
+2. **The form's questions** come from the agent, never from reading the page here. The usual run
+   needs no separate map: the `SUBMIT: no` call in §3 fills what the profile covers and returns the
+   unmatched questions. `SUBMIT: map` (lists every field, types nothing) is optional — for a form
+   worth seeing whole before anything is typed (a long Workday flow, a first form on a new site).
+   Either way the answers are resolved **here**, never improvised there.
 3. For each question: the answer from `answers.md`; a free-text question from its "already
    answered" table; a new free-text question → write it from `facts.md` (summary, stories) and
    **show it to the user** before sending, unless the profile's autonomy says otherwise. A

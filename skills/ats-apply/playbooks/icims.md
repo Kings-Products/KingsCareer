@@ -45,7 +45,7 @@ first row has no remove anchor.
 - Selects with a `<name>_icimsDropdown` combobox (pronouns, state, school, country, Yes/No
   questions) load their options lazily and need real clicks: `scrollIntoView`, add the iframe's
   rect to the element's rect to get screen coordinates, click. Long lists have a search box (type,
-  wait ~2 s, Down, Return); search without accents fails ("Paulo" works, "Sao Paulo" doesn't).
+  wait ~2 s, Down, Return); a search that drops an accent fails — type a part of the name with no accented letter ("rich" finds "Zürich", "Zurich" doesn't).
   Short lists have no search box: click the option itself — typing leaks into the last focused
   dropdown, and a select filled earlier can silently change. Read every dropdown back at the end.
 - Required status sits in `aria-required` on the combobox anchor, not on the `<select>`.

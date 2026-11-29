@@ -46,10 +46,10 @@ The skills fill the placeholders and change nothing else.
 
 ```
 Hi {first_name}!
-I'm an iOS dev with 7+ years of experience (5+ in Swift), focused on performance and
-architecture in large-scale apps. Fluent in English, experienced as a tech lead and mentor.
-I'm exploring new iOS opportunities.
-Thanks! :)
+I'm a backend engineer with 6+ years of experience (4+ in Go), focused on reliability and
+distributed systems. Fluent in English, experienced as a tech lead.
+I'm exploring new opportunities.
+Thanks!
 ```
 
 ## Example: `email.en.html`

@@ -18,7 +18,7 @@ No account or password. Required: first name, surname, email, mobile phone.
 - Field names: `Resource.*`, `History[i].*`, `References[i].*`. The LinkedIn field is
   `Resource.otherphone`.
 - Text fields: native value setter + `input`/`change`/`blur`. Selects: plain `.value` + `change`.
-- Dates are read-only flatpickr inputs (`d M Y`): `el._flatpickr.setDate('01 Feb 2023', true, 'd M Y')`.
+- Dates are read-only flatpickr inputs (`d M Y`): `el._flatpickr.setDate('01 Jan 2020', true, 'd M Y')`.
   Month/year only in the profile → day `01`.
 - Only 3 employment rows: list the most relevant roles; say which one was left out.
 - Uploads use Dropzone with 3 hidden `input[type=file]`, one file per input. The inputs read

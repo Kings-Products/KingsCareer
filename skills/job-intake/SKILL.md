@@ -16,7 +16,7 @@ decide from memory.
 | Reading the posting | `job-screener` agent — the session never reads the page itself |
 | Duplicate check, fit, route | This session, with the profile's rules |
 | Executing the route | `ats-apply`, `application-email`, `linkedin-outreach` |
-| Recording | `pipeline-keeper` agent, once per posting |
+| Recording | `opportunity-log` (Notion pipeline) or the `pipeline-keeper` agent (markdown), once per posting |
 
 ## 1. Load the profile
 

@@ -33,6 +33,6 @@ empty and goes to the user as pending.
 
 ## Submit
 
-The final click is the user's: the browser tool's permission check blocks submitting an application
-on the user's behalf, and the playbook never works around it. Leave the tab on the preview, with
-everything read back, and report.
+The agent never makes the final click (`SUBMIT: no`): leave the tab on the preview, with
+everything read back, and report. The main session makes the click (`ats-apply` §3) under the
+user's approval; a permission check that blocks it goes back to the user, never around it.

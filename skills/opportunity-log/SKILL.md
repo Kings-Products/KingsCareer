@@ -28,7 +28,7 @@ applications log. No Notion page in the profile → stop: this profile keeps its
 | `DESCRIPTION_FILE` | Only when the caller already holds the text (a post's body read earlier, a saved copy) |
 | `APPLICATION` | The run that just applied, or a pointer into the applications log: its row and its detail section. None when the user saves a posting for someone else |
 
-The writer checks for duplicates; a posting already complete in Notion can simply be skipped.
+The analyst checks for duplicates; a posting already complete in Notion can simply be skipped.
 
 ## 3. Hand off
 

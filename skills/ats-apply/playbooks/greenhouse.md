@@ -81,7 +81,7 @@ extension, or fills the form themselves.
 
 ## Field traps (20/10/2026)
 
-- **Phone country** is a react-select whose options read like "Brazil+55"; an option filter on
+- **Phone country** is a react-select whose options read like "<Country>+<code>" (e.g. "Canada+1"); an option filter on
   `/\+\d+$/` hides exactly those. Real click on the control, type the country name, real click on
   the single filtered option. **Never press Enter** in it: it triggers form validation and leaves
   stale red errors ("Select a country", "Please enter your location") that don't block the submit.

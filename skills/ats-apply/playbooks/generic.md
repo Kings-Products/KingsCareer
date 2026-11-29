@@ -55,7 +55,8 @@ the postal code. Delete extras from the last row up; fix the rest from the facts
 
 ## Submit and confirm
 
-- Cookie banners can cover the submit button: decline non-essential, then submit.
+- The final click is the main session's (`ats-apply` §3): with `SUBMIT: no` the agent stops with
+  the submit button visible. Cookie banners can cover it: decline non-essential first.
 - Confirmation is a page (`/confirmation`, `/thanks`, `?success`, a "Success" box) or an
   email minutes later. Quote what was seen.
 - A "verify you are human" after submit is the user's.
@@ -64,4 +65,5 @@ the postal code. Delete extras from the last row up; fix the rest from the facts
 
 Account creation and login · CAPTCHA · document numbers (national ID, tax ID, passport) ·
 background-check and veracity certifications · contract notices · any question with no
-answer in the bank · the Submit itself, when the profile doesn't grant autonomy.
+answer in the bank · the approval of the Submit, when the profile doesn't grant autonomy (the click
+itself is the main session's, never the agent's unless `SUBMIT: yes`).

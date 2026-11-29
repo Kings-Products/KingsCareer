@@ -1,7 +1,7 @@
 ---
 name: opportunity-analyst
 description: Reads one job posting and its application record, decides everything the Notion pipeline needs and writes the shareable Opportunities page itself — posting data, overview, official contact and the posting's literal text in a synced block — then leaves the private Applications page to the opportunity-writer agent through a plan file. Gets the text through fetch_posting.py (or its own browser tab). Called by the opportunity-log skill, one posting per call.
-tools: Read, Write, Bash, Grep, mcp__claude_ai_Notion__notion-search, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-create-pages, mcp__claude_ai_Notion__notion-update-page, mcp__claude_ai_Gmail__get_message, mcp__claude_ai_Gmail__get_thread, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__find, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__tabs_close_mcp, Skill
+tools: Read, Write, Bash, mcp__claude_ai_Notion__notion-search, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-create-pages, mcp__claude_ai_Notion__notion-update-page, mcp__claude_ai_Gmail__get_message, mcp__claude_ai_Gmail__get_thread, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__find, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__tabs_close_mcp, Skill
 model: sonnet
 ---
 
@@ -100,7 +100,7 @@ Follow the profile's property rules and mapping rules, from evidence only:
   date wins the posted date, and a more specific value replaces a vaguer one (a post naming the
   contract type over one saying only "3 months"); add its author to Contact when the contact rule
   allows.
-- `processo`: when the record shows a selection process, search the processes data source for the
+- `process`: when the record shows a selection process, search the processes data source for the
   company and put that page's URL; otherwise `null`.
 
 ## 3. Write the Opportunities page
@@ -140,7 +140,7 @@ exists: put its id and content in the plan.
 The shape the profile defines: `opportunity.page_id` (the page you wrote), `deferred_properties`,
 `relations` (the Application's relation names from the Names table), `application` (with `page_id`
 when an Applications page already exists — read it from the Opportunities page's relation to it),
-`processo`, `new_options`. Validate it parses
+`process`, `new_options`. Validate it parses
 (`python3 -c "import json;json.load(open(...))"`).
 
 ## Output

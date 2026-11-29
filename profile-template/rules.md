@@ -54,6 +54,9 @@ What a posting must be, or must not be, for the plugin to act on it:
 | Easy Apply submitted by the AI | `yes` / `no — the user clicks` |
 | Tailored CV (a copy of the master CV adjusted to each posting) | `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
 | Cover letter | `always when the field exists` / `only when required` / `never` |
+| Companies to approve before applying (filled, left unsubmitted for you) | `none` / company names |
+| New free-text answers (no answer in the bank) | `show first` / `send` |
+| Optional items (video, audio) | `skip` / `leave for me` |
 
 ## Red flags — stop and show the user before sending
 
