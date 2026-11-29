@@ -24,8 +24,8 @@ Resolve `CAREER_PROFILE` (named-paths order of the global instructions). Read it
 `rules.md`. Nothing resolves → stop and ask where the profile is; never run without rules.
 
 From the index take `Target roles` (for the screener), the pipeline format (`notion` or
-markdown) and the outreach and queue paths — each `pipeline-keeper` call gets the one for its
-event.
+markdown) and the outreach and queue tables (a file, or the pipeline command that keeps
+them) — each `pipeline-keeper` call gets the one for its event.
 
 ## 2. Screen
 

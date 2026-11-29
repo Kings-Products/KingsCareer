@@ -33,7 +33,9 @@ Show the vetted list only when the profile asks for it (`rules.md` → Autonomy)
 
 ## 3. Budget
 
-Count the Outreach rows of kind `invite` in the **last 7 days**. Remaining = budget − count.
+Count the Outreach rows of kind `invite` in the **last 7 days** (when the index names a pipeline
+command for the Outreach table: `<command> list outreach --since 7 --kind invite`). Remaining =
+budget − count.
 Send up to the remaining; the rest goes to the pipeline Queue as `queued: quota`, with the
 slug, language and the date it can go.
 

@@ -44,8 +44,8 @@ Fill the right column. A skill that finds a setting empty **asks you** — it ne
 | Pipeline format | `markdown table` (or `csv`, `notion`) |
 | Applications table | `pipeline.md` (or a pre-existing log; the keeper appends in its columns) — with `notion`: the Notion page below |
 | Notion page (with `Pipeline format: notion`) | `notion.md` |
-| Outreach table (the weekly budget is counted here) | `pipeline.md` |
-| Queue table | `pipeline.md` |
+| Outreach table (the weekly budget is counted here) | `pipeline.md` — or a pipeline command that keeps it in a database (`add`, `status`, `list`: see the `pipeline-keeper` agent) |
+| Queue table | `pipeline.md` — or the same pipeline command |
 | LinkedIn weekly invitation budget you want to respect | `80` |
 | Sources page (job sources to sweep and how often) | `sources.md` |
 | Sources command (creates and updates sources, used by `source-check`; `none` → the skill edits the sources page by hand) | `none` (e.g. a script that takes a JSON list with `access`, `how`, `notes`, `create`) |

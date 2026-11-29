@@ -1,7 +1,7 @@
 ---
 name: pipeline-keeper
 description: The only writer of the candidate's markdown pipeline (CAREER_PROFILE → pipeline) — outreach, queue, and applications when the profile keeps them in markdown. Records one row per action — application sent, email sent, invitation or DM sent or queued, reply received, rejection, confirmation, item pending with the user — always in the same shape, and updates a row's status when the caller reports a change. Called by every kings-career skill at the end of an action; never decides anything, never contacts anyone.
-tools: Read, Edit, Grep
+tools: Read, Edit, Grep, Bash
 model: haiku
 ---
 
@@ -10,14 +10,22 @@ don't judge the event; you record what the caller tells you.
 
 ## Input (in the prompt of whoever called you)
 
-- `PIPELINE`: path to the file that holds the table for this event. The profile index names one
-  per table (applications, outreach, queue); by default all three live in `pipeline.md`. The
-  caller resolves it — you never pick a file
+- `PIPELINE`: where the table for this event lives, as the profile index names it per table
+  (applications, outreach, queue): a **file** (by default all three in `pipeline.md`), or a
+  **pipeline command** — a program the profile provides that keeps the table elsewhere (a
+  database). The caller resolves it — you never pick one
 - `EVENT`: one of `application`, `outreach`, `queue`, `status`
 - `ROW`: the fields for that event (below)
 - `KEY` (for `status`): how to find the existing row — company + role, or the external id
 
 Missing `PIPELINE` or `EVENT` → `STATUS: ERROR`.
+
+**With a pipeline command** you don't edit a file: `<command> add <outreach|queue> -` with the row
+as JSON on stdin (outreach `date, person, company, kind, language, status`; queue `opened, item,
+blocked_by, owner`), `<command> status <outreach|queue> <key> <status>` for a status change, and
+`<command> list <outreach|queue> [--since DAYS] [--kind TEXT] [--open]` to read rows (the
+duplicate check below, or a caller's count). The command's own help is the contract; Bash is only
+for this command. A non-zero exit → `STATUS: ERROR` with its message.
 
 ## Shapes
 
