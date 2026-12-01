@@ -1,6 +1,6 @@
 ---
 name: source-check
-description: Validates a job source before it enters the sweep, and re-validates the ones already there — finds whether a script can read its openings through a public API or feed, plain HTML, or only a browser (API first, browser last), tests it, and records the source with that access and the exact method. Use when the user says "add this source", "new job board", "here's a site with jobs", "check if this site has an API", "revalidate the sources", "can we read X without the browser"; when job-intake gets a posting from a site that isn't a source yet; when job-sweep finds a source it couldn't read; and when source-discovery hands over the companies it found.
+description: Validates a job source before it enters the sweep, and re-validates the ones already there — finds whether a script can read its openings through a public API or feed, plain HTML, or only a browser (API first, browser last), tests it, and records the source with that access and the exact method. Use when the user says "add this source", "new job board", "here's a site with jobs", "check if this site has an API", "revalidate the sources", "can we read X without the browser"; when job-intake gets a posting from a site that isn't a source yet; when job-sweep finds a source it couldn't read; and when source-discovery hands over the companies it found. Also runs the profile's source queue — the leads a batch left for the browser: "process the source queue", "validate the pending sources", "valida as fontes pendentes", or a scheduled run.
 ---
 
 # Source check
@@ -16,6 +16,8 @@ updates rows, with its keys and the access options, when the profile has one), a
 itself. Two ways to record, decided here:
 
 - **Command** — the index names one: the entries below go to it as a JSON list.
+- **Source queue** — when the index names one: the folder where leads that still need the browser
+  wait for a queue run (§3b, §3c). None → their browser pass happens in this run.
 - **By hand** — no command (`none` or empty): this skill edits the sources page itself, one row per
   source in the page's own table and columns, the method in its "how" column or in the row's notes.
 
@@ -47,7 +49,44 @@ an empty tab group, and with it the tabs of the agents still running.
 
 **Company leads go in batches**: one validator per ~20 leads (`LEADS`, curl only), not one per
 company — a lead is mostly a few requests, and a batch of 100 one-company agents would cost several
-times more. A lead that comes back `needs-browser` is validated again on its own, as a `SOURCE`.
+times more.
+
+**The browser pass is part of the check, never optional.** A lead that comes back `needs-browser`,
+or that a batch couldn't read with `curl` (a Cloudflare challenge, a 403), is validated again on its
+own, as a `SOURCE`, with the browser — a real browser often opens what `curl` can't, and its rung 4
+may still find an API call to replay. With a **Source queue** in the profile, don't do it in this
+run: add the lead to the queue (§3b) and finish — a long run (an application, a sweep) shouldn't
+wait on it. Without one, do it now. Either way the report never ends with a browser pass undone.
+
+## 3b. Queue a lead
+
+One JSON file per lead in the queue folder, `<queue>/<company-slug>.json` (one file each, so
+callers running in parallel never clash and a stopped run loses nothing):
+
+```json
+{"name": "<company>", "website": "<site>", "careers_url": "<listing, when found>",
+ "linkedin": "<company page, when known>", "tried": "<what curl saw: challenge, 403, empty HTML…>",
+ "queued": "<YYYY-MM-DD> by <caller>", "attempts": 0}
+```
+
+A company already queued keeps its file (update `tried`). Say in the caller's report how many
+leads went to the queue.
+
+## 3c. Run the queue
+
+When asked to process the queue, or as a scheduled job:
+
+1. List the queue folder (not `failed/`). A `results.json` there is a run that stopped before
+   recording: record it first (step 4). No lead files → say so in one line and stop.
+2. Open the **anchor tab** (above) and launch one `source-validator` per lead, as a `SOURCE` (name,
+   `careers_url` or website, `tried` as what the caller already knows), **up to 4 at a time**, each
+   in its own tab; launch the next as one returns.
+3. As each returns, append its entry (§4) to `<queue>/results.json`. A validator that errored or
+   wrote nothing leaves no entry and its file gets `attempts` + 1; at 3 attempts the file moves to
+   `<queue>/failed/` and the report names it.
+4. Record `results.json` once, at the end (§4: the command and the pull). Only then delete the
+   queue files of the leads it holds, and `results.json` itself — a stop before this point loses
+   nothing.
 
 ## 4. Record
 
@@ -94,6 +133,8 @@ page, then read the rows back to check every new or changed source is there. A m
 stays as it was, with the reason in `notes`.
 
 ## Output
+
+A queue run starts with `Queue: <n> leads · <n> recorded · <n> not created · <n> left (failed)`.
 
 ```
 <Source>: <verdict> — <access> (<evidence>) <created | updated | unchanged>
