@@ -1,6 +1,6 @@
 ---
 name: job-sweep
-description: Sweeps the candidate's job sources — aggregators, curated lists, talent platforms, company boards, ATS-domain searches — for open roles that match the profile, drops what is closed or already in the pipeline, and reports the new ones. Use when the user says "run the job search", "sweep the job sites", "any new roles this week", "faz a busca de vagas", or when the profile's sweep frequency says a run is due. Never applies: the user picks and each pick goes to job-intake — or, when the profile keeps an Application queue, the roles that fit are queued for job-apply.
+description: Sweeps the candidate's job sources — aggregators, curated lists, talent platforms, company boards, ATS-domain searches — for open roles that match the profile, drops what is closed or already in the pipeline, and reports the new ones. Use when the user says "run the job search", "sweep the job sites", "any new roles this week", "faz a busca de vagas", or when the profile's sweep frequency says a run is due. Never applies: the user picks and each pick goes to job-intake — or, when the profile keeps an Application queue, the roles that fit are queued for job-apply. Also resumes a scheduled sweep that stopped midway on the usage limit or credits: "resume the sweep", "continue the sweep", "the sweep stopped", "retoma a varredura", "continua a varredura de onde parou".
 ---
 
 # Job sweep
@@ -129,9 +129,19 @@ run, and `job-apply` takes them in a run of its own — the sweep never applies.
 `page` and `url` point to the role's opportunity page (recorded before the role is queued);
 `channel` is the route `job-intake` §5 would take.
 
+## Resume a stopped sweep
+
+A scheduled sweep that hit the plan's usage limit is **paused**, not lost: its run folder and its
+report stay as they were. When the user asks to resume it, don't sweep in this session and don't
+start a new run — that would read every source again and open a second report. Run the profile's
+**Sweep resume command** (in the index): it continues the same run in the background, from the
+phase it stopped in. Say what it printed, and that the report updates as it goes. No such command
+in the profile → say so; resuming needs a scheduler that keeps the run.
+
 ## What this skill never does
 
 - Apply, message, create an account or log in
 - Report a role without checking it is still open
 - Count a role as new without the pipeline check
+- Start a new sweep to make up for a paused one
 - Keep a source's quirks in its own memory — they go to the sources page or the catalog
