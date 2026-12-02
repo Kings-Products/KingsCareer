@@ -40,7 +40,13 @@ Notion page for the property rules, then fill the card's "enriched" fields as `C
 them (the field names `CARD_FORMAT` uses — overview in the profile's language, must-haves,
 contact, model, country, location, seniority, contract, currency, pay, technologies, sector,
 restriction, status) — from the text only, with the same evidence rules as a page. Unknown →
-`null`. Set `verdict` to `new` unless the text shows the role is outside the profile's target (the
+`null`. **Work mode and seniority are never left unknown when the posting states them:** keep a value
+the card already has (a script may have set it); otherwise read the title, the header, the location
+and the whole text — "hybrid", "N days in the office", "on-site", "remote", a level in the title
+("Mid/Senior" reaches Senior; "Engineer II" is mid-level) or the years asked. Wording that points
+both ways (the card's `hint` lists the snippets) is decided from those snippets. Still unknown and
+the card has a link → open it (`python3 -I SCRIPT <link>`: its `location` often carries the
+employer's workplace type) before writing `null`. Set `verdict` to `new` unless the text shows the role is outside the profile's target (the
 sources page's target rule) or older than the sources page's freshness (then `skip`, with the
 reason in `notes`). Write the card back and validate it parses. Output:
 `STATUS: CARD_READY | SKIP`, `card: <path>`, `notes`. Sections 1–4 below don't apply.
