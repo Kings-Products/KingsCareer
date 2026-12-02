@@ -132,6 +132,23 @@ in a database and a local mirror of it), so the next sweep reads the new access.
 page, then read the rows back to check every new or changed source is there. A method the agent couldn't test (blocked by a permission, a key it wasn't allowed to use)
 stays as it was, with the reason in `notes`.
 
+## 4b. Script — required when the profile keeps scripts
+
+When the index names a **script contract** (the format a source's script prints, and the command that
+stores it on the source), every source recorded **on** through an API, a feed or a page is finished
+only with its script. In the same run, per source:
+
+1. Write the script from the validator's `how`: one line for a platform board the shared reader
+   already reads, or a small program that fetches the list, paginates to the end and prints the
+   contract's standard JSON.
+2. Run it and compare: valid JSON, the count matches what the page shows (within a few), one
+   distinct link per posting, the last page reached.
+3. Store it with the profile's command, then pull again.
+
+A script that can't be made to work leaves the source as recorded, with the reason in `notes`; a
+source that truly needs the browser or a login has none. Many new sources → hand them in batches
+of ~20 to one agent each, with the contract, instead of writing them here.
+
 ## Output
 
 A queue run starts with `Queue: <n> leads · <n> recorded · <n> not created · <n> left (failed)`.
