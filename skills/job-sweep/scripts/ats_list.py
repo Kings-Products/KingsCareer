@@ -193,6 +193,58 @@ def teamtailor(host):
     return [job(j.get("title"), j.get("url"), None, None, j.get("date_published")) for j in d["items"]]
 
 
+# Workday filters on the server: the board can hold thousands of jobs, so each term is searched
+# (paged by 20) instead of listing everything; the board's size comes from one empty search.
+SEARCH = []
+
+
+def workday_posted(text):
+    """ISO date from Workday's relative "Posted 3 Days Ago" / "Posted Today"; None for "30+ Days"."""
+    text = (text or "").lower()
+    today = datetime.date.today()
+    if "today" in text:
+        return today.isoformat()
+    if "yesterday" in text:
+        return (today - datetime.timedelta(days=1)).isoformat()
+    m = re.search(r"(\d+)\s*days?", text)
+    if m and "+" not in text:
+        return (today - datetime.timedelta(days=int(m.group(1)))).isoformat()
+    return None
+
+
+def workday(board):
+    host, site = board.split("/", 1)
+    api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{site}/jobs"
+
+    def page(text, offset, limit=20):
+        body = json.dumps({"appliedFacets": {}, "limit": limit, "offset": offset, "searchText": text})
+        return get_json(api, "-X", "POST", "-H", "Content-Type: application/json", "-d", body)
+
+    first = page("", 0, 1)
+    if not isinstance(first, dict) or "total" not in first:
+        return None
+    jobs, seen = [], set()
+    for text in SEARCH or [""]:
+        offset, total = 0, None
+        while total is None or offset < min(total, 1000):
+            d = page(text, offset)
+            if not isinstance(d, dict):
+                break
+            total = d.get("total", 0) if total is None else total
+            for j in d.get("jobPostings", []):
+                link = f"https://{host}/{site}{j.get('externalPath', '')}"
+                if link not in seen:
+                    seen.add(link)
+                    jobs.append(job(j.get("title"), link, j.get("locationsText"),
+                                    (j.get("remoteType") or "").lower().startswith("remote") or None,
+                                    workday_posted(j.get("postedOn"))))
+            if not d.get("jobPostings"):
+                break
+            offset += 20
+    # The search is fuzzy, so the caller still filters the titles; total is the whole board
+    return jobs, first["total"]
+
+
 # URL pattern → (ATS, reader). The group is the slug, tenant or host.
 BOARDS = [
     # The public API URLs, as a source's method text writes them
@@ -222,6 +274,7 @@ BOARDS = [
     (r"ats\.rippling\.com/([\w-]+)", "Rippling", rippling),
     (r"([\w-]+)\.recruitee\.com", "Recruitee", recruitee),
     (r"([\w.-]+\.teamtailor\.com)", "Teamtailor", teamtailor),
+    (r"([\w-]+\.wd\d+\.myworkdayjobs\.com/(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?[\w-]+)", "Workday", workday),
 ]
 
 
@@ -239,12 +292,20 @@ def main():
     else:
         print(json.dumps({"error": "no reader for this source: follow its own method"}))
         return 2
+    terms = [t.strip() for t in a.terms.split(",") if t.strip()]
+    if ats == "Workday":
+        # The board is "host/site": drop the API prefix or a locale segment the URL carried
+        host, rest = board.split("/", 1)
+        board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?", "", rest)
+        SEARCH[:] = terms
     jobs = reader(board)
+    board_total = None
+    if isinstance(jobs, tuple):
+        jobs, board_total = jobs
     if jobs is None:
         print(json.dumps({"ats": ats, "board": board, "error": "the board didn't answer (wrong slug, board gone or blocked)"}))
         return 1
-    total = len(jobs)
-    terms = [t.strip() for t in a.terms.split(",") if t.strip()]
+    total = board_total if board_total is not None else len(jobs)
     if terms:
         rx = re.compile(r"(?<![\w])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w])", re.I)
         jobs = [j for j in jobs if rx.search(j["title"])]
