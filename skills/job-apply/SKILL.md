@@ -1,6 +1,6 @@
 ---
 name: job-apply
-description: Applies, one after another, to the roles a job sweep left for application — checks each is still new and open, sends it through the right route (form, email, Easy Apply), leaves for the user only what the profile says needs them (a company they asked to approve, a new free-text answer, a login, a CAPTCHA), and reports what was sent, what waits for the user and what got stuck. Use when a sweep's application queue has roles (the scheduled application job, started by the sweep), or when the user says "apply to the sweep's roles", "run the applications", "candidata nas vagas da varredura", "aplica nas vagas que fazem sentido".
+description: Applies, one after another, to the roles a job sweep left for application — checks each is still new and open, sends it through the right route (form, email, Easy Apply), leaves for the user only what the profile says needs them (a company they asked to approve, a new free-text answer, a login, a CAPTCHA), and reports what was sent, what waits for the user and what got stuck. Use when a sweep's application queue has roles (the scheduled application job, started by the sweep), or when the user says "apply to the sweep's roles", "run the applications", "candidata nas vagas da varredura", "aplica nas vagas que fazem sentido". Also goes on with the roles an earlier run left waiting or blocked, once the user released them: "I logged in, go on with that application", "you can send it", "continue the applications", "já fiz o login, continua a candidatura", "retoma as candidaturas".
 ---
 
 # Job apply
@@ -26,7 +26,34 @@ into this run's folder (`RUN`), so a second run started meanwhile never reads th
 `RUN/roles/<slug>.json` per role, the same role in two files once.
 
 Each role file gets its `result` **as soon as that role ends** — never at the end of the batch. A
-run that stops halfway is resumed from the files: a role with a `result` is never applied again.
+run that stops halfway is resumed from the files: a role with a `result` is never applied again
+(unless the user released it: §2b).
+
+## 2b. Go on with what the user released
+
+A role that ended `waiting` or `blocked` isn't over: it needed one thing from the user. When they give
+it (an ok, a login, an account, a value, a link), the role comes **back to this flow**, so the rest of
+the application — record, recruiter, sources — happens as in any other. It is never finished by hand
+outside the run.
+
+A released role is a role file of an earlier `RUN` with **no `result`** and a `previous` field
+(`{"result", "detail"}`: how it ended), plus `released` (when) and, optionally, `user_note` (what the
+user answered). A profile whose reports let the user release roles there writes it; asked in a
+conversation, this skill writes it: find the role file, move `result` and `detail` to `previous`, add
+`released` and the answer.
+
+- `RUN` is that earlier folder, not a new one. Its roles **with** a `result` stay as they are; the ones
+  without are the work.
+- Run §3 again for each: days may have passed, the role may have closed, or the user may have sent it
+  themselves.
+- **The release covers what the report showed and nothing more**: the e-mail or the answer proposed
+  there, the step named there. A text that has to change in substance is shown again (`waiting`).
+- Reuse what is ready: the tailored CV, the letter, the answers in the role file. The form's tab may be
+  gone or expired: open it again and fill it from those.
+- Still behind the login, the CAPTCHA, the missing item → the same `blocked` / `waiting` again, saying
+  so. Never try to get past it.
+- `user_note` is the user's own words: an answer for the form goes in as written; an instruction
+  ("skip this one") is followed.
 
 ## 3. Check — before any form
 
@@ -87,17 +114,21 @@ pipeline row — so an item the user already handled meanwhile is not listed aga
 
 ```
 Sent: <n>         <Company → Role> — <platform>, <confirmation>; free-text answers sent
-Waiting for you: <n>   <Company → Role> — <what's missing>; tab open; proposed answer
+Waiting for you: <n>   <Company → Role> — <what's missing>; tab open; proposed answer, in full
 Blocked: <n>      <Company → Role> — <login | account | CAPTCHA | …>; tab open
 Not applied: <n>  <Company → Role> — <already applied | excluded | closed>
 ```
+
+Every waiting or blocked role says, in a few words, **the one thing the user has to do** ("log in to
+X", "approve the e-mail", "record the video and send the link"), and how to release it (§2b). A run that
+went on reports the whole `RUN` again, not only the roles it touched.
 
 Finish inside the turn: the report is the hand-back, and a scheduled run that ends waiting on an
 agent ends with nothing reported.
 
 ## What this skill never does
 
-- Apply twice: a role with a `result` is done, whatever the reason the run stopped
+- Apply twice: a role with a `result` is done, whatever the reason the run stopped, until the user releases it
 - Submit for a company on the approve-first list, or a red-flag posting
 - Log in, create an account, accept terms, or get around a CAPTCHA
 - Close a tab left for the user
