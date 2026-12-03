@@ -52,6 +52,10 @@ conversation, this skill writes it: find the role file, move `result` and `detai
   gone or expired: open it again and fill it from those.
 - Still behind the login, the CAPTCHA, the missing item → the same `blocked` / `waiting` again, saying
   so. Never try to get past it.
+- **Only a step was waiting.** An application can be sent while its invitation waits for the user's ok (the
+  only contact is a head of recruiting, say). That role keeps its `result`; the release is an entry of its
+  `released_steps` (`{"step": "invite", "person", "link", "released"}`). Do that step alone, through
+  `linkedin-outreach`, and write its `result` in the entry. The application is not touched.
 - `user_note` is the user's own words: an answer for the form goes in as written; an instruction
   ("skip this one") is followed.
 
@@ -102,7 +106,9 @@ row → `applied` (markdown); a `waiting` or `blocked` role through the pipeline
 The same step `job-intake` §5 runs for a single posting, with the rule from `rules.md` → Outreach
 ("a posting link always means…"): when the rule asks for it, the role's recruiter or the posting's
 author gets the invitation through `linkedin-outreach` (within the weekly budget; `queued: quota`
-past it; nothing when already connected or when the rule names no one). An empty rule → ask once,
+past it; nothing when already connected or when the rule names no one). Someone the rule leaves for the
+user's ok is not invited: the report asks for it, with who the person is and the note, and it is released
+like a waiting role (§2b). An empty rule → ask once,
 write the answer there. Never for a role that ended `waiting`, `blocked` or `skipped`.
 
 ## 5. Report
