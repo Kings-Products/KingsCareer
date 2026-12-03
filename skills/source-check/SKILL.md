@@ -114,6 +114,12 @@ almost nothing); through a page or the browser it is recorded **off** (the profi
 activation), ready to switch on. A tech employer stays on even when it has no opening for the
 user's target today.
 
+**Every source recorded off says why.** When the sources command or page has a field for it (an
+off-reason column), fill it on every switch-off — not a tech employer, browser only, CAPTCHA or
+challenge, login, robots.txt forbids, site down, no public listing, or "to investigate" when
+nothing says — with the detail in `notes`. A later search for another stack or another person
+switches sources back on by that reason, so an off row without one is lost to it.
+
 Merge the agents' files into one list — for the sources command, or the rows to write by hand:
 
 | Verdict | Entry |
