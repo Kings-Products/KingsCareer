@@ -35,7 +35,11 @@ send, draft, label or archive anything.
    - Properties: status, current phase, total phases, progress, expectation/offer, gross,
      currency, period, regime, type, benefits — as the profile names and defines them, and only
      what a source states. The current phase counts only phases confirmed or done. A number said by the candidate is
-     an expectation; one said by the company is an offer; write which is which.
+     an expectation; one said by the company is an offer; write which is which. **Written beats
+     spoken:** a figure the company sent in writing (the posting, a message, an e-mail) wins over a
+     hedged or garbled number in a transcript ("I think it's about…"); only a clear spoken
+     correction ("it changed to X") overrides it, and a hedged remark opens no "divergence" for the
+     user to settle.
    - Overview bullets, per the pattern: rewrite the whole section with everything still true.
    - Contacts: every recruiter/interviewer who appears — find in the contacts database by name
      first; create when missing (Name, Email from the mail headers or signature, LinkedIn only

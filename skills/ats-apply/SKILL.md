@@ -48,7 +48,8 @@ profile's site notes for that specific site.
 
 ## 2. Resolve the answers — before the agent opens anything
 
-1. `CAREER_PROFILE` → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
+1. `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said
+   in one line; else ask) → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
    `rules.md`.
 2. **The form's questions** come from the agent, never from reading the page here. The usual run
    needs no separate map: the `SUBMIT: no` call in §3 fills what the profile covers and returns the
@@ -59,6 +60,12 @@ profile's site notes for that specific site.
    answered" table; a new free-text question → write it from `facts.md` (summary, stories) and
    **show it to the user** before sending, unless the profile's autonomy says otherwise. A
    question with no basis in the profile → it stays pending for the user.
+   **A presentation field is not a new question.** "Tell us about yourself", "Cover letter", "Why
+   you", "Why this company": the `cover-letter` text (from where `templates/README.md` says it
+   lives), tailored to the posting — its stack and must-haves the facts support, never a skill they
+   don't — follows the cover-letter rule below, not the new-answer rule. Only a question the cover
+   letter and the answer bank don't cover (a technical question, a specific project) is a new answer.
+   The profile may say otherwise in `rules.md` → Applications.
 4. Cover letter, by `rules.md` → Applications → cover letter (`always when the field exists` /
    `only when required` / `never`; empty → ask the user and write the answer there): the profile's
    PDF for a file field, the `cover-letter` text (from where `templates/README.md` says it lives)
@@ -89,8 +96,11 @@ form draft**, before the final click. The PDF that goes into `FILES` is the tail
 ## 3. Hand off
 
 **Platforms whose playbook says "account required"** (Workday, Gupy, SuccessFactors, Oracle
-Cloud…): ask the user to log in first and tell you when the form is open. The agent never logs
-in; called too early it only returns `pending: login`.
+Cloud…): an existing account → ask the user to log in and tell you when the form is open. No
+account yet → open the sign-up and **pre-fill the non-secret fields** (name, surname, the application
+email, country, phone) unless `rules.md` → Autonomy says to ask first; the password, the terms and
+privacy checkboxes, the create-account click and the e-mail confirmation stay with the user — tell
+them exactly those steps. The agent never logs in; called too early it only returns `pending: login`.
 
 Call `form-filler` with `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS` (path + the resolved answers for
 this form), `FILES`, and `SUBMIT: no`: the agent fills and verifies everything and stops with the
@@ -108,12 +118,17 @@ it should. `SUBMIT: yes` stays available for runs the user explicitly delegates 
   everything the profile covers and lists the unmatched questions. Show only those to the user,
   type the approved answers here in the same tab, then submit.
 - **Diversity / EEO questions** follow the profile's rule; with no rule, "prefer not to answer".
+- **When the profile wants the form shown first**, a comment on the draft ("looks good") approves the
+  text, not the submit: ask whether to send and wait for an explicit yes; after any change, show the
+  whole form draft again, never only the changed answer.
 
 Blocked platform (the browser tool reports "permission denied" on the domain, or a CAPTCHA, or
 a login): the agent returns `PENDING`. A "permission denied … on this domain" comes from Claude
 Code's own per-domain list, not from the site: the user allows the domain (a
-`ClaudeInChromeDomain(<host>)` rule in the settings' `permissions.allow`), then the form runs again. Don't retry around it; tell the user what to unblock and
-hand over the tab with the form filled as far as it went.
+`ClaudeInChromeDomain(<host>)` rule in the settings' `permissions.allow`) — or, when `rules.md` →
+Autonomy lets the AI add it, the session adds that rule itself and runs the form again. Don't retry
+around a CAPTCHA or a login; tell the user what to unblock and hand over the tab with the form
+filled as far as it went.
 
 ## 4. Record and learn
 
@@ -122,7 +137,9 @@ Where the application goes depends on the profile's pipeline format:
 - `notion` → `opportunity-log` with the posting, the card and this run's answers. Something left
   for the user (`pending-user: <what>`) → a `pipeline-keeper` call with `EVENT: queue`
 - markdown → `pipeline-keeper`, `EVENT: application`, channel `<platform>`, status `sent` or
-  `pending-user: <what>`, external id = the confirmation or requisition id
+  `pending-user: <what>`, external id = the confirmation or requisition id; the posting's
+  Opportunities row (when `job-intake` or `job-sweep` wrote one) gets status `applied`
+  (`EVENT: status`, `TABLE: opportunities`)
 
 The agent's `notes` are kept so the next application is cheaper. Where they go:
 

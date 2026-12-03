@@ -12,7 +12,8 @@ skills, languages, rate, links — each saved on its own. The **values** come fr
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (CV paths per language, the **site notes**, the LinkedIn URL),
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (CV paths per language, the **site notes**, the LinkedIn URL),
 `facts.md`, `answers.md` (rate, salary, availability, work authorization, notice) and `rules.md`
 (Never say, autonomy). Read the site notes' section for this platform, if any, and the
 "talent platforms" notes.
@@ -20,9 +21,10 @@ From `CAREER_PROFILE`: the index (CV paths per language, the **site notes**, the
 ## 2. Account — the user's
 
 The agent never creates an account or logs in. When there is no account yet: open the sign-up,
-pre-fill the non-secret fields if the profile's rules allow it (name, email, country), and hand
-over the password, the terms, the CAPTCHA and the e-mail confirmation. Continue when the user
-says the editor is open.
+pre-fill the non-secret fields (name, surname, the application email, country, phone) unless
+`rules.md` → Autonomy says to ask first, and hand over the password, the terms, the CAPTCHA, the
+create-account click and the e-mail confirmation — naming exactly those steps. Continue when the
+user says the editor is open.
 
 ## 3. Map
 

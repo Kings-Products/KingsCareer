@@ -2,10 +2,15 @@
 
 <!-- Copy this folder to the path CAREER_PROFILE resolves to (default: ~/.kings-ai/career/). -->
 <!-- Private: it holds your personal data. Never commit it to a public repo. -->
+<!-- Values written as "e.g. …" are examples of the shape, not your values: replace them. -->
 
 This is the **index** of your career profile. The `kings-career` plugin reads it first, then the
 page it needs for the task. Every skill and agent of the plugin takes its facts, rules and texts
 **from here, never from its own memory** — so when something changes, change it here, once.
+
+The plugin finds this file through the named path `CAREER_PROFILE`: a line in your `CLAUDE.md` (or the
+repo's global instructions) maps the name to this index; when nothing maps it, the skills use the default
+`~/.kings-ai/career/README.md` if it exists, and ask otherwise.
 
 ## Pages
 
@@ -13,48 +18,54 @@ page it needs for the task. Every skill and agent of the plugin takes its facts,
 |---|---|---|
 | [facts.md](facts.md) | Who you are **as the outside should see it**: experiences, education, links, application contacts, CV paths | Everything that writes about you |
 | [rules.md](rules.md) | How to present you, what never to say, who not to contact, red flags, and where you override the plugin's default autonomy | Everything, before acting |
-| [answers.md](answers.md) | Your answer bank for application forms: salary, work authorization, relocation, start date, degree… | `ats-apply`, `form-filler` |
-| [templates/](templates/) | Your approved texts — invitation note, DM, application email, cover letter, relocation sentence — in each language; its README says where each one lives (a file here, or another source) | `linkedin-outreach`, `application-email` |
-| [pipeline.md](pipeline.md) | Outreach and queue, one row each — and the applications too, unless the pipeline format is `notion` | `job-intake`, `pipeline-keeper`, `linkedin-outreach` |
-| [sources.md](sources.md) | The job sources you sweep: search terms, frequency, the catalog sources you use, your own sources (company boards, people's lists) and companies to watch | `job-sweep` |
-| [notion.md](notion.md) | Only with `Pipeline format: notion`: the two databases (ids), property and mapping rules, page model, status updates, the options in use, the plan-file shape | `opportunity-log`, `opportunity-analyst`, `opportunity-writer`, `inbox-triage`, `reply-drafter` |
+| [answers.md](answers.md) | Your answer bank for application forms: salary, work authorization, relocation, start date, degree… | `ats-apply`, `form-filler`, `platform-profile` |
+| [templates/](templates/) | Your approved texts — invitation note, DM, application email, cover letter, relocation sentence — in each language; its README says where each one lives (a file here, or another source) | `linkedin-outreach`, `application-email`, `ats-apply` (cover letter) |
+| [pipeline.md](pipeline.md) | Opportunities (roles found and kept as a record), outreach and queue, one row each — and the applications too, unless the pipeline format is `notion` | `job-intake`, `job-sweep`, `job-apply`, `ats-apply`, `application-email`, `inbox-triage`, `linkedin-outreach`, `pipeline-keeper` |
+| [sources.md](sources.md) | The job sources you sweep: search terms, frequency, the catalog sources you use, your own sources (company boards, people's lists) with their tested access, and companies to watch | `job-sweep`, `source-check`, `source-discovery` |
+| [sites.md](sites.md) | Site notes: selectors, traps and quirks of specific job sites, careers pages and talent platforms, learned form by form | `ats-apply`, `platform-profile` |
+| [notion.md](notion.md) | Only with `Pipeline format: notion`: the databases (ids, a creation checklist), property and mapping rules, page model, status updates, the options in use, the plan-file shape | `opportunity-log`, `opportunity-analyst`, `opportunity-writer`, `process-log`, `inbox-triage`, `reply-drafter` |
 
 ## Settings
 
-Fill the right column. A skill that finds a setting empty **asks you** — it never guesses.
+Fill the right column. A skill that finds a setting empty **asks you** — it never guesses. `none`
+means "I don't have this", and the skill takes the path the row describes for it.
 
 | Setting | Value |
 |---|---|
-| Languages you apply in, in order of preference | `en, pt` |
-| Default language when the posting doesn't say | `en` |
-| Target roles (what a posting must be about to be worth screening) | `iOS / mobile engineer` |
+| Languages you apply in, in order of preference | e.g. `en, pt` |
+| Default language when the posting doesn't say | e.g. `en` |
+| Target roles (what a posting must be about to be worth screening) | e.g. `native iOS (Swift) engineer, senior` — empty → `job-intake` and `job-sweep` ask you first |
 | Where you live, as written in forms | `City, Country` |
-| Time zone | `UTC-3` |
+| Time zone | e.g. `UTC-3` |
 | Email account used for applications | `you@example.com` |
 | How to send an application email with an attachment (a command that sends with the PDF attached; `none` → `application-email` hands you the ready message to send yourself) | `none` (e.g. `~/path/to/send-email --to <addr> --subject <s> --body <html> --attach <pdf>`) |
-| Email reading tool (connector or client), read-only | `Gmail connector` |
-| CV files, one per language | `en: ~/Documents/CV/CV-en.pdf` · `pt: ~/Documents/CV/CV-pt.pdf` |
+| Email reading tool (connector or client), read-only | e.g. `Gmail connector` (another provider → paste the email into the chat) |
+| CV files, one per language | e.g. `en: ~/Documents/CV/CV-en.pdf` · `pt: ~/Documents/CV/CV-pt.pdf` |
 | LinkedIn profile URL (public link, for the blind review) | `https://www.linkedin.com/in/<slug>/` |
-| Blind reviews folder (where blind-review saves its reports) | `~/Documents/career/reviews/` |
-| Blind review target (the job the reviewer hires for, when the user names none) | `Senior iOS engineer, remote` |
+| Blind reviews folder (where blind-review saves its reports) | e.g. `~/Documents/career/reviews/` |
+| Blind review target (the job the reviewer hires for, when the user names none) | e.g. `Senior iOS engineer, remote` |
 | CV match command (keyword report of a CV against a posting; used for tailored CVs) | `none` (e.g. `python3 cv/match.py --posting <posting> --cv <cv> --master <master>`) |
 | Tailored CV build (master CV source and the command that prints a PDF from a copy of it) | `none` (e.g. `source: cv/master.md` · `build: python3 cv/build.py --from <md> --out <out>`) |
-| Cover letter files, one per language | `en: ~/Documents/CV/CoverLetter-en.pdf` |
+| Cover letter files, one per language | e.g. `en: ~/Documents/CV/CoverLetter-en.pdf` |
 | Public link to the CV (for messages that can't attach) | `https://…/CV-en.pdf` |
 | Pipeline format | `markdown table` (or `csv`, `notion`) |
+| Opportunities table (roles found and kept as a record; the sweep dedupes against it) | `pipeline.md` — with `notion`: the Opportunities database in `notion.md` |
 | Applications table | `pipeline.md` (or a pre-existing log; the keeper appends in its columns) — with `notion`: the Notion page below |
 | Notion page (with `Pipeline format: notion`) | `notion.md` |
 | Outreach table (the weekly budget is counted here) | `pipeline.md` — or a pipeline command that keeps it in a database (`add`, `status`, `list`: see the `pipeline-keeper` agent) |
 | Queue table | `pipeline.md` — or the same pipeline command |
-| LinkedIn weekly invitation budget you want to respect | `80` |
+| LinkedIn weekly invitation budget you want to respect | e.g. `80` |
 | Sources page (job sources to sweep and how often) | `sources.md` |
-| Sources command (creates and updates sources, used by `source-check`; `none` → the skill edits the sources page by hand) | `none` (e.g. a script that takes a JSON list with `access`, `how`, `notes`, `create`) |
+| Sources command (creates and updates sources where you keep them; its JSON input is the plugin's `source-check/sources-command.md`; `none` → the skills edit the sources page by hand) | `none` (e.g. `python3 sources/sources_cmd.py <file>`) |
 | Sources pull (refreshes a local mirror of the sources, when they live in a database) | `none` |
-| Source access names (how your sources page writes each access) | `API · Page · Browser · Browser (login)` |
-| Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | `discovery/` |
+| Source access names (how your sources page writes each access) | e.g. `API · Page · Browser · Browser (login)` |
+| Scripted sources (per-source scripts the sweep runs with no model: the runner, the scripts folder and the contract; `none` → every source is read by an agent) | `none` (e.g. `runner: <plugin>/skills/job-sweep/scripts/sources_run.py · scripts: sources/scripts/ · contract: the plugin's job-sweep/script-contract.md`) |
+| Known-link command (answers `KNOWN` / `NEW` per posting link against your pipeline; `none` → the sweep dedupes from the Opportunities table) | `none` |
+| Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | e.g. `discovery/` |
 | Site notes (selectors, traps and quirks of specific job sites and company careers pages) | `sites.md` (or any notes file) |
 | Application queue (folder where `job-sweep` leaves the roles that fit and `job-apply` takes them; `none` → the sweep only reports) | `none` (e.g. `queue/`) |
 | Source queue (folder where `source-check` leaves the company leads that still need the browser; a scheduled `source-check` run in queue mode validates them; `none` → validated in the same run) | `none` (e.g. `sources/queue/`) |
+| Sweep reports folder (where a scheduled `job-sweep` writes its report; `none` → the report is only printed) | `none` (e.g. `sweeps/`) |
 | Sweep resume command (continues a scheduled sweep the usage limit paused, from where it stopped; `none` → a stopped sweep can only run again) | `none` (e.g. `kings schedule resume job-sweep`) |
 
 ## How the plugin uses this profile
@@ -68,8 +79,11 @@ posting link ─► job-screener ─► job-intake ─┬─► ats-apply (form-
                                    ┌────────────────────┴────────────────────┐
                                    │ markdown                                │ notion
                         pipeline-keeper ─► one row in pipeline.md    opportunity-log ─► opportunity page
-                                                                                     + application page
+                        (opportunity + application)                                   + application page
 ```
 
 Each skill reads **rules.md first**, then only the page it needs. Nothing is sent that the
 rules forbid, and nothing in the "always you" column of the autonomy table is done for you.
+
+Scheduled runs (a daily sweep, the applications after it, the source queue, a morning brief) are
+prompts you give a scheduler; generic versions ship in the plugin's `schedules/` folder.

@@ -1,7 +1,19 @@
 # Pipeline
 
-<!-- One row per application or contact. The pipeline-keeper agent is the only writer. -->
-<!-- Newest first. The plugin reads this before acting on any posting ("did I already apply?"). -->
+<!-- One row per opportunity, application or contact. The pipeline-keeper agent is the only writer. -->
+<!-- Newest first. The plugin reads this before acting on any posting ("did I already see it? apply?"). -->
+
+## Opportunities
+
+Every role found and kept as a record — from a sweep, a link someone shared, a posting checked — whether
+or not an application followed. `job-sweep` dedupes against this table by link, so a role seen once
+doesn't come back as new on every run; a role you apply to also gets an Applications row below.
+
+| Found | Company | Role | Link | Source | Location / mode | Status | Note |
+|---|---|---|---|---|---|---|---|
+
+Status values: `open` · `applied` · `closed` · `skipped: <why>` (another stack, country, level, red
+flag…).
 
 ## Applications
 

@@ -22,9 +22,12 @@ recruiters (connections) ─► every employer ─► dedupe (profiles, log, sou
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (Sources page, Sources command when there is one, **Discovery log**), `rules.md`
-(the exclusion list: companies whose people the user never contacts and that are never recorded).
-No Discovery log setting → ask the user for a folder and save it in the index before starting.
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (Sources page, Sources command when there is one, **Discovery
+log**), `rules.md` (the exclusion list: companies whose people the user never contacts and that are
+never recorded). No Discovery log setting → ask the user for a folder and save it in the index before
+starting. This skill needs `python3` (3.9+) for its log script; without it, stop and say so — the
+dedupe is never done by hand.
 
 `LOG` = that folder; `run stats` shows what earlier rounds left:
 

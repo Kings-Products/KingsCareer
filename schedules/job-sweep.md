@@ -1,0 +1,15 @@
+Daily job sweep — a scheduled run with no human present. Invoke the `kings-career:job-sweep` skill and follow it, with these settings:
+
+- PROFILE: the career profile at `CAREER_PROFILE` (default `~/.kings-ai/career/`). Read its index, `rules.md` and the sources page first; every rule comes from there.
+- SINCE: the end of the previous run (the newest report in the profile's sweep reports folder, when it has one) minus 2 hours; 24 hours before now when there is none. The goal is postings that appeared since the previous run.
+- SOURCES: every source the sources page marks active (or, without an activation column, every source due today). Skip the inactive ones without mentioning them. A profile with a Sources pull runs it first.
+- RUN: `<sweep reports folder>/run-<YYYY-MM-DD>/` when the index names one, else a scratch folder. Write SINCE to `<run>/since.txt` right after creating it, so a resumed run keeps the same window.
+- SCRIPTED SOURCES: only when the index has the setting — run them first (step 2b of the skill), no agent; a failed script's source is swept by an agent this run; scripts are never written or changed during a sweep.
+- SWEEPERS: launch every `source-sweeper` of the run in the same turn, in waves of at most 20 (Claude Code refuses the 21st subagent; launch one more as one returns). API sources grouped by category on `haiku`; page and browser sources in groups of about 5. Every sweeper reads each list to its last page. A sweeper is in only when its cards are: one that returns with its crawl still running is told to finish.
+- RE-ROUTE, same run: when every sweeper is in, the sources a sweeper without the browser couldn't read go to one more browser sweeper before the merge.
+- DEDUPE: against the pipeline (the Opportunities and Applications tables, or the Notion opportunities) by the posting's own id or by role + country + city — never by the company name alone.
+- RECORD: every new or doubtful role, as the skill's step 5 says (the Opportunities table, or the Notion opportunity pages), before the hand-off. Never apply, message, log in or create an account.
+- REPORT: the skill's report, written to `<sweep reports folder>/<YYYY-MM-DD>.md` when the index names the folder, else printed. Then update each swept source's last run on the sources page (through the sources command when there is one).
+- HAND-OFF: when the index names an Application queue and the roles that fit the Targeting rules are not empty, write `<queue>/<YYYY-MM-DD-HHMM>.json` as the skill's step 6 describes (never overwrite another run's file). An empty list writes no file. Do not start the application run yourself: the scheduler does (or the user).
+- RESUME: when this prompt is started again for a run that stopped (the run folder of the day exists, with `since.txt`), continue it: SINCE from `since.txt`, sweepers only for the groups without a `.done` file, the rest from what is on disk. Never start the day's sweep over.
+- Finish inside the turn: the report is the hand-back; a scheduled run that ends waiting on an agent ends with nothing reported.

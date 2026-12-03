@@ -16,8 +16,9 @@ id — quote it in the reply when it helps the recruiter find the application).
 
 ## 2. Load the rules
 
-`CAREER_PROFILE` → `rules.md` (Presentation, Never say), `facts.md` (Internal section: what
-must not leak), `answers.md` (if they ask salary, availability, authorization).
+`CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said in
+one line; else ask) → `rules.md` (Presentation, Never say, Autonomy), `facts.md` (Internal section:
+what must not leak), `answers.md` (if they ask salary, availability, authorization).
 
 ## 3. Draft
 
@@ -28,6 +29,12 @@ must not leak), `answers.md` (if they ask salary, availability, authorization).
 - Honest about constraints that affect them **now** (location, visa, availability) — better
   said here than discovered by the recruiter later.
 - Never: the Never-say list; a claim the facts don't support; "I saw your post".
+- **No CV attached** to a reply or a follow-up (they have it) unless the recruiter asked for it or
+  the user says so — the profile's `rules.md` → Autonomy may set `always`. Say "without the CV" when
+  showing the draft; when the thread suggests it would help, ask together with the send question.
+- A reply that **confirms a booking** (an interview slot, a call): first make sure the event is in the
+  user's calendar (a calendar tool, or the user) — a confirmation to the recruiter never goes out
+  before the entry exists.
 - Offer **one** draft, with one line on why it's written that way (what it discloses and why).
 
 ## 4. Approval

@@ -16,9 +16,95 @@ page; everything else in Notion stays read-only unless the index says otherwise.
 | Processes (optional) | `collection://<data-source-id>` | The selection process, once an application advances |
 | Meetings (optional, with Processes) | `collection://<data-source-id>` | Interview notes and transcripts |
 | Contacts (optional, with Processes) | `collection://<data-source-id>` | Recruiters and interviewers |
+| Sources (optional — the sources page can stay in markdown) | `collection://<data-source-id>` | One page per job source, when you want the sweep's sources in Notion |
 
-A posting without an Application is one saved for someone else — that's how the two kinds are told
-apart.
+Two databases are required; the other four are optional and each unlocks one skill or setting. A
+posting without an Application is one saved for someone else — that's how the two kinds are told apart.
+
+## Create the databases
+
+The agents never create or change a database schema: you create the databases, with these properties,
+and write the ids above. Names are yours (the **Names** table below maps them); the **type** and the
+**options** are what the skills rely on. Everything else is free.
+
+**Opportunities** (required)
+
+| Property | Type | Options / notes |
+|---|---|---|
+| Title | title | `<Company> → <Role>` |
+| Company | text | |
+| Link | url | The posting |
+| Post | url | The LinkedIn post it came from |
+| E-mail | email | Published application address |
+| Posted on | date | |
+| Status | select | `Active`, `Closed`, `Expired`, `Not checked` |
+| Checked on | date | |
+| Contract | select | Your country's contract types, plus `Contractor`, `Freelance` |
+| Model | select | `Remote`, `Hybrid`, `On-site` |
+| Location | text | |
+| Country | multi-select | Countries and regions; the agents add options |
+| Currency | select | The agents add options |
+| Pay | text | Only when published |
+| Seniority | select | `Junior`, `Mid`, `Senior` (and `Staff`, `Lead` if you track them) |
+| Technologies | multi-select | Your stack's options; the agents never add one |
+| Sector | select | The agents add options |
+| Application | relation → Applications | Two-way |
+
+**Applications** (required)
+
+| Property | Type | Options / notes |
+|---|---|---|
+| Title | title | Same as the opportunity |
+| Opportunity | relation → Opportunities | The other side of the relation above |
+| Status | select | `Applied`, `Confirmed`, `In progress`, `Rejected`, `No return`, `Closed` |
+| Sent on | date (range) | Start = sent; end = the process ended |
+| Channel | select | `ATS`, `Easy Apply`, `E-mail`, `DM`, `Site` |
+| Platform | select | The agents add options |
+| Language | select | Your application languages |
+| Expectation sent | text | |
+| Gaps | text | |
+| Process | relation → Processes | Only with a Processes database |
+
+**Processes** (optional; `process-log`)
+
+| Property | Type | Options / notes |
+|---|---|---|
+| Name | title | The company (`<Agency> → <Client>` through an agency) |
+| Status | select | e.g. `In progress`, `Offer`, `Rejected`, `No return`, `Closed`, `Done` |
+| Current phase · Total phases | number · number | |
+| Progress | formula or text | done / total |
+| Expectation/Offer | select or text | Which one the figure is |
+| Gross · Currency · Period | number · select · select | Period: `month`, `year`, `hour` |
+| Contract | select | Same options as Opportunities → Contract |
+| First contact | date | |
+| Application | relation → Applications | |
+| Contacts · Meetings | relation → Contacts · relation → Meetings | |
+
+**Meetings** (optional, with Processes): title, `Date` (date), relation → Processes, relation →
+Contacts (participants); the body is the note or transcript as recorded.
+
+**Contacts** (optional, with Processes): title (name), `E-mail` (email), `LinkedIn` (url), `Role`
+(multi-select: recruiter, hiring manager, interviewer…), relation → Processes, relation → Meetings.
+
+**Sources** (optional; replaces the markdown sources page — then the index's **Sources command** and
+**Sources pull** are the scripts that write and mirror it)
+
+| Property | Type | Options / notes |
+|---|---|---|
+| Source | title | The company or site, as it writes its name |
+| URL | url | |
+| Active | select | `On`, `Off` — only `On` sources are swept |
+| Status | select | `Active`, `Needs login`, `Down`, `Record only`, `Off` |
+| Type | select | `Board`, `Aggregator`, `List`, `Platform` |
+| Access | select | `Public API`, `Page`, `Browser`, `Browser (login)` |
+| Category | select | The ATS or feed the sweep batches by (`Greenhouse`, `Lever`, `Gupy`, `RSS`, `Own API`, `HTML`, `Browser`…) |
+| Region | multi-select | |
+| Frequency | select | `Daily`, `Weekly`, `Every two weeks` |
+| Last run | date | |
+| How | text | The tested method, verbatim, with its pagination sentence |
+| Notes | text | |
+| Script | checkbox | Ticked when the page body holds a `Script` section (the per-source script, `job-sweep/script-contract.md`) |
+| Off reason | multi-select | `Not tech`, `Browser only`, `CAPTCHA`, `Login`, `Robots forbid`, `Down`, `No listing`, `Split`, `Duplicate`, `Paid`, `Not jobs`, `To investigate` — required whenever Active is `Off` (the neutral names and meanings: `source-check/sources-command.md`) |
 
 Page language: `<language of the Overview, section titles and notes>`. Page icons: `<none | emoji | …>`.
 
@@ -44,6 +130,7 @@ your databases' real names (in any language); the rules below use the left colum
 | Taken-down line in the Overview | `Posting taken down on DD/MM/YYYY` |
 | Taken-down callout (inside the description) | `Posting closed — the original text is no longer available.` |
 | Value not in the record | `not recorded` |
+| Source: active / off · off reason (Sources database) | `Active` → `On` / `Off` · `Off reason` |
 | Status-update line (Applications body) | `**Return DD/MM/YYYY (<channel>, <sender>):** <what happened>` |
 | Talent pool title | `<Company> → Talent pool — <area>` |
 

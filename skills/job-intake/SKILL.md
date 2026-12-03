@@ -20,12 +20,17 @@ decide from memory.
 
 ## 1. Load the profile
 
-Resolve `CAREER_PROFILE` (named-paths order of the global instructions). Read its **index** and
-`rules.md`. Nothing resolves → stop and ask where the profile is; never run without rules.
+Resolve `CAREER_PROFILE` (named-paths order of the global instructions). The name maps to nothing →
+use the default `~/.kings-ai/career/README.md` when that file exists, and say so in one line; it
+doesn't exist either → stop and ask where the profile is. Never run without rules. Read the
+**index** and `rules.md`.
 
 From the index take `Target roles` (for the screener), the pipeline format (`notion` or
-markdown) and the outreach and queue tables (a file, or the pipeline command that keeps
-them) — each `pipeline-keeper` call gets the one for its event.
+markdown) and the opportunities, outreach and queue tables (a file, or the pipeline command that
+keeps them) — each `pipeline-keeper` call gets the one for its event. **`Target roles` empty and
+`rules.md` → Targeting → Role focus empty** → ask the user what roles count and what to drop (another
+stack, QA, management…), write the answer in both places, then go on — as `job-sweep` does. Never
+screen against a rule of the plugin's own.
 
 ## 2. Screen
 
@@ -54,7 +59,9 @@ Also check `rules.md` → Outreach: a company or platform listed as excluded end
 
 ## 4. Fit — against the rules, not against taste
 
-Compare the card with `rules.md` → Targeting, line by line:
+Compare the card with `rules.md` → Targeting, line by line. An empty Targeting line is not "no
+rule": the first time a decision needs it (work mode, a permit, seniority), ask and write the answer
+there, so the next posting doesn't ask again:
 
 | Finding | Action |
 |---|---|
@@ -84,8 +91,10 @@ nothing — they're already connected.
 
 The application: in a `notion` pipeline, `opportunity-log` for the posting, with the screener's
 card and the application that was just sent; in a markdown one, a `pipeline-keeper` call with
-`EVENT: application`. Nothing could be sent → `pipeline-keeper` with `EVENT: queue`. One
-`EVENT: outreach` when an invitation went out or was queued.
+`EVENT: opportunity` for the posting (every link the user shared is a record, applied or not —
+status `applied`, `skipped: <why>` or `open`) and one with `EVENT: application` for what was sent.
+Nothing could be sent → `pipeline-keeper` with `EVENT: queue`. One `EVENT: outreach` when an
+invitation went out or was queued.
 
 **A new board.** When the profile keeps a sources page and the posting's board (its ATS board, the
 company's careers page or the aggregator it came from) has no row there, hand it to `source-check`
@@ -100,7 +109,14 @@ company's careers page or the aggregator it came from) has no row there, hand it
 Then, separately, the items that are the user's: accounts, CAPTCHAs, tests with deadlines.
 
 A batch of links ends with **one** status table — done, waiting for the user (and for what
-exactly), not started — so nothing that was planned is silently left out.
+exactly), not started — so nothing that was planned is silently left out. Before an item goes under
+"waiting for the user", check what can be checked (the tab, the thread, the pipeline row): only what
+truly needs the user's hand or decision is listed as theirs.
+
+**A link is a flow, not a to-do list.** A posting link always runs this skill end to end (screen,
+duplicates, fit, route, record, outreach); a site or board goes to `source-check`; recruiters or
+company lists to `source-discovery`; a set of roles to apply to, to the queue and `job-apply`. The
+steps are never rebuilt by hand in the session — a flow that lacks a step is fixed in the flow.
 
 ## What this skill never does
 

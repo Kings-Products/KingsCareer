@@ -11,11 +11,15 @@ this check. The **sources page and its command are the profile's**; this skill h
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (the **Sources page**, and the **sources command** that creates and
-updates rows, with its keys and the access options, when the profile has one), and the sources page
-itself. Two ways to record, decided here:
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (the **Sources page**, and the **sources command** that creates
+and updates rows, with its keys and the access options, when the profile has one), and the sources
+page itself. A profile with a **Sources pull** refreshes the page first: a source's state (recorded,
+last run, on or off) is read from the live store, never from a mirror that may predate the last run.
+Two ways to record, decided here:
 
-- **Command** — the index names one: the entries below go to it as a JSON list.
+- **Command** — the index names one: the entries below go to it as a JSON list, with the keys
+  [`sources-command.md`](sources-command.md) documents (the command's own help wins where it differs).
 - **Source queue** — when the index names one: the folder where leads that still need the browser
   wait for a queue run (§3b, §3c). None → their browser pass happens in this run.
 - **By hand** — no command (`none` or empty): this skill edits the sources page itself, one row per
@@ -54,7 +58,10 @@ times more.
 **The browser pass is part of the check, never optional.** A lead that comes back `needs-browser`,
 or that a batch couldn't read with `curl` (a Cloudflare challenge, a 403), is validated again on its
 own, as a `SOURCE`, with the browser — a real browser often opens what `curl` can't, and its rung 4
-may still find an API call to replay. With a **Source queue** in the profile, don't do it in this
+may still find an API call to replay. **A CAPTCHA or a "verify you are human" challenge in the
+browser is never solved:** the tab is left open for the user, and the source is recorded **off** with
+the reason `captcha` and the detail in its notes (what it asks, the date) — a challenge on the first
+visit will show on every run. The user switches it back on if it turns out to be a one-off. With a **Source queue** in the profile, don't do it in this
 run: add the lead to the queue (§3b) and finish — a long run (an application, a sweep) shouldn't
 wait on it. Without one, do it now. Either way the report never ends with a browser pass undone.
 
@@ -114,17 +121,19 @@ almost nothing); through a page or the browser it is recorded **off** (the profi
 activation), ready to switch on. A tech employer stays on even when it has no opening for the
 user's target today.
 
-**Every source recorded off says why.** When the sources command or page has a field for it (an
-off-reason column), fill it on every switch-off — not a tech employer, browser only, CAPTCHA or
-challenge, login, robots.txt forbids, site down, no public listing, or "to investigate" when
-nothing says — with the detail in `notes`. A later search for another stack or another person
-switches sources back on by that reason, so an off row without one is lost to it.
+**Every source recorded off says why.** Fill the off reason on every switch-off (the `reason` key of
+the command, the `Off reason` column of the page) — `not-tech`, `browser-only`, `captcha`, `login`,
+`robots`, `down`, `no-listing`, `split`, `duplicate`, `paid`, `not-jobs`, or `to-investigate` when
+nothing says — in the profile's own names when it has them (its Names table or the command's help
+map them), with the detail in `notes`. A later search for another stack or another person switches
+sources back on by that reason, so an off row without one is lost to it; a command that refuses an
+off switch without a reason is right to.
 
 Merge the agents' files into one list — for the sources command, or the rows to write by hand:
 
 | Verdict | Entry |
 |---|---|
-| `api`, `page-ok`, `browser-only` | `access`, `how` (the method, verbatim), `notes`; a new source also `create`, `name`, `url`, `type`, `region`, plus every other key the sources command documents (a batching category, for instance) — a key left out is a column left empty |
+| `api`, `page-ok`, `browser-only` | `access`, `how` (the method, verbatim), `notes`; a new source also `create`, `name`, `url`, `type`, `region`, `category` (the batching category), plus every other key the sources command documents ([`sources-command.md`](sources-command.md)) — a key left out is a column left empty |
 | `login` | the profile's logged-in-browser access; the user decides whether it stays enabled |
 | `dead` | An existing row: status off (the profile's "down" status) with the note. A new one: not created — report it |
 | `not-tech` with a listing | Created with its tested method — on through a public API, off through a page or the browser |
@@ -140,16 +149,22 @@ stays as it was, with the reason in `notes`.
 
 ## 4b. Script — required when the profile keeps scripts
 
-When the index names a **script contract** (the format a source's script prints, and the command that
-stores it on the source), every source recorded **on** through an API, a feed or a page is finished
-only with its script. In the same run, per source:
+When the index names a script contract — its own, or the plugin's through the **Scripted sources**
+setting (the contract [`job-sweep/script-contract.md`](../job-sweep/script-contract.md), the runner
+[`job-sweep/scripts/sources_run.py`](../job-sweep/scripts/sources_run.py) and the scripts folder) —
+every source recorded **on** through an API, a feed or a page is finished only with its script. A
+profile that names neither keeps no scripts: skip this section. In the same run, per source:
 
-1. Write the script from the validator's `how`: one line for a platform board the shared reader
-   already reads, or a small program that fetches the list, paginates to the end and prints the
-   contract's standard JSON.
-2. Run it and compare: valid JSON, the count matches what the page shows (within a few), one
-   distinct link per posting, the last page reached.
-3. Store it with the profile's command, then pull again.
+1. Write the script from the validator's `how`, to the contract: one line for a platform board the
+   shared reader already reads (`ats_list <board URL>`), or a small program that fetches the list,
+   paginates to the end and prints the contract's standard JSON. An anonymous token the page hands
+   every visitor is read on every run; the user's login never goes into a script.
+2. Run it and compare (`sources_run.py check <file> --terms "<terms>"` with the plugin's contract):
+   valid JSON, the count matches what the page shows (within a few), one distinct link per posting,
+   the last page reached.
+3. Store it where the profile keeps scripts — the profile's own command, or
+   `sources_run.py set --scripts <folder> <id> <file> …` with the id written in the row's `Script`
+   column — then pull again when the profile has a pull.
 
 A script that can't be made to work leaves the source as recorded, with the reason in `notes`; a
 source that truly needs the browser or a login has none. Many new sources → hand them in batches

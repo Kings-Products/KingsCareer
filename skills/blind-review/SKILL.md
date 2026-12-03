@@ -17,7 +17,8 @@ stranger does. Everything this skill hands it must keep it that way.
 
 ## 1. Load
 
-From `CAREER_PROFILE` → index: `Target roles`, `LinkedIn profile URL`, `CV files` and
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line) → index: `Target roles`, `LinkedIn profile URL`, `CV files` and
 `Blind reviews folder` (and `Blind review target`, when set). The user may narrow it ("only the LinkedIn", "the pt CV").
 
 - `TARGET`: the user's words when they name a role; otherwise one line built from `Target

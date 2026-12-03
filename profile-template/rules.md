@@ -10,8 +10,8 @@ How any text about you is written (email, note, DM, form answer, cover letter):
 - Tone:
 - Never claim:
 - Don't lead with:
-- Name the current employer in outreach? `yes / no`
-- Relocation: `never` / `conditional` (the exact sentence is the `relocation` text in `templates/`) / `open`
+- Name the current employer in outreach? e.g. `yes` / `no`
+- Relocation: e.g. `never` / `conditional` (the exact sentence is the `relocation` text in `templates/`) / `open`
 - When the posting language differs from the recruiter's, write in:
 
 ## Never say
@@ -26,37 +26,37 @@ What a posting must be, or must not be, for the plugin to act on it:
 
 | Criterion | Rule |
 |---|---|
-| Role focus | |
+| Role focus | e.g. `native iOS (Swift); mobile roles where iOS is the core` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
 | Stacks to skip | |
 | Industries to skip | |
-| Work mode | `remote` / `hybrid in <city>` / `relocation ok` |
-| Countries that require a local permit you don't have | `apply with "sponsorship: yes"` / `skip` |
-| Seniority mismatch (posting asks for more years than you have) | `apply anyway` / `ask first` / `skip` |
+| Work mode | e.g. `remote` / `hybrid in <city>` / `relocation ok` |
+| Countries that require a local permit you don't have | e.g. `apply with "sponsorship: yes"` / `skip` |
+| Seniority mismatch (posting asks for more years than you have) | e.g. `apply anyway` / `ask first` / `skip` |
 
 ## Outreach
 
 | Rule | Value |
 |---|---|
-| Who gets an invitation note | `tech recruiters and the person who posted a role` |
+| Who gets an invitation note | e.g. `tech recruiters and the person who posted a role` |
 | Who never gets a message | companies or people to exclude |
-| Already connected | `DM, never a second invitation` |
-| A posting link always means | `apply + invite the author (nothing if already connected)` |
-| Mention the posting in the note or email? | `no — the note only presents you; the role goes in the email subject` |
-| Follow-up on an unanswered message | `no` / `after N days` |
-| LinkedIn plan (sets the note length) | `Premium (300 characters)` / `free (200 characters)` |
-| Invitation quota spent | `visit the person's profile and queue the invitation` / `just queue it` |
-| Withdraw pending invitations older than | `2 months` · visit the profile first: `yes` / `no` |
+| Already connected | e.g. `DM, never a second invitation` |
+| A posting link always means | e.g. `apply + invite the author (nothing if already connected)` — `job-intake` and `job-apply` run this step after every application |
+| Mention the posting in the note or email? | e.g. `no — the note only presents you; the role goes in the email subject` |
+| Follow-up on an unanswered message | e.g. `no` / `after N days` |
+| LinkedIn plan (sets the note length) | e.g. `Premium (300 characters)` / `free (200 characters)` |
+| Invitation quota spent | e.g. `visit the person's profile and queue the invitation` / `just queue it` |
+| Withdraw pending invitations older than | e.g. `2 months` · visit the profile first: `yes` / `no` |
 
 ## Applications
 
 | Rule | Value |
 |---|---|
-| Easy Apply submitted by the AI | `yes` / `no — the user clicks` |
-| Tailored CV (a copy of the master CV adjusted to each posting) | `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
-| Cover letter | `always when the field exists` / `only when required` / `never` |
-| Companies to approve before applying (filled, left unsubmitted for you) | `none` / company names |
-| New free-text answers (no answer in the bank) | `show first` / `send` |
-| Optional items (video, audio) | `skip` / `leave for me` |
+| Easy Apply submitted by the AI | e.g. `yes` / `no — the user clicks` |
+| Tailored CV (a copy of the master CV adjusted to each posting) | e.g. `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
+| Cover letter | e.g. `always when the field exists` / `only when required` / `never` |
+| Companies to approve before applying (filled, left unsubmitted for you) | e.g. `none` / company names |
+| New free-text answers (no answer in the bank) | e.g. `show first` / `send` — a "tell us about yourself" / cover-letter field is not a new answer: it takes your `cover-letter` text tailored to the posting |
+| Optional items (video, audio) | e.g. `skip` / `leave for me` |
 
 ## Red flags — stop and show the user before sending
 
@@ -72,7 +72,10 @@ The plugin's defaults are in the wiki's kings-career page, "AI autonomy". Overri
 
 | Action | Your setting |
 |---|---|
-| Submit applications (forms and emails) without per-item approval | `yes` / `no` |
-| Send invitation notes with the standard text | `yes` / `no` |
-| Reply to a recruiter | `always show first` |
+| Submit applications (forms and emails) without per-item approval | e.g. `yes` / `no` |
+| Send invitation notes with the standard text | e.g. `yes` / `no` |
+| Reply to a recruiter | `always show first` (fixed) — and sent only after you say "send": liking the text is not a go |
+| Attach the CV to a reply or follow-up | e.g. `only when asked` (default) / `always` |
+| Pre-fill a sign-up form (name, email, country, phone — never the password, the terms or the create click) | e.g. `yes` (default) / `no — ask first` |
+| Allow a browser domain the extension refuses (`ClaudeInChromeDomain(<host>)` in the Claude Code settings) | e.g. `ask me` (default) / `add it and go on` |
 | Salary outside the bank in `answers.md` | `ask` |

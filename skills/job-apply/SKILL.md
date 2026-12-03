@@ -11,15 +11,17 @@ a single posting would (`ats-apply`, `application-email`, `linkedin-outreach`, `
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (the **Application queue** folder, the pipeline format, CV paths),
-`rules.md` (Targeting exclusions, Red flags, Applications, Autonomy — and the companies the user
-wants to **approve before applying**), `facts.md`, `answers.md`. No Application queue in the index →
-stop and say so.
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (the **Application queue** folder, the pipeline format, CV
+paths), `rules.md` (Targeting exclusions, Red flags, Applications, Outreach, Autonomy — and the
+companies the user wants to **approve before applying**), `facts.md`, `answers.md`. No Application
+queue in the index → stop and say so.
 
 ## 2. Take the queue
 
 Every file in the queue has the shape `job-sweep` §6 defines (a `sweep` id and its `roles`, each
-with its opportunity page, link and channel). **Claim** the files first: move them
+with its link and channel — and its opportunity page when the pipeline is `notion`). **Claim** the
+files first: move them
 into this run's folder (`RUN`), so a second run started meanwhile never reads them again. Then one
 `RUN/roles/<slug>.json` per role, the same role in two files once.
 
@@ -63,13 +65,25 @@ role.
 
 Each role file ends with: `result` (`sent` | `waiting` | `blocked` | `skipped`), `detail` (one
 line: the confirmation, or what's missing), `url` of the form tab, the free-text answers sent or
-proposed, and `recorded: true` once `opportunity-log` (sent) or the pipeline's queue (waiting,
-blocked) has it.
+proposed, and `recorded: true` once the pipeline has it: a `sent` role through `opportunity-log`
+(`notion`) or `pipeline-keeper` with `EVENT: application` plus `EVENT: status` on its Opportunities
+row → `applied` (markdown); a `waiting` or `blocked` role through the pipeline's queue
+(`pipeline-keeper`, `EVENT: queue`).
+
+## 4b. After each application sent — outreach
+
+The same step `job-intake` §5 runs for a single posting, with the rule from `rules.md` → Outreach
+("a posting link always means…"): when the rule asks for it, the role's recruiter or the posting's
+author gets the invitation through `linkedin-outreach` (within the weekly budget; `queued: quota`
+past it; nothing when already connected or when the rule names no one). An empty rule → ask once,
+write the answer there. Never for a role that ended `waiting`, `blocked` or `skipped`.
 
 ## 5. Report
 
 `RUN/summary.json` with the counts (`sent`, `waiting`, `blocked`, `skipped`), then the report the
-profile asks for — grouped, one line per role, each linked to its opportunity page:
+profile asks for — grouped, one line per role, each linked to its opportunity page (or to the
+posting). Before a role is listed under "Waiting for you", check its live state — the tab, the
+pipeline row — so an item the user already handled meanwhile is not listed again:
 
 ```
 Sent: <n>         <Company → Role> — <platform>, <confirmation>; free-text answers sent

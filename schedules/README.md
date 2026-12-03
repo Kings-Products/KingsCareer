@@ -1,0 +1,95 @@
+# Scheduled runs
+
+The plugin is a routine, not a command: a sweep in the morning, the applications right after it, the
+source queue when the browser is free, a brief of what needs you. Each run is a **prompt** that a
+scheduler gives to Claude Code with no human present; the prompts here are generic versions that work
+with the profile template — copy them to your profile, adjust the settings at the top (paths, times,
+what the report should look like) and point your scheduler at them. Nothing in the plugin runs on its
+own: these files are read by nothing until you schedule them.
+
+| Prompt | Runs | Needs | Typical time |
+|---|---|---|---|
+| [`job-sweep.md`](job-sweep.md) | `job-sweep` over every active source, then hands the roles that fit to the application queue | The sources page; Chrome for browser sources | Daily, morning |
+| [`job-apply.md`](job-apply.md) | `job-apply` over the application queue | An Application queue in the index; Chrome (the active tab is the form-filler's) | Right after the sweep — never beside another browser job |
+| [`source-queue.md`](source-queue.md) | `source-check` in queue mode over the leads waiting for the browser | A Source queue in the index; Chrome | Daily, when no other job uses Chrome |
+| [`morning-brief.md`](morning-brief.md) | `inbox-triage`, then a short brief: today's events, emails that need an answer, processes, follow-ups, the latest sweep | A read-only mail tool (or nothing: the brief is built from the pipeline alone) | Daily, early; optionally again mid-afternoon |
+
+The sweep and the application are separate runs on purpose: each has its own report, a sweep that found
+nothing to apply to ends there, and the application run is **never retried automatically** — a retry
+could send twice.
+
+## Ways to run them
+
+**By hand.** Paste the prompt into a Claude Code session (or say "run the job search": the skill is
+the same; the prompt only fixes the settings a scheduled run can't ask about).
+
+**`claude -p` + cron or launchd.** Claude Code runs a prompt non-interactively with `claude -p`;
+the prompt file is read from the shell:
+
+```bash
+# A daily sweep at 09:00, from the profile folder, with the Chrome extension attached
+0 9 * * * cd ~/.kings-ai/career && claude -p "$(cat schedules/job-sweep.md)" --chrome >> sweeps/cron.log 2>&1
+```
+
+On macOS, `launchd` (a `.plist` in `~/Library/LaunchAgents` with `StartCalendarInterval`) runs the same
+command and, unlike cron, runs it when the machine was asleep at the scheduled time. A run with no
+human present needs the permissions below settled first, or it stops at the first prompt.
+
+**[KingsScript](https://github.com/Kings-Platform/KingsScript)'s `kings schedule`.** A scheduler built
+for these runs: `kings schedule add <name> --prompt <file> --at 09:00 --chrome` for a timed job,
+`--on-demand --no-retry` for the application job the sweep starts when it ends (`kings schedule
+trigger job-apply` from the sweep's after-finish hook), `kings schedule resume <job>` for a run the
+usage limit paused (the index's **Sweep resume command**), `kings schedule list` / `logs` for status.
+Its README has the details; `kings schedule check` is a real run, not a status check.
+
+**Claude Code's `/schedule`** (cloud routines): a cron-scheduled run in a cloud session. It fits the
+browser-free runs (an API-only sweep, the brief from the pipeline); the ones that need your logged-in
+Chrome run on your machine.
+
+## Permissions
+
+A scheduled run can't answer a permission prompt. Before the first unattended run, allow in the Claude
+Code settings (`permissions.allow` of `~/.claude/settings.json`, or the project's `.claude/settings.json`)
+what the runs do:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Agent(source-sweeper)", "Agent(source-validator)", "Agent(job-screener)", "Agent(form-filler)",
+      "Agent(pipeline-keeper)", "Agent(opportunity-analyst)", "Agent(opportunity-writer)",
+      "Agent(cv-tailor)", "Agent(cv-match-reviewer)", "Agent(linkedin-reader)",
+      "Bash(python3 -I *)", "Bash(curl *)",
+      "ClaudeInChromeDomain(www.linkedin.com)", "ClaudeInChromeDomain(boards.greenhouse.io)",
+      "ClaudeInChromeDomain(jobs.lever.co)", "ClaudeInChromeDomain(jobs.ashbyhq.com)"
+    ]
+  }
+}
+```
+
+- **Agents.** The documented rule is `Agent(<agent name>)`; a plugin agent's name is also written
+  `kings-career:<name>` in a session, and whether that scoped form is needed in a rule is not
+  documented — add the rule, then check `/permissions` (and `claude doctor`, which flags a rule that
+  matches no tool) in a session before relying on it in an unattended run.
+- **Scripts.** The plugin's scripts run as `python3 -I <path>` and fetch with `curl`; a prefix rule
+  per command covers them (`Bash(python3 -I *)` is the documented form, space included). Your
+  profile's own commands (a send-email script, a sources command) get their own rules.
+- **Browser domains.** Claude in Chrome asks per site; Claude Code writes the approval as a
+  `ClaudeInChromeDomain(<exact host>)` rule — one per host, as the approval dialog records it
+  (wildcards are not documented). "Permission denied … on this domain" during a run comes from this
+  list, not from the site. Add the hosts of the job sites you use; `rules.md` → Autonomy decides
+  whether the AI may add a missing host itself during a run or must stop and ask.
+- **Headless runs** (`claude -p`) deny any action that would need an approval nobody is there to
+  give; `--settings <file>` passes a settings file for that run, `--allowedTools` a list of rules.
+- **What stays with you** is not a permission to grant: a password, an account, a CAPTCHA, a document
+  number, a test — the runs stop and report those.
+
+An automated approval step may still block an action it classifies as a real-world transaction (an
+email whose text nobody saw in the chat, a submit relayed to a subagent): the skills are written to
+make those clicks in the main session, with the profile's rule as the standing instruction.
+
+## What a prompt should carry
+
+Everything a skill would otherwise ask: the window (`SINCE`), which sources, the run folder, where the
+report goes, and the standing instruction to submit (or not) that the profile's autonomy rules give.
+A prompt never carries a fact or a rule the profile holds — it points at the profile.

@@ -7,7 +7,10 @@ description: Reads the recent email of the candidate's application account and s
 
 ## 1. Load
 
-`CAREER_PROFILE` index: the application email account and the reading tool. The pipeline path.
+`CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said in
+one line; else ask) → index: the application email account and the reading tool. The pipeline path.
+No connector for the mailbox → the user pastes the emails (or a summary of them) into the chat and
+the triage runs on that.
 
 ## 2. Read
 
@@ -45,4 +48,5 @@ Noise: <n> skipped
 ```
 
 Deadlines first. One line each. Nothing is clicked for the user: activation and verification
-links are theirs.
+links are theirs. Before an item is listed under "Your action", check the pipeline (and the thread,
+when the tool reaches it): an action the record already shows as done is not listed again.

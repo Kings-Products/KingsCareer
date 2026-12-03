@@ -19,7 +19,8 @@ decide the layout from memory.
 
 ## 1. Load
 
-`CAREER_PROFILE` → index → the Notion page: the processes, applications, opportunities, meetings
+`CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said in
+one line; else ask) → index → the Notion page: the processes, applications, opportunities, meetings
 and contacts data source ids, the page pattern, the rule "interview scheduled → process page".
 No Notion page in the profile → stop.
 

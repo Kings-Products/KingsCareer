@@ -10,7 +10,8 @@ This skill is the **order** between the two.
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (send command, CV paths, languages), `rules.md`, `facts.md`
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (send command, CV paths, languages), `rules.md`, `facts.md`
 (only for the facts the template needs), and the `email` text from where `templates/README.md`
 says it lives (a file, or another source read the way its row says). Unreadable → stop and say
 so; never write the email from memory.
@@ -26,6 +27,11 @@ international project → attach **both** CVs.
 
 `rules.md` → Red flags. A personal mailbox, no company, a mismatch between role and company →
 **show the draft and wait**, even when the profile grants autonomy for applications.
+
+Whenever the email is shown first (a red flag, or a profile whose autonomy asks for it): liking the
+text is not a go — ask whether to send and wait for an explicit yes; after each change show the
+**whole** email again, never only the edited part. An email the user hasn't seen in the chat is
+also what an automated approval step is most likely to block as a real-world transaction.
 
 ## 3. Build the body
 
@@ -64,8 +70,8 @@ a CV sent as a link is a different thing from what the profile promised.
 
 Profile pipeline in `notion` → `opportunity-log` with the posting and the email (recipient,
 subject, attachments, message id). Markdown → `pipeline-keeper`, `EVENT: application`, channel
-`email`, external id = the message id. Then hand the author to `linkedin-outreach` if
-`job-intake` hasn't already.
+`email`, external id = the message id (and the posting's Opportunities row → `applied`, when there
+is one). Then hand the author to `linkedin-outreach` if `job-intake` hasn't already.
 
 ## Output
 

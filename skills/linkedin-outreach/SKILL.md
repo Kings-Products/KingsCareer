@@ -11,7 +11,8 @@ mechanics and the limits.
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (languages, invitation budget), `rules.md` → Outreach and Red
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (languages, invitation budget), `rules.md` → Outreach and Red
 flags, the `invite` and `dm` texts from where `templates/README.md` says they live (unreadable →
 stop and say so; never write the note from memory), and the Outreach table (the index names
 its file).
@@ -30,6 +31,9 @@ the headline and degree).
 | Already in the pipeline's Outreach table | Skip (no second invitation; a DM only if the rule allows a follow-up) |
 
 Show the vetted list only when the profile asks for it (`rules.md` → Autonomy); otherwise send.
+When a note or a DM is shown first (a profile that asks for it, a text the user rewrote), liking it
+is not a go: ask whether to send and wait for an explicit yes, and after each change show the whole
+text again.
 
 ## 3. Budget
 

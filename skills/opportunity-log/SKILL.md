@@ -16,8 +16,10 @@ This skill decides **what** to send and in what batches.
 
 ## 1. Load
 
-`CAREER_PROFILE` → index: the Notion page (database ids, page model, fill rules) and the
-applications log. No Notion page in the profile → stop: this profile keeps its pipeline elsewhere.
+`CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said in
+one line; else ask) → index: the Notion page (database ids, page model, fill rules) and the
+applications log. No Notion page in the profile → stop: this profile keeps its pipeline elsewhere
+(a markdown pipeline records opportunities through `pipeline-keeper`, `EVENT: opportunity`).
 
 ## 2. Per posting, resolve
 
@@ -37,7 +39,10 @@ Per posting, a scratch directory `OUT` of its own.
 0. **Route first.** `python3 -I scripts/fetch_posting.py --supports <LINK>` exits 2 for a source
    that needs the browser; a posting that is only a LinkedIn post (no `LINK`) needs it too. Those
    skip step 1 and go straight to step 2 — a first call without the browser would only come back
-   `NEEDS_BROWSER`.
+   `NEEDS_BROWSER`. `--supports` is a **real fetch**, not a URL-pattern test: it tries each reader
+   until one answers, so it costs no tokens but needs the network, and a posting that is gone
+   (404) also exits 2 — the analyst's browser pass then finds it taken down. No `python3` → skip the
+   preflight; every posting takes the browser route.
 1. **Analysts in parallel** (batches of 5–10, in the background, followed by their completion
    notices): `opportunity-analyst` with `NOTION`, `FACTS` (the profile's `facts.md`), `SCRIPT`
    (this skill's `scripts/fetch_posting.py`), `LINK`, `POST`, `CARD`, `DESCRIPTION_FILE`,

@@ -11,9 +11,12 @@ stack: the terms come from the profile.
 
 ## 1. Load
 
-From `CAREER_PROFILE`: the index (target roles), `rules.md` (Targeting, Red flags, Outreach
-exclusions) and the **sources page** the index names (`Sources`; usually `sources.md`). No sources
-page → offer to create one from the catalog and stop.
+From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
+said in one line; else ask): the index (target roles, the pipeline format, **Scripted sources** and
+**Known-link command** when set), `rules.md` (Targeting, Red flags, Outreach exclusions) and the
+**sources page** the index names (`Sources`; usually `sources.md`). No sources page → offer to create
+one from the catalog and stop. A profile with a **Sources pull** refreshes the page before reading it
+(unless this run already did): the mirror on disk may predate the last run.
 
 From the sources page take:
 
@@ -42,9 +45,37 @@ the page's).
 Either way the user can override: "all sources", "only the aggregators", "only <name>". Say in one
 line what will run and what is skipped.
 
+## 2b. Scripted sources first — no agent
+
+**Only when the index has a Scripted sources setting** (the runner, the scripts folder and the
+contract — the plugin's [`scripts/sources_run.py`](scripts/sources_run.py) and
+[`script-contract.md`](script-contract.md), or the profile's own with the same output). Without it,
+or when the run's own instructions already ran the scripts, skip this step: every due source goes to
+the sweepers in step 3.
+
+Before any agent, run every due source that has a script, in one command and in parallel:
+
+```bash
+python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "<search terms>" \
+  --since <SINCE> --known <the markdown pipeline file, when the pipeline is markdown>
+```
+
+Seconds to a couple of minutes, no model. Its `script-results.json` holds, per source, the board's
+total and the jobs that match the terms and the window — links already in the pipeline file are
+counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
+fills the mode and the level each title or location states. Then:
+
+- Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
+  own company for an aggregator; title, link, location, date, mode and level when set). The sources
+  that ran by script are **not** given to a sweeper.
+- A source whose script failed (`error`) is swept this run by an agent through its method, like any
+  other source, and its fix is left to `source-check`: **scripts are never written or changed during
+  a sweep**. The report lists it under sources with a problem ("script failed: <error>").
+
 ## 3. Sweep — in parallel
 
-Group the due sources and call `source-sweeper` once per group, **in parallel**:
+Group the due sources (minus the ones step 2b read) and call `source-sweeper` once per group, **in
+parallel**:
 
 | Access | Group by | Group size | Model |
 |---|---|---|---|
@@ -61,7 +92,7 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
 TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility>
-KNOWN:     <a command that answers KNOWN/NEW per link, when the profile has one>
+KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>
 ```
 
@@ -84,7 +115,8 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    Copies of one role per country or city (same text, each with its own job id) are also one
    role, with every country and link kept.
 2. Check every card against the pipeline — Notion opportunities when the pipeline format is
-   `notion`, the markdown applications otherwise — and against the Outreach table. Match by the
+   `notion`; the markdown **Opportunities** and Applications tables otherwise — and against the
+   Outreach table. Match by the
    **posting's own id** (the job id inside the link, tracking stripped) or by role + country + city,
    **never by the company name alone**: aggregators and recruiters republish the same role under
    another company name. Prefer a script over a search for this, one lookup per card. Already there →
@@ -104,16 +136,25 @@ Sources: <name> — ok | nothing new | down (<why>) | needs login
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
 
-Then update each swept source's **last run** on the sources page, and note sources whose access
-changed (a URL that moved, an API that started failing) right there — the next run depends on it.
-A source a sweeper couldn't read (empty without a browser, blocked, moved) goes to `source-check`,
-which finds the cheapest way to read it and records it before the next run.
+Then update each swept source's **last run** on the sources page (through the sources command when
+the profile has one), and note sources whose access changed (a URL that moved, an API that started
+failing) right there — the next run depends on it. A source a sweeper couldn't read (empty without
+a browser, blocked, moved) goes to `source-check`, which finds the cheapest way to read it and
+records it before the next run. A profile with a **Sweep reports folder** gets the report written
+there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
+is the unit a stopped run resumes from.
+
+**Remember what was found.** In a markdown pipeline, every card reported as new or for the user is
+recorded in the **Opportunities** table (`pipeline-keeper`, `EVENT: opportunity`, status `open`,
+`skipped: <why>` for the discarded ones worth remembering) before the hand-off — that is the sweep's
+memory, and the next run's dedupe. In a `notion` pipeline the record is the opportunity page
+(`opportunity-log`, opportunity-only), as the profile's rules say what to record.
 
 ## 6. Hand off
 
 The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `application-email` when the card already has the channel). Roles to keep only as a record go to
-`opportunity-log` as opportunity-only.
+`opportunity-log` as opportunity-only (`notion`) or stay as their Opportunities row (markdown).
 
 When the profile keeps an **Application queue**, the roles that fit go there instead, one file per
 run, and `job-apply` takes them in a run of its own — the sweep never applies. The queue file is
@@ -121,13 +162,14 @@ run, and `job-apply` takes them in a run of its own — the sweep never applies.
 
 ```json
 {"sweep": "<run id>", "roles": [
-  {"page": "<opportunity page id>", "url": "<opportunity page URL>", "title": "<Company → Role>",
-   "link": "<posting / ATS link>", "channel": "form | email | easy-apply | dm"}
+  {"title": "<Company → Role>", "link": "<posting / ATS link>", "channel": "form | email | easy-apply | dm",
+   "page": "<opportunity page id>", "url": "<opportunity page URL>"}
 ]}
 ```
 
-`page` and `url` point to the role's opportunity page (recorded before the role is queued);
-`channel` is the route `job-intake` §5 would take.
+`channel` is the route `job-intake` §5 would take. `page` and `url` point to the role's opportunity
+page, recorded before the role is queued — **only with a `notion` pipeline**; in a markdown one they
+are left out and the role's record is its Opportunities row, found by `link`.
 
 ## Resume a stopped sweep
 
