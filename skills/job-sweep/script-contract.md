@@ -7,7 +7,7 @@ the plugin's default contract: `source-check` writes scripts to it (§4b) and `j
 contract and runner instead — the index's **Scripted sources** setting says which; the output shape
 below is what the sweep expects either way.
 
-## Two forms
+## Three forms
 
 - **Platform board** — one line per board, `ats_list <board URL or method text>`: the shared reader
   [`scripts/ats_list.py`](scripts/ats_list.py) reads the common ATS boards (Greenhouse, Lever, Ashby,
@@ -19,6 +19,26 @@ below is what the sweep expects either way.
 ```json
 {"total": 42, "jobs": [{"title": "...", "link": "https://...", "location": "...", "remote": true, "date": "2026-12-01"}]}
 ```
+
+- **Playwright script** — the same program, importing `playwright.sync_api` and driving its own
+  headless Chromium. **Only when no call of the page replays** outside a browser: a plain script is
+  faster and breaks less. Never the user's own browser, never logged in, images and fonts blocked.
+
+## Playwright is optional
+
+It is the one third-party tool a script may use, and **nothing depends on it**. A source with a
+Playwright script keeps its browser access and the agent's method (`how`) beside the script:
+
+| On this machine | What reads the source |
+|---|---|
+| Playwright installed, and the profile doesn't turn it off | The script: no model, no tab |
+| Not installed, or the profile's **Playwright** setting is `off` | The browser agent, through `how`, as before. The runner marks the source `skipped`: expected, never an alert |
+| Installed, but the script failed today | The browser agent, this run; the script goes to the repair queue |
+
+The runner finds out by itself (it opens Playwright's browser once); `KINGS_PLAYWRIGHT=off` or
+`--no-playwright` forces the agent. No skill ever installs it. To turn it on:
+`pip3 install playwright && python3 -m playwright install chromium`, with the `python3` that runs the
+sweep.
 
 ## Rules
 
@@ -42,6 +62,7 @@ below is what the sweep expects either way.
   cookie expires: print `{"error": "session expired"}` when the site answers with its login page.
   Never type a password, never solve a CAPTCHA or a "verify you are human" challenge — a source behind
   one is recorded **off** with that reason, and its tab is left open for the user.
+- **`robots.txt` is read first**: a path it disallows for `*` has no script, of any form.
 - No writes outside the scratch folder; no state between runs.
 
 ## Checking and storing a script
@@ -62,4 +83,19 @@ reached. Then store it where the profile keeps scripts:
   command** or **Scripted sources** setting names; its pull writes the same folder shape
   (`index.json` + `<id>.txt`), which is all the runner reads.
 
-A source that truly needs the browser or a login has no script and is recorded accordingly.
+A source behind a login or a challenge has no script and is recorded accordingly.
+
+## When a script stops reading
+
+Sites change. The runner notices by itself and says so in `script-results.json`:
+
+| Mark | Meaning | This run | Next |
+|---|---|---|---|
+| `error` | Failed twice: every failure runs once more, alone, after the rest (most are a board refusing the crowd) | An agent reads the source | Repair queue |
+| `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
+| `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
+
+With `--repair <folder>`, each `error` and `suspect` leaves `<folder>/<id>.json` (the problem, since
+when, the last good total, the attempts). `source-check` → **Repair the scripts** works through that
+folder after the sweep, and the file goes away as soon as the script reads well again — repaired or
+because the site came back.

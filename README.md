@@ -22,7 +22,7 @@ Flow, autonomy, requirements and setup: [wiki](https://github.com/Kings-Platform
 | [`inbox-triage`](skills/inbox-triage/SKILL.md) | Skill | Reads recent email, classifies it, updates the pipeline |
 | [`job-sweep`](skills/job-sweep/SKILL.md) | Skill | Sweeps the profile's job sources (aggregators, lists, talent platforms, company boards, ATS-domain search), keeps what is open, new and fits; the public sources ship in a [catalog](skills/job-sweep/sources-catalog.md). Sources with a script (the [contract](skills/job-sweep/script-contract.md), run by [`sources_run.py`](skills/job-sweep/scripts/sources_run.py)) are read first, with no model, when the profile keeps scripts |
 | [`job-apply`](skills/job-apply/SKILL.md) | Skill | Applies to the roles a sweep queued, one at a time: checks each is still new and open, sends through the right route, leaves for you only what needs you, reports sent / waiting / blocked |
-| [`source-check`](skills/source-check/SKILL.md) | Skill | Validates a job source before it enters the sweep (and re-validates the ones on the browser): API or feed first, plain HTML next, the browser last; records the source with the tested method — through the profile's [sources command](skills/source-check/sources-command.md) or on the sources page — and, when the profile keeps scripts, writes the source's script |
+| [`source-check`](skills/source-check/SKILL.md) | Skill | Validates a job source before it enters the sweep (and re-validates the ones on the browser): API or feed first, plain HTML next, the browser last; records the source with the tested method — through the profile's [sources command](skills/source-check/sources-command.md) or on the sources page — and, when the profile keeps scripts, writes the source's script. Also repairs the scripts that stopped reading after a site changed |
 | [`source-discovery`](skills/source-discovery/SKILL.md) | Skill | Finds new sources through the recruiters in the user's network: every company they worked at, deduped against a log and the sources page, website read, then handed to `source-check` |
 | [`interview-prep`](skills/interview-prep/SKILL.md) | Skill | Topics, STAR stories, audio scripts — prepares, never impersonates |
 | [`blind-review`](skills/blind-review/SKILL.md) | Skill | A recruiter's cold read of the LinkedIn profile, the CV and the outreach messages (templates included): score or would-reply verdict, red flags, questionable claims, fixes by impact; then an improvement plan for the profile and CV — score now → after and ready-to-paste rewrites, backed by the facts, never applied alone. Also runs without a profile: target role, LinkedIn URL and CV given in the chat ([guide](https://github.com/Kings-Platform/KingsAI/wiki/blind-review)) |
@@ -85,7 +85,10 @@ either, they stop and ask. No skill ever guesses another location.
    - no **sources command** → `source-check` edits `sources.md` by hand;
    - no **target rule** → `job-intake` and `job-sweep` ask what roles count before the first run;
    - no **Scripted sources** → every source is read by an agent (set it to the plugin's runner and a
-     scripts folder to read scripted sources with no model — [contract](skills/job-sweep/script-contract.md)).
+     scripts folder to read scripted sources with no model — [contract](skills/job-sweep/script-contract.md));
+   - no **Playwright** installed → nothing changes: the sources that need a rendered page are read by
+     the browser agent. It is [optional](skills/job-sweep/script-contract.md#playwright-is-optional),
+     and no skill installs it.
 4. Pipeline: `markdown table` works out of the box (`pipeline.md`: opportunities, applications,
    outreach, queue). For `notion`, create the databases with the checklist in `notion.md`, put their
    ids there and rename its **Names** table to your property and section names — the agents read

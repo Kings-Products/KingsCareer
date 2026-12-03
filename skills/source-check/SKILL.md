@@ -1,6 +1,6 @@
 ---
 name: source-check
-description: Validates a job source before it enters the sweep, and re-validates the ones already there — finds whether a script can read its openings through a public API or feed, plain HTML, or only a browser (API first, browser last), tests it, and records the source with that access and the exact method. Use when the user says "add this source", "new job board", "here's a site with jobs", "check if this site has an API", "revalidate the sources", "can we read X without the browser"; when job-intake gets a posting from a site that isn't a source yet; when job-sweep finds a source it couldn't read; and when source-discovery hands over the companies it found. Also runs the profile's source queue — the leads a batch left for the browser: "process the source queue", "validate the pending sources", "valida as fontes pendentes", or a scheduled run.
+description: Validates a job source before it enters the sweep, and re-validates the ones already there — finds whether a script can read its openings through a public API or feed, plain HTML, or only a browser (API first, browser last), tests it, and records the source with that access and the exact method. Use when the user says "add this source", "new job board", "here's a site with jobs", "check if this site has an API", "revalidate the sources", "can we read X without the browser"; when job-intake gets a posting from a site that isn't a source yet; when job-sweep finds a source it couldn't read; and when source-discovery hands over the companies it found. Also runs the profile's source queue — the leads a batch left for the browser: "process the source queue", "validate the pending sources", "valida as fontes pendentes", or a scheduled run. And repairs the source scripts that stopped reading after a site changed: "repair the scripts", "a source's script broke", "conserta os scripts das fontes", or the scheduled run after a sweep.
 ---
 
 # Source check
@@ -157,7 +157,10 @@ profile that names neither keeps no scripts: skip this section. In the same run,
 
 1. Write the script from the validator's `how`, to the contract: one line for a platform board the
    shared reader already reads (`ats_list <board URL>`), or a small program that fetches the list,
-   paginates to the end and prints the contract's standard JSON. An anonymous token the page hands
+   paginates to the end and prints the contract's standard JSON. A list no call replays (`browser-only`,
+   with `playwright: true` in the validator's entry) gets a **Playwright script** when Playwright runs
+   on this machine and the profile doesn't turn it off: the source keeps its browser access and an
+   agent's `how`, so it is read the same way where Playwright isn't there. An anonymous token the page hands
    every visitor is read on every run; the user's login never goes into a script.
 2. Run it and compare (`sources_run.py check <file> --terms "<terms>"` with the plugin's contract):
    valid JSON, the count matches what the page shows (within a few), one distinct link per posting,
@@ -167,10 +170,42 @@ profile that names neither keeps no scripts: skip this section. In the same run,
    column — then pull again when the profile has a pull.
 
 A script that can't be made to work leaves the source as recorded, with the reason in `notes`; a
-source that truly needs the browser or a login has none. Many new sources → hand them in batches
+source behind a login or a challenge has none. Many new sources → hand them in batches
 of ~20 to one agent each, with the contract, instead of writing them here.
 
+## 4c. Repair the scripts
+
+The sweep's runner leaves one file per broken script in the profile's **Repair queue** (the contract's
+"When a script stops reading"). When asked, or as the scheduled run after a sweep:
+
+1. List the folder (not `failed/`). Empty → say so in one line and stop.
+2. **Run them again first, with no agent**: the runner with `--only <ids>`, the same `--health` and
+   `--repair`, into a scratch `--out`. What reads well now leaves the queue by itself: the site was down
+   or refusing requests. Report it as "came back".
+3. Each one left → one `source-validator`, up to 4 at a time, with `SOURCE` (name, URL, the row's `how`,
+   the current script, the problem, the last good total), `OUT` and `REPAIR: true`. It says what changed
+   and returns the method that works now.
+4. By what it found:
+
+| Finding | Do |
+|---|---|
+| The answer changed (field, path, token, pagination) | Write the new script from its method, **check it against the page** (§4b, step 2) and only then store it over the old one; update `how` when the method changed |
+| The board moved | The new board's script, `url`, `category` and `how`; no duplicate row |
+| Only a rendered page has the list now | A Playwright script when the machine has it; otherwise the source's access becomes the browser and its script is removed |
+| A `suspect` whose site really shows that total | Nothing to fix: run it with `--only <id> --accept`, which makes it the new normal |
+| A challenge, a login or a paywall appeared, or the listing is gone | No way around it: recorded as step 4 says for that verdict, with the off reason when it goes off |
+| Not settled | The file's `attempts` + 1 and `tried` with what was seen; the old script stays. At 3 attempts it moves to `failed/` and the report asks the user |
+
+5. Pull when the profile has a pull, then **confirm**: the runner once more with `--only <ids>`. Only a
+   script that reads well now counts as repaired.
+
+A repaired script is never stored on the strength of valid JSON alone: the count has to match the page,
+because a half-read list is the failure this step exists to catch.
+
 ## Output
+
+A repair run starts with `Scripts: <n> broken · <n> came back · <n> repaired · <n> now read by an agent · <n> need you`,
+then one line per source with what had changed.
 
 A queue run starts with `Queue: <n> leads · <n> recorded · <n> not created · <n> left (failed)`.
 

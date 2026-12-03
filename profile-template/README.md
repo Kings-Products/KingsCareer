@@ -60,6 +60,9 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Sources pull (refreshes a local mirror of the sources, when they live in a database) | `none` |
 | Source access names (how your sources page writes each access) | e.g. `API · Page · Browser · Browser (login)` |
 | Scripted sources (per-source scripts the sweep runs with no model: the runner, the scripts folder and the contract; `none` → every source is read by an agent) | `none` (e.g. `runner: <plugin>/skills/job-sweep/scripts/sources_run.py · scripts: sources/scripts/ · contract: the plugin's job-sweep/script-contract.md`) |
+| Playwright (optional third-party tool: reads, with no model, the sources that need a rendered page; `auto` uses it when it is installed, `off` never; without it those sources are read by the browser agent) | `auto` |
+| Script health (file where the runner keeps each source's last good total, to notice a script that reads less than usual) | `none` (e.g. `sources/script-health.json`) |
+| Repair queue (folder where the runner leaves the scripts that stopped reading, for `source-check` → Repair the scripts) | `none` (e.g. `sources/repair/`) |
 | Known-link command (answers `KNOWN` / `NEW` per posting link against your pipeline; `none` → the sweep dedupes from the Opportunities table) | `none` |
 | Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | e.g. `discovery/` |
 | Site notes (selectors, traps and quirks of specific job sites and company careers pages) | `sites.md` (or any notes file) |

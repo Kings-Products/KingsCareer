@@ -57,8 +57,12 @@ Before any agent, run every due source that has a script, in one command and in 
 
 ```bash
 python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "<search terms>" \
-  --since <SINCE> --known <the markdown pipeline file, when the pipeline is markdown>
+  --since <SINCE> --known <the markdown pipeline file, when the pipeline is markdown> \
+  --health <script health file> --repair <repair queue folder>
 ```
+
+`--health` and `--repair` when the index names them (**Script health**, **Repair queue**);
+`--no-playwright` when its **Playwright** setting is `off`.
 
 Seconds to a couple of minutes, no model. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
@@ -68,9 +72,11 @@ fills the mode and the level each title or location states. Then:
 - Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
   own company for an aggregator; title, link, location, date, mode and level when set). The sources
   that ran by script are **not** given to a sweeper.
-- A source whose script failed (`error`) is swept this run by an agent through its method, like any
-  other source, and its fix is left to `source-check`: **scripts are never written or changed during
-  a sweep**. The report lists it under sources with a problem ("script failed: <error>").
+- A source marked `error` (its script failed twice) or `suspect` (far fewer openings than usual) is
+  swept this run by an agent through its method, like any other source, so nothing is missed. **Scripts
+  are never written or changed during a sweep**: the runner already left it in the repair queue.
+- A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
+  browser sweepers, as a source without a script. It is not a problem and isn't reported as one.
 
 ## 3. Sweep — in parallel
 
@@ -133,6 +139,7 @@ For you to decide: <n>      (one line each, with the doubt: stack mix, eligibili
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
 Sources: <name> — ok | nothing new | down (<why>) | needs login
+Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
 
@@ -140,7 +147,8 @@ Then update each swept source's **last run** on the sources page (through the so
 the profile has one), and note sources whose access changed (a URL that moved, an API that started
 failing) right there — the next run depends on it. A source a sweeper couldn't read (empty without
 a browser, blocked, moved) goes to `source-check`, which finds the cheapest way to read it and
-records it before the next run. A profile with a **Sweep reports folder** gets the report written
+records it before the next run. A script to repair goes to `source-check` → **Repair the scripts**
+(§4c): right after the sweep when the profile schedules it, otherwise offer it in the report. A profile with a **Sweep reports folder** gets the report written
 there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
 is the unit a stopped run resumes from.
 

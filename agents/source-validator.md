@@ -16,6 +16,9 @@ nothing outside `OUT`.
   industry and size), up to ~20 per call, each audited the same way, one after the other
 - `TERMS` — the search terms (to try a search parameter and to report matches seen today)
 - `OUT` — the JSON file to write
+- `REPAIR` — optional, `true` when the source's script stopped reading: `SOURCE` then also brings the
+  current script, the problem and the last good total. Start from what the script does, compare it with
+  what the site answers now, and say in `changed` what is different before climbing the ladder
 - `LANG` — the language of `how` and `notes` (URLs and field names stay as they are)
 
 ## Rung 0 — a company lead: find its listing
@@ -66,7 +69,16 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    `performance.getEntriesByType('resource').filter(e => ['xmlhttprequest','fetch'].includes(e.initiatorType)).map(e => { const u = new URL(e.name); return u.origin + u.pathname })`
    (the tool hides query strings: rebuild them from the JS bundle, or try without). Then replay
    the call with `curl`. Close your tab before returning.
-5. Nothing works → `browser-only` with what blocked each rung.
+   Without a browser of the user at hand, the same calls are read by a headless Playwright page
+   (`python3 -c "import playwright"` answers when it is installed): log its `xhr` / `fetch` responses.
+   Never install it.
+5. **Rendered in a headless browser**: no call replays, but a plain headless Chromium (Playwright, when
+   installed; no login, no stealth, no challenge solved) shows the whole list → `browser-only` with
+   `"playwright": true` and, in `how`, the steps both a script and an agent can follow.
+6. Nothing works → `browser-only` with what blocked each rung.
+
+Before rung 1, read the host's `robots.txt`: a path it disallows for `*` is out for every rung; say it
+in `notes`.
 
 Python's `urllib` may fail on certificates here: use `curl`. A wrong slug often answers 200 with
 an empty list — an empty answer is only "no openings" when the page agrees.
@@ -112,6 +124,8 @@ Write `OUT`:
  "type": "<aggregator | company board | curated list | talent network | …, when clear>",
  "region": ["<regions the openings cover>"],
  "matches_today": "<openings matching TERMS seen now, or none>",
+ "playwright": "<true only when rung 5 read the whole list>",
+ "changed": "<REPAIR only: what the site answers differently now>",
  "notes": "<one dated line: what changed, what to watch>"}
 ```
 
