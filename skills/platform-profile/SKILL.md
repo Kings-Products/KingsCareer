@@ -1,6 +1,6 @@
 ---
 name: platform-profile
-description: Creates or completes the candidate's profile on a talent platform or job board — the kind where a profile, not a single form, is what recruiters see (Revelo, Uplers, Welcome to the Jungle, Turing, Lemon.io, Arc, GeekHunter, AI-training "expert" pools, an ATS candidate portal). Use when the user says "fill my profile on X", "I created the account, do the rest", "complete my Revelo profile", "cadastra meu perfil", "faz o cadastro na plataforma", or when an application needs a platform profile before it can be sent. Resolves every section from the profile's facts and answers, hands the editor to the profile-filler agent, fixes what the platform's CV parser broke, and records what the site taught. Account creation, passwords, CAPTCHAs and terms stay with the user.
+description: Creates or completes the candidate's profile on a talent platform or job board — the kind where a profile, not a single form, is what recruiters see (Revelo, Uplers, Welcome to the Jungle, Turing, Lemon.io, Arc, GeekHunter, AI-training "expert" pools, an ATS candidate portal). Use when the user says "fill my profile on X", "update my profile on X", "atualiza meus dados nos sites", "I created the account, do the rest", "complete my Revelo profile", "cadastra meu perfil", "faz o cadastro na plataforma", or when an application needs a platform profile before it can be sent. Resolves every section from the profile's facts and answers, hands the editor to the profile-filler agent, fixes what the platform's CV parser broke, and records what the site taught. Account creation, passwords, CAPTCHAs and terms stay with the user.
 ---
 
 # Platform profile
@@ -25,6 +25,24 @@ pre-fill the non-secret fields (name, surname, the application email, country, p
 `rules.md` → Autonomy says to ask first, and hand over the password, the terms, the CAPTCHA, the
 create-account click and the e-mail confirmation — naming exactly those steps. Continue when the
 user says the editor is open.
+
+## 2b. Update mode — a profile that already exists
+
+When the account and the profile are already there ("update my profile on X", "atualiza meus
+dados nos sites"), the work is a diff, not a fill. Compare the platform's profile with the
+**texts already saved**: `facts.md` (experience, education, skills, languages, links), the
+`exp-*` blocks of Notion for each experience's description, and the approved headline and bio.
+
+- Something the saved texts have and the platform lacks (a recent job, a skill, a link, an
+  optional field) → added, in the platform's own labels and limits, as in §4.
+- Something the platform has that the saved texts don't → never added or deleted on its own: it
+  goes to the user's list, who decides whether the text is saved (then it flows to every site) or
+  removed.
+- A stale value (dates, title, current employer wording) → corrected to the saved text.
+
+Run `MODE: map` first (§3), build only the differences, show them to the user as one list, then
+fill (§5). When the user keeps an inventory of accounts, the sweep goes site by site from it and
+each site's "last update" is filled when it is done.
 
 ## 3. Map
 
