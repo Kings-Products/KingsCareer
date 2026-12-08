@@ -91,7 +91,9 @@ When asked to process the queue, or as a scheduled job:
 3. As each returns, append its entry (§4) to `<queue>/results.json`. A validator that errored or
    wrote nothing leaves no entry and its file gets `attempts` + 1; at 3 attempts the file moves to
    `<queue>/failed/` and the report names it.
-4. Record `results.json` once, at the end (§4: the command and the pull). Only then delete the
+4. Record `results.json` once, at the end (§4: the command and the pull), **with the script of every
+   source recorded on (§4b), in this same run** — a queue run that records sources and leaves their
+   scripts "for a next run" leaves them to the agents in every sweep. Only then delete the
    queue files of the leads it holds, and `results.json` itself — a stop before this point loses
    nothing.
 
@@ -147,13 +149,17 @@ in a database and a local mirror of it), so the next sweep reads the new access.
 page, then read the rows back to check every new or changed source is there. A method the agent couldn't test (blocked by a permission, a key it wasn't allowed to use)
 stays as it was, with the reason in `notes`.
 
-## 4b. Script — required when the profile keeps scripts
+## 4b. Script — a step of every record, never optional
 
-When the index names a script contract — its own, or the plugin's through the **Scripted sources**
-setting (the contract [`job-sweep/script-contract.md`](../job-sweep/script-contract.md), the runner
-[`job-sweep/scripts/sources_run.py`](../job-sweep/scripts/sources_run.py) and the scripts folder) —
-every source recorded **on** through an API, a feed or a page is finished only with its script. A
-profile that names neither keeps no scripts: skip this section. In the same run, per source:
+A script reads a source for the price of the API call itself: no model, no tab, seconds. So **every
+source recorded on through an API, a feed or a page gets its script in the same run that records it**
+— a new source, one switched on, one whose access moved off the browser. The contract is the
+profile's own when its index names one, otherwise the plugin's
+([`job-sweep/script-contract.md`](../job-sweep/script-contract.md), runner
+[`job-sweep/scripts/sources_run.py`](../job-sweep/scripts/sources_run.py), stored in the profile's
+**Scripted sources** folder — when the index names none, ask the user for one and write it there).
+There is no "record now, script later": a source left on without one is read by an agent on every
+sweep until someone notices. Per source:
 
 1. Write the script from the validator's `how`, to the contract: one line for a platform board the
    shared reader already reads (`ats_list <board URL>`), or a small program that fetches the list,
@@ -169,9 +175,19 @@ profile that names neither keeps no scripts: skip this section. In the same run,
    `sources_run.py set --scripts <folder> <id> <file> …` with the id written in the row's `Script`
    column — then pull again when the profile has a pull.
 
-A script that can't be made to work leaves the source as recorded, with the reason in `notes`; a
-source behind a login or a challenge has none. Many new sources → hand them in batches
-of ~20 to one agent each, with the contract, instead of writing them here.
+A script that can't be made to work in this run means the source is **not recorded on** with that
+access: record it off (reason `to-investigate`, what failed in `notes`) or with the browser access
+when only a browser reads it — never on through an API or a page without its script. A source behind a
+login or a challenge has none. Many new sources → hand them in batches of ~20 to one agent each,
+with the contract, and wait for every batch before the run ends.
+
+Cases met, so they aren't repeated:
+
+| What happened | What it cost | Right move |
+|---|---|---|
+| A queue run recorded 19 API and page sources and wrote "the scripts can be written in a next run" | Each one read by an agent on every sweep | Scripts in the same run (§3c step 4) |
+| Sources recorded before scripts existed were never revisited | 10 sources on agents for weeks | A revalidation lists every on source without a script and writes them |
+| A source recorded as browser whose `how` already described a Workday or Greenhouse API call | Browser agent for a one-line `ats_list` | Access follows the method that works, and the method gets its script |
 
 ## 4c. Repair the scripts
 
