@@ -83,19 +83,26 @@ leads went to the queue.
 
 When asked to process the queue, or as a scheduled job:
 
-1. List the queue folder (not `failed/`). A `results.json` there is a run that stopped before
-   recording: record it first (step 4). No lead files → say so in one line and stop.
+1. List the queue folder (not `failed/`). Files in `<queue>/results/` are a run that stopped before
+   recording: record them first (step 4). No lead files → say so in one line and stop.
 2. Open the **anchor tab** (above) and launch one `source-validator` per lead, as a `SOURCE` (name,
    `careers_url` or website, `tried` as what the caller already knows), **up to 4 at a time**, each
    in its own tab; launch the next as one returns.
-3. As each returns, append its entry (§4) to `<queue>/results.json`. A validator that errored or
-   wrote nothing leaves no entry and its file gets `attempts` + 1; at 3 attempts the file moves to
-   `<queue>/failed/` and the report names it.
-4. Record `results.json` once, at the end (§4: the command and the pull), **with the script of every
-   source recorded on (§4b), in this same run** — a queue run that records sources and leaves their
-   scripts "for a next run" leaves them to the agents in every sweep. Only then delete the
-   queue files of the leads it holds, and `results.json` itself — a stop before this point loses
+3. As each returns, write its entry (§4) to `<queue>/results/<lead file name>` — one file per lead,
+   so the run's progress is a count of files, the same way a sweep's is. Besides the entry's keys it
+   carries `wants_script` (true when the source goes **on** through an API, a feed or a page, §4b).
+   A validator that errored or wrote nothing leaves no file and its lead gets `attempts` + 1; at 3
+   attempts the lead moves to `<queue>/failed/` and the report names it.
+4. Record the entries once, at the end (§4: the command and the pull), then set `"recorded": true`
+   in each file, **with the script of every source recorded on (§4b), in this same run** — a queue
+   run that records sources and leaves their scripts "for a next run" leaves them to the agents in
+   every sweep. After the script set `"script": true` in the file of each source that got one.
+   Only when all of it is done delete the lead files and `results/` — a stop before this point loses
    nothing.
+
+**Progress.** A profile that shows the run's progress (the sweep's phases in a Notion page) counts
+these files: leads in `<queue>/*.json`, results in `<queue>/results/`, `wants_script`, `script` and
+`recorded` inside them. Phases: queue, validation, record, scripts, report.
 
 ## 4. Record
 
