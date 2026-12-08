@@ -52,6 +52,20 @@ sweep.
 - Send a browser User-Agent; time out each request at 25 s; retry a 429 or a 5xx twice with a short
   wait.
 - On failure print `{"error": "<why>"}` and exit 1 — never a partial list presented as complete.
+- **A script that reads many pages saves its progress**, so a failure loses nothing. The runner sets
+  three environment variables:
+
+  | Variable | What |
+  |---|---|
+  | `KINGS_PROGRESS` | A file to append one JSON line to after each unit of work (a page, a search term): `{"jobs": [<the jobs of that unit>], "resume": <where to go on from: any JSON, e.g. {"term": "Swift", "page": 4}>}` |
+  | `KINGS_RESUME` | Set on the second try of a script that failed partway: the last `resume` it saved. Start there; the runner already holds the jobs read before |
+  | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates) |
+
+  When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs
+  become cards, and the agent that sweeps the source this run is told to **continue from `resume`**,
+  never to read it again from the start. A script without progress fails as a whole, as before.
+- Pages of one search are fetched **side by side** (4–6 requests) when the total is known from the
+  first page; one site at a time per script.
 - **Anonymous tokens are fine; the user's login is not written anywhere.** An anonymous session
   cookie, a CSRF token or a public key the site's own page hands every visitor (an anon/publishable
   key, a guest token, a public `X-Api-Key` in its JS bundle) is fetched fresh **on every run** — read
@@ -91,7 +105,7 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 
 | Mark | Meaning | This run | Next |
 |---|---|---|---|
-| `error` | Failed twice: every failure runs once more, alone, after the rest (most are a board refusing the crowd) | An agent reads the source | Repair queue |
+| `error` | Failed twice: every failure runs once more after the rest, one source per site at a time (most are a board refusing the crowd), resuming where it stopped | An agent reads the source — from `partial.resume` when there is one, keeping the jobs already read | Repair queue |
 | `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
 

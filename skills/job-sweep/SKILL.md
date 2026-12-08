@@ -73,7 +73,9 @@ fills the mode and the level each title or location states. Then:
   own company for an aggregator; title, link, location, date, mode and level when set). The sources
   that ran by script are **not** given to a sweeper.
 - A source marked `error` (its script failed twice) or `suspect` (far fewer openings than usual) is
-  swept this run by an agent through its method, like any other source, so nothing is missed. **Scripts
+  swept this run by an agent through its method, like any other source, so nothing is missed. An `error`
+  with `partial` already read part of the source: its read jobs are cards like any other, and the agent
+  gets `RESUME: <partial.resume>` — it continues from there and never reads the earlier part again. **Scripts
   are never written or changed during a sweep**: the runner already left it in the repair queue.
 - A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
   browser sweepers, as a source without a script. It is not a problem and isn't reported as one.

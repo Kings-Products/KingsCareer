@@ -593,6 +593,36 @@ def phenom(url):
     }
 
 
+def remotefirstjobs(url):
+    if "remotefirstjobs.com/companies/" not in url:
+        return None
+    page = get(url)
+    og = re.search(r'property="og:title" content="([^"]+)"', page)
+    body = re.search(r'<article[^>]*class="[^"]*prose[^"]*"[^>]*>(.*?)</article>', page, re.S)
+    if not og or not body:
+        return None
+    head = html.unescape(og.group(1))
+    title, _, rest = head.rpartition(" at ")
+    location = rest.split(" - ", 1)[1] if " - " in rest else None
+    text = to_markdown(re.sub(r"<h2[^>]*>\s*Job Description\s*</h2>", "", body.group(1), count=1))
+    return {"source": "remotefirstjobs", "title": title or head, "location": location, "posted_at": None,
+            "poster": None, "emails": sorted(set(EMAIL.findall(text))), "text": text}
+
+
+def hcltech(url):
+    # SuccessFactors career site: the job link redirects to /job/<slug>/<id>-en_US/, rendered on the server.
+    if "careers.hcltech.com/job/" not in url:
+        return None
+    page = get(url)
+    title = re.search(r'itemprop="title"[^>]*>(.*?)<', page, re.S)
+    body = re.search(r'itemprop="description"[^>]*>(.*?)</span>\s*</div>', page, re.S)
+    if not title or not body:
+        return None
+    text = to_markdown(body.group(1))
+    return {"source": "hcltech", "title": html.unescape(title.group(1)).strip(), "location": None,
+            "posted_at": None, "poster": None, "emails": sorted(set(EMAIL.findall(text))), "text": text}
+
+
 def linkedin_post_date(url):
     """A LinkedIn post or activity id carries its creation time in its top 41 bits (ms since epoch)."""
     match = re.search(r"(?:activity[:-]|share-|ugcPost-)(\d{18,20})", url)
@@ -721,7 +751,7 @@ def main():
 
 
 FETCHERS = (lever, ashby, linkedin_job, gupy, inhire, wordpress_jobs, github_issue, hacker_news, comeet, personio, smartrecruiters,
-            recruitee, workday, oracle_hcm, amazon_jobs, himalayas, jazzhr, eightfold, greenhouse, phenom, json_ld)
+            recruitee, workday, oracle_hcm, amazon_jobs, himalayas, jazzhr, eightfold, greenhouse, phenom, remotefirstjobs, hcltech, json_ld)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,11 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          "error" (failed twice: the failures run once more, few at a time, after the rest), "suspect" (it
          answered, but far below its usual total) or "skipped" (a Playwright script where Playwright is
          not installed or is turned off: expected, never an alert).
+         A script that fails partway hands over what it read: entries with "error" may carry
+         "partial": {"read": [...jobs...], "resume": <the script's own resume point>}; their "jobs" are the
+         read ones after the filters, so they become cards, and the second try resumes there (KINGS_RESUME)
+         instead of reading the source again. Scripts get KINGS_PROGRESS (a file to append progress to) and
+         KINGS_SINCE (the --since date) in the environment; see the contract.
          --health FILE keeps each source's last good total between runs (what "suspect" compares with).
          --repair DIR gets one <id>.json per source with an "error" or a "suspect" — the queue of
          source-check's "Repair the scripts" — and loses it when the script reads well again.
@@ -62,7 +67,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 SCRIPT_TIMEOUT = 180
 RETRY_PAUSE = 20
-RETRY_WORKERS = 2
+# The second try runs few requests per site at a time (most first failures are a site refusing the crowd),
+# but many sites side by side.
+RETRY_WORKERS = 8
+# Workday and Eightfold drop parallel requests from one IP per cluster (wd1, wd5, one Eightfold host…):
+# each cluster is read one board at a time, the clusters side by side.
+LANE = re.compile(r"[\w-]+\.(wd\d+)\.myworkdayjobs\.com|([\w-]+\.eightfold\.ai)")
 # Each Playwright script opens a browser of its own.
 PLAYWRIGHT_WORKERS = 3
 USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
@@ -116,19 +126,48 @@ def save_index(scripts, index):
         f.write("\n")
 
 
-def run_code(code, scratch):
+def script_env(scratch, since, resume):
+    """What a script may read: where to save its progress, the date window and where an earlier try stopped."""
+    env = dict(os.environ, KINGS_PROGRESS=os.path.join(scratch, "progress.jsonl"))
+    if since:
+        env["KINGS_SINCE"] = since
+    if resume is not None:
+        env["KINGS_RESUME"] = json.dumps(resume)
+    return env
+
+
+def read_progress(scratch):
+    """The jobs a script saved before it failed, and the last point it said it could resume from."""
+    jobs, resume = {}, None
+    path = os.path.join(scratch, "progress.jsonl")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    step = json.loads(line)
+                except ValueError:
+                    continue  # a line cut by the timeout
+                for j in step.get("jobs") or []:
+                    if j.get("link"):
+                        jobs[j["link"]] = j
+                if "resume" in step:
+                    resume = step["resume"]
+    return list(jobs.values()), resume
+
+
+def run_code(code, scratch, env=None):
     """Runs one script's code (ats_list lines or a Python program); returns (total, jobs) or raises."""
     lines = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
     if lines and all(l.startswith("ats_list ") for l in lines):
         outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, l[len("ats_list "):].strip()],
-                                  capture_output=True, text=True, cwd=scratch, timeout=SCRIPT_TIMEOUT).stdout
+                                  capture_output=True, text=True, cwd=scratch, timeout=SCRIPT_TIMEOUT, env=env).stdout
                    for l in lines]
     else:
         path = os.path.join(scratch, "script.py")
         with open(path, "w", encoding="utf-8") as f:
             f.write(code)
         outputs = [subprocess.run([sys.executable, "-I", path], capture_output=True, text=True,
-                                  cwd=scratch, timeout=SCRIPT_TIMEOUT).stdout]
+                                  cwd=scratch, timeout=SCRIPT_TIMEOUT, env=env).stdout]
     total, jobs = 0, []
     for out in outputs:
         data = json.loads(out)
@@ -147,27 +186,48 @@ def term_filter(terms):
     return lambda title: bool(rx.search(title or ""))
 
 
-def run_one(source, code, terms, since, known):
+def run_one(source, code, terms, since, known, earlier=None):
+    """One source. `earlier` is a first try that failed partway: the script resumes where it stopped and
+    the jobs it had already read are kept, so nothing is read twice."""
     started = time.time()
     result = {"id": source["id"], "name": source.get("name", source["id"]), "url": source.get("url", ""),
               "type": source.get("type", "")}
     matches = term_filter(terms)
-    try:
-        with tempfile.TemporaryDirectory() as scratch:
-            total, jobs = run_code(code, scratch)
-    except subprocess.TimeoutExpired:
-        result["error"] = "timed out after %ss" % SCRIPT_TIMEOUT
-    except (ValueError, KeyError, TypeError) as e:
-        result["error"] = ("bad output: %s" % e)[:300]
-    else:
-        jobs = [j for j in jobs if matches(j.get("title"))]
-        if since:
-            jobs = [j for j in jobs if not j.get("date") or j["date"] >= since]
-        seen = [j for j in jobs if normalize(j.get("link") or "") in known]
-        jobs = [j for j in jobs if normalize(j.get("link") or "") not in known]
-        result.update(total=total, jobs=jobs, known=len(seen))
+    before = (earlier or {}).get("read", [])
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            total, jobs = run_code(code, scratch, script_env(scratch, since, (earlier or {}).get("resume")))
+        except subprocess.TimeoutExpired:
+            result["error"] = "timed out after %ss" % SCRIPT_TIMEOUT
+        except (ValueError, KeyError, TypeError) as e:
+            result["error"] = ("bad output: %s" % e)[:300]
+        if "error" in result:
+            read, resume = read_progress(scratch)
+            read = list({j["link"]: j for j in before + read}.values())
+            if read or resume is not None:
+                result["partial"] = {"read": read, "resume": resume}
+            total, jobs = None, read
+        else:
+            jobs = list({j.get("link"): j for j in before + jobs}.values())
+    jobs = [j for j in jobs if matches(j.get("title"))]
+    if since:
+        jobs = [j for j in jobs if not j.get("date") or j["date"] >= since]
+    seen = [j for j in jobs if normalize(j.get("link") or "") in known]
+    jobs = [j for j in jobs if normalize(j.get("link") or "") not in known]
+    result.update(jobs=jobs, known=len(seen))
+    if total is not None:
+        result["total"] = total
     result["seconds"] = round(time.time() - started, 1)
     return result
+
+
+def by_site(sources, key, workers, one):
+    """Runs the sources of one site one after another and the sites side by side."""
+    groups = {}
+    for s in sources:
+        groups.setdefault(key(s), []).append(s)
+    with concurrent.futures.ThreadPoolExecutor(max(1, min(workers, len(groups)))) as pool:
+        return [r for done in pool.map(lambda group: [one(s) for s in group], groups.values()) for r in done]
 
 
 def playwright_ready(allowed):
@@ -256,8 +316,15 @@ def run(opts):
         with open(os.path.join(opts.scripts, source["id"] + ".txt"), encoding="utf-8") as f:
             codes[source["id"]] = f.read()
 
-    def one(source):
-        return run_one(source, codes[source["id"]], opts.terms, opts.since, known)
+    def one(source, earlier=None):
+        return run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
+
+    def cluster(source):
+        found = LANE.search(codes[source["id"]])
+        return (found.group(1) or found.group(2)).lower()
+
+    def host(source):
+        return urlsplit(source.get("url") or "").netloc.lower().removeprefix("www.") or source["id"]
 
     browser = [s for s in index if USES_PLAYWRIGHT.search(codes[s["id"]])]
     skipped = []
@@ -268,26 +335,29 @@ def run(opts):
     plain = [s for s in index if not USES_PLAYWRIGHT.search(codes[s["id"]])]
     # Workday and Eightfold tenants share one infrastructure each that drops parallel requests from one
     # IP, so they run in a sequential lane of their own.
-    lane = [s for s in plain if re.search(r"myworkdayjobs\.com|eightfold\.ai", codes[s["id"]])]
+    lane = [s for s in plain if LANE.search(codes[s["id"]])]
     others = [s for s in plain if s not in lane]
     with concurrent.futures.ThreadPoolExecutor(opts.workers) as pool, \
+            concurrent.futures.ThreadPoolExecutor(2) as side, \
             concurrent.futures.ThreadPoolExecutor(PLAYWRIGHT_WORKERS) as browsers:
-        serial = pool.submit(lambda: [one(s) for s in lane])
+        clusters = side.submit(by_site, lane, cluster, 8, one)
         rendered = [browsers.submit(one, s) for s in browser]
-        results = list(pool.map(one, others)) + serial.result() + [r.result() for r in rendered]
+        results = list(pool.map(one, others)) + clusters.result() + [r.result() for r in rendered]
 
     # Most failures of a big run are a board refusing the crowd: once more, quietly, before calling it broken.
-    again = [s for s in index if s["id"] in {r["id"] for r in results if "error" in r}]
+    # A script that saved its progress resumes where it stopped instead of reading the source again.
+    failed = {r["id"]: r.get("partial") for r in results if "error" in r}
+    again = [s for s in index if s["id"] in failed]
     if again:
         time.sleep(RETRY_PAUSE)
-        with concurrent.futures.ThreadPoolExecutor(RETRY_WORKERS) as pool:
-            retried = {r["id"]: r for r in pool.map(one, again)}
+        retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
         results = [dict(retried[r["id"]], retried=True) if r["id"] in retried else r for r in results]
     results += skipped
     update_health(results, opts)
     save_json(os.path.join(opts.out, "script-results.json"), results)
 
     failed = [r for r in results if "error" in r]
+    partial = [r for r in failed if r.get("partial")]
     suspect = [r for r in results if "suspect" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
     empty = [r for r in results if "total" in r and not r["total"] and "suspect" not in r]
@@ -296,8 +366,14 @@ def run(opts):
           % (len(results), len(results) - len(failed) - len(suspect) - len(skipped), len(recovered), len(failed),
              len(suspect), len(skipped), len(empty), sum(len(r.get("jobs", [])) for r in results),
              sum(r.get("known", 0) for r in results), os.path.join(opts.out, "script-results.json")))
+    if partial:
+        print("%d failed sources read partway: their jobs so far are kept, an agent continues from where each stopped"
+              % len(partial))
     for r in failed + suspect:
-        print("  %s: %s — %s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"]))
+        part = r.get("partial")
+        print("  %s: %s — %s%s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"],
+                                   " (%d jobs read, resume at %s)" % (len(part["read"]), json.dumps(part["resume"]))
+                                   if part else ""))
 
 
 def set_script(opts):
