@@ -76,7 +76,12 @@ sweep.
   cookie expires: print `{"error": "session expired"}` when the site answers with its login page.
   Never type a password, never solve a CAPTCHA or a "verify you are human" challenge — a source behind
   one is recorded **off** with that reason, and its tab is left open for the user.
-- **`robots.txt` is read first**: a path it disallows for `*` has no script, of any form.
+- **`robots.txt` is read first**: a path it disallows for `*` has no script, of any form — unless the
+  user allowed that source in the profile (its notes say so); the script then stays as light as the
+  agent's read would be: few parallel requests, a pause on HTTP 429.
+- **Time limit**: the runner stops a script after 180 s. A source that needs longer (many terms, a slow
+  API) says so in a `# timeout: <seconds>` line (at most 600) and saves its progress, so a cut run
+  resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.
 
 ## Checking and storing a script

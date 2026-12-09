@@ -66,6 +66,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 SCRIPT_TIMEOUT = 180
+MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
 RETRY_PAUSE = 20
 # The second try runs few requests per site at a time (most first failures are a site refusing the crowd),
 # but many sites side by side.
@@ -155,19 +156,26 @@ def read_progress(scratch):
     return list(jobs.values()), resume
 
 
+def time_limit(code):
+    """The script's own "# timeout: <seconds>" line, capped; otherwise the default."""
+    m = re.search(r"^#\s*timeout:\s*(\d+)\s*$", code, re.M)
+    return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT) if m else SCRIPT_TIMEOUT
+
+
 def run_code(code, scratch, env=None):
     """Runs one script's code (ats_list lines or a Python program); returns (total, jobs) or raises."""
+    limit = time_limit(code)
     lines = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
     if lines and all(l.startswith("ats_list ") for l in lines):
         outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, l[len("ats_list "):].strip()],
-                                  capture_output=True, text=True, cwd=scratch, timeout=SCRIPT_TIMEOUT, env=env).stdout
+                                  capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
                    for l in lines]
     else:
         path = os.path.join(scratch, "script.py")
         with open(path, "w", encoding="utf-8") as f:
             f.write(code)
         outputs = [subprocess.run([sys.executable, "-I", path], capture_output=True, text=True,
-                                  cwd=scratch, timeout=SCRIPT_TIMEOUT, env=env).stdout]
+                                  cwd=scratch, timeout=limit, env=env).stdout]
     total, jobs = 0, []
     for out in outputs:
         data = json.loads(out)
@@ -198,7 +206,7 @@ def run_one(source, code, terms, since, known, earlier=None):
         try:
             total, jobs = run_code(code, scratch, script_env(scratch, since, (earlier or {}).get("resume")))
         except subprocess.TimeoutExpired:
-            result["error"] = "timed out after %ss" % SCRIPT_TIMEOUT
+            result["error"] = "timed out after %ss" % time_limit(code)
         except (ValueError, KeyError, TypeError) as e:
             result["error"] = ("bad output: %s" % e)[:300]
         if "error" in result:
@@ -402,7 +410,7 @@ def check(opts):
         with tempfile.TemporaryDirectory() as scratch:
             total, jobs = run_code(code, scratch)
     except subprocess.TimeoutExpired:
-        print("FAIL: timed out after %ss" % SCRIPT_TIMEOUT)
+        print("FAIL: timed out after %ss" % time_limit(code))
         sys.exit(1)
     except (ValueError, KeyError, TypeError) as e:
         print("FAIL: bad output: %s" % e)
