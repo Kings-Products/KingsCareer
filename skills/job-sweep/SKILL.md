@@ -107,6 +107,17 @@ SINCE:     <date of the previous run, or 8 days ago>
 Sources that need the user's logged-in browser (talent platforms, paid lists) go in a group of
 their own, so a login problem doesn't stall the rest.
 
+**A logged-in source whose notes say it runs alone** (a long scrolled feed, a big logged-in search)
+gets **its own group and its own agent**, in parallel with the other browser agents, each in its own
+tab — two such sources of one site (a job search and a feed) are two agents, never one, running **at the same time**
+in the same logged-in profile. They don't depend on the scripts: start them while the runner (step 2b) is still
+reading, so a site's script and its browser agents read side by side. Before the
+browser batch, the anchor tab goes in **the browser profile logged in to the site**:
+`list_connected_browsers`, `select_browser` on the one where the site's signed-in page opens signed in
+(the source's notes may name it), and only then `tabs_context_mcp`. Pass no assumption about the login
+to the agents ("it was logged out earlier"): each checks for itself, and a login page on one browser
+is a reason to try the next, not to fall back silently.
+
 **A sweeper is in when its cards are.** A sweeper that returns while its work is still running ("the
 crawl is still going, I'll continue when it ends") has not handed anything back: send it a message
 to wait for its command and finish, and wait for that second hand-back. Never end the turn waiting on
