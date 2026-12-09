@@ -140,7 +140,15 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    **never by the company name alone**: aggregators and recruiters republish the same role under
    another company name. Prefer a script over a search for this, one lookup per card. Already there →
    "already in the pipeline", not new.
-3. Apply `rules.md` once more: a card the sweeper marked "for the user" stays that way; anything
+   **Check again whenever a card's link changes**: when a later step swaps an aggregator's link for the
+   employer's own posting (or any other link), the new link is matched again before the card is recorded —
+   the original posting is often the one already in the pipeline.
+3. **A card is recorded only when it is complete**: a company (an aggregator's card takes the posting's own
+   company, never the aggregator's or a blank) and a title in the pipeline's form (`<Company> → <Role>`, the
+   role as the posting writes it — never a URL slug). Whoever reads the posting (a verifier, an enrichment
+   agent) fills them; a card still without a company is held back with the reason in the run's log, never
+   recorded.
+4. Apply `rules.md` once more: a card the sweeper marked "for the user" stays that way; anything
    on the exclusion list goes.
 
 ## 5. Report
