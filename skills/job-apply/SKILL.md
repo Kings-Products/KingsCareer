@@ -57,7 +57,10 @@ conversation, this skill writes it: find the role file, move `result` and `detai
   `released_steps` (`{"step": "invite", "person", "link", "released"}`). Do that step alone, through
   `linkedin-outreach`, and write its `result` in the entry. The application is not touched.
 - `user_note` is the user's own words: an answer for the form goes in as written; an instruction
-  ("skip this one") is followed.
+  is followed. **A note that drops the role** ("pular", "skip this one", "não quero essa vaga") ends it as
+  `skipped` with the detail `desistência do usuário`, and the record says so: the application, when one
+  exists, gets the profile's withdrawn/discarded status; otherwise the opportunity page records that the
+  user chose not to apply. It never comes back in a later list.
 
 ## 3. Check — before any form
 
@@ -108,8 +111,13 @@ The same step `job-intake` §5 runs for a single posting, with the rule from `ru
 author gets the invitation through `linkedin-outreach` (within the weekly budget; `queued: quota`
 past it; nothing when already connected or when the rule names no one). Someone the rule leaves for the
 user's ok is not invited: the report asks for it, with who the person is and the note, and it is released
-like a waiting role (§2b). An empty rule → ask once,
-write the answer there. Never for a role that ended `waiting`, `blocked` or `skipped`.
+like a waiting role (§2b). **Finding only such a person (a founder, a head of recruiting) is that case, never
+"no recruiter found"**: it becomes the report's waiting entry for the invitation, so the user decides. An empty
+rule → ask once, write the answer there. Never for a role that ended `waiting`, `blocked` or `skipped`.
+
+The role file keeps the step's outcome in `invite`: `{"sent": [<names>]}`, `{"waiting": "<person>"}`,
+`{"queued": "quota"}` or `{"none": "<who was searched and why no one fits>"}`, so a missing invitation
+always says why.
 
 ## 5. Report
 
