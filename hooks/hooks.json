@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v kings >/dev/null && kings pre-setup --hook || true"
+          }
+        ]
+      }
+    ]
+  }
+}

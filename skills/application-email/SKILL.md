@@ -16,6 +16,8 @@ said in one line; else ask): the index (send command, CV paths, languages), `rul
 says it lives (a file, or another source read the way its row says). Unreadable → stop and say
 so; never write the email from memory.
 
+**Pre-setup.** The profile's **Setup command** copies the pages this flow reads (texts, answers, rules) to a local folder, so nothing is looked up one by one: read the copy (`grep` the question's title in it). A hook runs it before any skill of this plugin starts, so there is nothing to remember; a missing copy means the hook did not run — run the command once yourself. 
+
 **Language:** the posting's language; when the recruiter and the posting differ, the rule in
 `rules.md` → Presentation decides. A recruiter in the candidate's own language with an
 international project → attach **both** CVs.

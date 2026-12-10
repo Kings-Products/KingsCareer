@@ -69,6 +69,7 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Application queue (folder where `job-sweep` leaves the roles that fit and `job-apply` takes them; `none` → the sweep only reports) | `none` (e.g. `queue/`) |
 | Source queue (folder where `source-check` leaves the company leads that still need the browser; a scheduled `source-check` run in queue mode validates them; `none` → validated in the same run) | `none` (e.g. `sources/queue/`) |
 | Sweep reports folder (where a scheduled `job-sweep` writes its report; `none` → the report is only printed) | `none` (e.g. `sweeps/`) |
+| Setup command (copies the pages the flows read — texts, answers, rules — to a local folder; the plugin's `PreToolUse` hook on `Skill` runs `kings pre-setup --hook` before any skill of this plugin, so no agent has to remember; `none` → the flows read each source directly) | `none` |
 | Sweep resume command (continues a scheduled sweep the usage limit paused, from where it stopped; `none` → a stopped sweep can only run again) | `none` (e.g. `kings schedule resume job-sweep`) |
 
 ## How the plugin uses this profile

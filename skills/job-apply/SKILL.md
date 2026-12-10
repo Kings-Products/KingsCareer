@@ -17,6 +17,8 @@ paths), `rules.md` (Targeting exclusions, Red flags, Applications, Outreach, Aut
 companies the user wants to **approve before applying**), `facts.md`, `answers.md`. No Application
 queue in the index → stop and say so.
 
+**Pre-setup.** The profile's **Setup command** copies the pages this flow reads (texts, answers, rules) to a local folder, so nothing is looked up one by one: read the copy (`grep` the question's title in it). A hook runs it before any skill of this plugin starts, so there is nothing to remember; a missing copy means the hook did not run — run the command once yourself. The copy serves the whole batch.
+
 ## 2. Take the queue
 
 Every file in the queue has the shape `job-sweep` §6 defines (a `sweep` id and its `roles`, each

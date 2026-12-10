@@ -72,6 +72,10 @@ instructions (the repo's `global.md`, or one line in your own `CLAUDE.md` — se
 `~/.kings-ai/career/README.md` if that file exists — and say so in one line; when it doesn't exist
 either, they stop and ask. No skill ever guesses another location.
 
+### Pre-setup
+
+A `PreToolUse` hook on the `Skill` tool (`hooks/hooks.json`) runs `kings pre-setup --hook` before any skill of this plugin starts. The command is the profile's own: it runs the registered setup steps (today, copying the texts, answers and rules to a local folder so a flow reads one file instead of looking each item up) and refreshes them when they are older than a TTL. A new preparation is a new step in that command, not a new line in a skill. Without `kings` installed the hook does nothing and the flows read each source directly.
+
 ### Getting started
 
 1. Copy [`profile-template/`](profile-template/) to where `CAREER_PROFILE` points (default

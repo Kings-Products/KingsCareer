@@ -18,6 +18,8 @@ said in one line; else ask): the index (CV paths per language, the **site notes*
 (Never say, autonomy). Read the site notes' section for this platform, if any, and the
 "talent platforms" notes.
 
+**Pre-setup.** The profile's **Setup command** copies the pages this flow reads (texts, answers, rules) to a local folder, so nothing is looked up one by one: read the copy (`grep` the question's title in it). A hook runs it before any skill of this plugin starts, so there is nothing to remember; a missing copy means the hook did not run — run the command once yourself. 
+
 ## 2. Account — the user's
 
 The agent never creates an account or logs in. When there is no account yet: open the sign-up,

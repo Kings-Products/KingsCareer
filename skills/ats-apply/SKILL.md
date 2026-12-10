@@ -51,6 +51,7 @@ profile's site notes for that specific site.
 1. `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said
    in one line; else ask) → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
    `rules.md`.
+   **Pre-setup.** The profile's **Setup command** copies the pages this flow reads (texts, answers, rules) to a local folder, so nothing is looked up one by one: read the copy (`grep` the question's title in it). A hook runs it before any skill of this plugin starts, so there is nothing to remember; a missing copy means the hook did not run — run the command once yourself. 
 2. **The form's questions** come from the agent, never from reading the page here. The usual run
    needs no separate map: the `SUBMIT: no` call in §3 fills what the profile covers and returns the
    unmatched questions. `SUBMIT: map` (lists every field, types nothing) is optional — for a form
