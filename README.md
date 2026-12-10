@@ -1,144 +1,179 @@
-# kings-career
+# KingsCareer
 
-Job search as an **operation**: a posting link comes in, a screened, applied and recorded
-result comes out, with the human only where the human is needed.
+![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white)
+![Language](https://img.shields.io/badge/language-Python-blue?logo=python)
+[![License](https://img.shields.io/badge/license-GPL--3.0-brightgreen)](./LICENSE)
 
-Everything personal lives **outside** the plugin, in the candidate's profile, found through the
-named path `CAREER_PROFILE` (default `~/.kings-ai/career/README.md`). The plugin holds the
-procedures; the profile holds the facts, the rules, the texts and the pipeline.
+</br>
 
-Flow, autonomy, requirements and setup: [wiki](https://github.com/Kings-Products/KingsCareer/wiki).
+A Claude Code plugin that runs a job search as an operation: a posting comes in; a screened,
+applied and recorded result comes out, with you only where you are needed.
+
+Everything personal lives **outside** the plugin, in your profile folder (`CAREER_PROFILE`). The
+plugin holds the procedures; the profile holds your facts, rules, texts and pipeline.
+
+#### Index
+
+- [What it can do](#what-it-can-do)
+  - [Find jobs](#find-jobs)
+  - [Apply](#apply)
+  - [Review your CV and LinkedIn](#review-your-cv-and-linkedin)
+  - [CV and profiles](#cv-and-profiles)
+  - [LinkedIn](#linkedin)
+  - [Email and replies](#email-and-replies)
+  - [Interviews and processes](#interviews-and-processes)
+  - [Keep a record](#keep-a-record)
+- [What it needs](#what-it-needs)
+- [Install](#install)
+- [How it works](#how-it-works)
+- [Agents](#agents)
+- [What it never does](#what-it-never-does)
+
+## What it can do
+
+Each row is a flow: say it the way you would, and the skill runs every step of it.
+
+### Find jobs
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Screen a posting you found (LinkedIn post, careers page, ATS link): duplicates, fit against your rules, route | paste the link | [`job-intake`](skills/job-intake/SKILL.md) |
+| Sweep every job source for new roles since the last run, with a report from the first minute | "run the job search" | [`job-sweep`](skills/job-sweep/SKILL.md) |
+| Add a site as a source: the cheapest way to read it (public API, then page, then browser), with a script | "add this source" | [`source-check`](skills/source-check/SKILL.md) |
+| Re-check the sources and repair the scripts that stopped reading | "repair the scripts" | [`source-check`](skills/source-check/SKILL.md) |
+| Discover new sources through the companies your LinkedIn recruiters worked at | "find new sources" | [`source-discovery`](skills/source-discovery/SKILL.md) |
+
+### Apply
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Fill a form on 25+ ATS platforms (Greenhouse, Lever, Ashby, Workday, Gupy…) or a company's own form; you click submit, or it does when you delegate it | "apply to this one" | [`ats-apply`](skills/ats-apply/SKILL.md) |
+| Apply by email with your CV attached | "apply by email" | [`application-email`](skills/application-email/SKILL.md) |
+| Apply to the roles a sweep queued, one after another | "apply to the sweep's roles" | [`job-apply`](skills/job-apply/SKILL.md) |
+| Easy Apply on LinkedIn, when your rules allow it | routed by `job-intake` | [`ats-apply`](skills/ats-apply/SKILL.md) |
+
+The form mechanics per platform live in the [playbooks](skills/ats-apply/playbooks/).
+
+### Review your CV and LinkedIn
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Get a cold recruiter's read of your LinkedIn, CV or message templates: score, red flags, claims that would be questioned | "review my LinkedIn", "would a recruiter answer this?" | [`blind-review`](skills/blind-review/SKILL.md) |
+| Turn that read into a plan: score now and after, fixes by impact with ready-to-paste text, backed by your facts | part of the review | [`blind-review`](skills/blind-review/SKILL.md) |
+
+It runs **without a profile**: give the target role, the LinkedIn URL and the CV in the chat.
+It suggests changes; it never edits your LinkedIn or CV.
+[Guide](https://github.com/Kings-Products/KingsCareer/wiki/Blind-review).
+
+### CV and profiles
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Get a CV tailored to each posting (only facts you have), with keyword coverage before and after | part of applying, when your profile asks for it | [`ats-apply`](skills/ats-apply/SKILL.md) |
+| Fill or update your profile on talent platforms (Revelo, Turing, Arc, Welcome to the Jungle…) | "fill my profile on X" | [`platform-profile`](skills/platform-profile/SKILL.md) |
+
+### LinkedIn
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Send invitations with a note within a weekly budget, and queue the rest | "connect with these" | [`linkedin-outreach`](skills/linkedin-outreach/SKILL.md) |
+| Send a DM to a connection | "send the DM to" | [`linkedin-outreach`](skills/linkedin-outreach/SKILL.md) |
+| Withdraw old pending invitations | "clean up sent invitations" | [`linkedin-outreach`](skills/linkedin-outreach/SKILL.md) |
+| Read LinkedIn job searches and the feed for roles | sources of the sweep | [`job-sweep`](skills/job-sweep/SKILL.md) |
+
+### Email and replies
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Sort the inbox: rejections, confirmations, interview and test invitations with deadlines | "check my email" | [`inbox-triage`](skills/inbox-triage/SKILL.md) |
+| Draft a reply to a recruiter (LinkedIn, email, WhatsApp); sent only after your yes | "X replied, prepare an answer" | [`reply-drafter`](skills/reply-drafter/SKILL.md) |
+
+### Interviews and processes
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Prepare for a test, AI screening, recorded answer or interview: topics, STAR stories, scripts | "prepare me for" | [`interview-prep`](skills/interview-prep/SKILL.md) |
+| Keep each selection process page current from the transcript and the mail thread | "the interview is over" | [`process-log`](skills/process-log/SKILL.md) |
+
+### Keep a record
+
+| You can | Ask like | Skill |
+|---|---|---|
+| Save postings and applications to Notion (shareable opportunity page, private application page) | "save this job to Notion" | [`opportunity-log`](skills/opportunity-log/SKILL.md) |
+| Keep the whole pipeline in markdown files instead | your profile's choice | [`pipeline-keeper`](agents/pipeline-keeper.md) |
+| Run any of the above on a schedule (daily sweep, applications, inbox) | — | [`schedules/`](schedules/README.md) |
+
+## What it needs
+
+The core is the plugin, a browser and a folder of markdown files. Everything else is optional —
+skip it and the plugin keeps working; only that part changes.
+
+| Piece | Status | Turns on | Without it |
+|---|---|---|---|
+| Claude Code + this plugin | **Core** | Everything | — |
+| Chrome + the Claude in Chrome extension | **Core** | Forms, LinkedIn, browser-only sources, platform profiles | Only what scripts and email can do |
+| Your profile folder (`CAREER_PROFILE`) | **Core** | Your facts, rules, texts, sources and pipeline | Only `blind-review` runs, with everything given in the chat |
+| `python3` 3.9+ and `curl` | Optional | Postings and sources read by script — fast, no model | The browser reads instead; sweeps cost more |
+| Notion connector + `kings-general` ([`KingsAI`](https://github.com/Kings-Platform/KingsAI)) | Optional | The Notion pipeline and run reports | Markdown pipeline and a markdown report |
+| Gmail connector (read) | Optional | Inbox triage, recruiter threads | You tell Claude what arrived |
+| A send command that attaches a file (e.g. `kings mail send`) | Optional | Email applications sent with the CV | The message is handed to you, ready to send |
+| The `kings` CLI ([`KingsScript`](https://github.com/Kings-Platform/KingsScript)) | Optional | Pre-setup copies, scheduled runs, logs | Each flow reads its sources directly |
+| Playwright | Optional | Sources only a rendered page shows, read by script | A browser agent reads them |
+
+The scripts are standard library only, run with `python3 -I`; nothing else to install.
 
 ## Install
 
 ```bash
+# Add the marketplace and install the plugin
 claude plugin marketplace add Kings-Products/KingsCareer
 claude plugin install kings-career@kings-career
+
+# Copy the profile template to the default location, then fill it
+cp -r "$(ls -d ~/.claude/plugins/cache/kings-career/kings-career/*/profile-template | tail -1)" ~/.kings-ai/career
 ```
 
-Nothing else is required. Notion, an e-mail send command and the `kings` CLI are optional: without them the
-pipeline is a markdown file in your profile, e-mails are handed to you ready to send, and the pre-setup hook does
-nothing. The Notion pipeline also uses the `notion-manage` skill of the `kings-general` plugin
-([KingsAI](https://github.com/Kings-Platform/KingsAI)); install it only if you choose Notion.
+A profile elsewhere needs one line in your `CLAUDE.md`: `CAREER_PROFILE: <path>/README.md`. A
+skill that finds an empty setting asks once and writes the answer back. The full path, with a
+typical day, scheduling and permissions: [Getting started](https://github.com/Kings-Products/KingsCareer/wiki/Getting-started).
 
-## Components
+## How it works
 
-| Component | Type | What it does |
+| Piece | What it does |
+|---|---|
+| [`profile-template/`](profile-template/README.md) | The contract every skill reads: settings, rules, facts, answers, texts, sources, pipeline |
+| Pre-setup ([`hooks/hooks.json`](hooks/hooks.json)) | Before any skill starts, runs the profile's setup command, which copies the texts and rules a flow reads to a local folder |
+| Reports | A sweep opens its report before reading anything and updates it after each step — in the profile's tool (a Notion page) or in markdown, never both |
+| Scripted sources ([contract](skills/job-sweep/script-contract.md)) | Sources with a script are read first by [`sources_run.py`](skills/job-sweep/scripts/sources_run.py), with no model; a script that only works on the second try is reported with its first error |
+| [Sources catalog](skills/job-sweep/sources-catalog.md) | Public sources anyone can start from |
+
+## Agents
+
+The skills hand the heavy work to agents with narrow tools:
+
+| Agent | Model | What it does |
 |---|---|---|
-| [`job-intake`](skills/job-intake/SKILL.md) | Skill | Entry point for a posting link: screens, checks the pipeline for duplicates, measures fit against the rules, picks the route |
-| [`ats-apply`](skills/ats-apply/SKILL.md) | Skill | Applies through an ATS form with a [playbook per platform](skills/ats-apply/playbooks/) and the profile's answer bank |
-| [`platform-profile`](skills/platform-profile/SKILL.md) | Skill | Creates or completes a profile on a talent platform (Revelo, Uplers, Welcome to the Jungle, AI-training pools…): every section resolved from the profile, imported junk removed, the final publish click left to the session |
-| [`application-email`](skills/application-email/SKILL.md) | Skill | Applies by email: template, CV attached, sent through the profile's send command (or handed to you to send, without one) |
-| [`linkedin-outreach`](skills/linkedin-outreach/SKILL.md) | Skill | Invitation with note or DM, from the templates, within the weekly budget |
-| [`reply-drafter`](skills/reply-drafter/SKILL.md) | Skill | Drafts a reply to a recruiter in the profile's tone — sent only after approval |
-| [`inbox-triage`](skills/inbox-triage/SKILL.md) | Skill | Reads recent email, classifies it, updates the pipeline |
-| [`job-sweep`](skills/job-sweep/SKILL.md) | Skill | Sweeps the profile's job sources (aggregators, lists, talent platforms, company boards, ATS-domain search), keeps what is open, new and fits; the public sources ship in a [catalog](skills/job-sweep/sources-catalog.md). Sources with a script (the [contract](skills/job-sweep/script-contract.md), run by [`sources_run.py`](skills/job-sweep/scripts/sources_run.py)) are read first, with no model, when the profile keeps scripts |
-| [`job-apply`](skills/job-apply/SKILL.md) | Skill | Applies to the roles a sweep queued, one at a time: checks each is still new and open, sends through the right route, leaves for you only what needs you, reports sent / waiting / blocked |
-| [`source-check`](skills/source-check/SKILL.md) | Skill | Validates a job source before it enters the sweep (and re-validates the ones on the browser): API or feed first, plain HTML next, the browser last; records the source with the tested method — through the profile's [sources command](skills/source-check/sources-command.md) or on the sources page — and, when the profile keeps scripts, writes the source's script. Also repairs the scripts that stopped reading after a site changed |
-| [`source-discovery`](skills/source-discovery/SKILL.md) | Skill | Finds new sources through the recruiters in the user's network: every company they worked at, deduped against a log and the sources page, website read, then handed to `source-check` |
-| [`interview-prep`](skills/interview-prep/SKILL.md) | Skill | Topics, STAR stories, audio scripts — prepares, never impersonates |
-| [`blind-review`](skills/blind-review/SKILL.md) | Skill | A recruiter's cold read of the LinkedIn profile, the CV and the outreach messages (templates included): score or would-reply verdict, red flags, questionable claims, fixes by impact; then an improvement plan for the profile and CV — score now → after and ready-to-paste rewrites, backed by the facts, never applied alone. Also runs without a profile: target role, LinkedIn URL and CV given in the chat ([guide](https://github.com/Kings-Platform/KingsAI/wiki/blind-review)) |
-| [`opportunity-log`](skills/opportunity-log/SKILL.md) | Skill | Saves postings and applications to the profile's Notion pipeline; fetches the posting's literal text with [`fetch_posting.py`](skills/opportunity-log/scripts/fetch_posting.py) |
-| [`process-log`](skills/process-log/SKILL.md) | Skill | Keeps each selection process page true: creates it when an interview is scheduled, then reads transcripts and recruiter mail to update phase, money, contract, overview, contacts and history |
-| [`job-screener`](agents/job-screener.md) | Agent | Reads a posting and returns a structured card — read-only browser |
-| [`blind-reviewer`](agents/blind-reviewer.md) | Agent | Opus. Reviews one profile, CV or message as a stranger recruiter would — knows only what is in front of it; read-only browser |
-| [`profile-coach`](agents/profile-coach.md) | Agent | Opus. After the blind reviews, knowing the candidate: checks each finding against the facts, scores 0–10 now and after, and writes the fixes with the current text and a rewrite; never invents a claim |
-| [`source-sweeper`](agents/source-sweeper.md) | Agent | Sonnet. Reads a group of sources, confirms each role is open through the ATS API, applies the targeting, returns cards |
-| [`source-validator`](agents/source-validator.md) | Agent | Sonnet. One source: climbs the ladder ATS API → feed / embedded data → HTML → the page's own calls, tests the method with curl and counts it against the page |
-| [`linkedin-reader`](agents/linkedin-reader.md) | Agent | Sonnet. Read-only LinkedIn pages for `source-discovery`: recruiter connections, every employer of a recruiter, a company's website |
-| [`form-filler`](agents/form-filler.md) | Agent | Fills one ATS form from a playbook and resolved answers, stopping before the submit — the final click is `ats-apply`'s |
-| [`profile-filler`](agents/profile-filler.md) | Agent | Sonnet. Maps or fills one platform's profile editor section by section, saves and reads back; never deletes or publishes |
-| [`cv-tailor`](agents/cv-tailor.md) | Agent | Sonnet. Tailors the CV to one posting from the base CV's keyword report — only facts already in the master CV or the facts file; builds and re-checks the PDF |
-| [`cv-match-reviewer`](agents/cv-match-reviewer.md) | Agent | Haiku. Final check of a tailored CV: each missing or near term → add (where, which fact), ignore (context only) or honest gap |
-| [`pipeline-keeper`](agents/pipeline-keeper.md) | Agent | The only writer of the markdown pipeline (outreach, queue; opportunities and applications when not in Notion): one row per action |
-| [`opportunity-analyst`](agents/opportunity-analyst.md) | Agent | Sonnet. Reads a posting and its application record, decides every Notion value and writes the opportunity page → a plan file |
-| [`opportunity-writer`](agents/opportunity-writer.md) | Agent | Haiku. From the plan: the private application page, linked to the opportunity |
-| [`process-analyst`](agents/process-analyst.md) | Agent | Sonnet. One process: reads application, transcript and mail; writes properties, overview, contacts → plan |
-| [`history-keeper`](agents/history-keeper.md) | Agent | Haiku. Adds dated rows to a page's history table, newest first, no duplicates |
+| [`job-screener`](agents/job-screener.md) | Sonnet | Reads a posting and returns a structured card; read-only browser |
+| [`source-sweeper`](agents/source-sweeper.md) | Sonnet | Reads a group of sources, confirms each role is open, returns cards |
+| [`source-validator`](agents/source-validator.md) | Sonnet | Finds and tests the cheapest way to read one source |
+| [`linkedin-reader`](agents/linkedin-reader.md) | Sonnet | Reads LinkedIn pages for `source-discovery`, read-only |
+| [`form-filler`](agents/form-filler.md) | Session | Fills one ATS form and stops before submit |
+| [`profile-filler`](agents/profile-filler.md) | Sonnet | Fills one platform's profile editor, saves and reads back |
+| [`cv-tailor`](agents/cv-tailor.md) | Sonnet | Tailors the CV to one posting, only with facts you have |
+| [`cv-match-reviewer`](agents/cv-match-reviewer.md) | Haiku | Final keyword check of a tailored CV |
+| [`blind-reviewer`](agents/blind-reviewer.md) | Opus | Reviews a profile, CV or message as a stranger recruiter |
+| [`profile-coach`](agents/profile-coach.md) | Opus | Turns the reviews into fixes backed by your facts |
+| [`opportunity-analyst`](agents/opportunity-analyst.md) | Sonnet | Decides a posting's values and writes its opportunity page |
+| [`opportunity-writer`](agents/opportunity-writer.md) | Haiku | Writes the private application page |
+| [`process-analyst`](agents/process-analyst.md) | Sonnet | Updates one selection process from transcript and mail |
+| [`history-keeper`](agents/history-keeper.md) | Haiku | Adds dated rows to a page's history table |
+| [`pipeline-keeper`](agents/pipeline-keeper.md) | Haiku | The only writer of the markdown pipeline |
 
-## Which skill answers what
+## What it never does
 
-A request is a flow, never a list of steps to rebuild by hand in the session — a flow that lacks a
-step is fixed in the flow:
-
-| You have | Say | Runs |
-|---|---|---|
-| A posting link, a recruiter's message with a role | "look at this role" | `job-intake` (screen → duplicates → fit → route → record → outreach) |
-| Roles you decided to apply to | "apply to these" / the sweep's queue | `job-intake` per link, or `job-apply` over the queue |
-| A job site, a company's careers page | "add this source" | `source-check` |
-| Recruiters, a list of companies | "find new sources" | `source-discovery` → `source-check` |
-| Nothing — it's morning | "run the job search" | `job-sweep` (scripted sources first, then the agents) |
-| A recruiter wrote | "X replied, prepare an answer" | `reply-drafter` |
-| Email piled up | "check my email" | `inbox-triage` |
-
-## The profile
-
-The contract every skill depends on. The template ships here:
-[`profile-template/`](profile-template/README.md) — copy it to where `CAREER_PROFILE` points
-and fill it. Skills **read** the profile and **never** copy its content into themselves: a rule
-lives in one place.
-
-**Resolving `CAREER_PROFILE`.** Map the name with one line in your own `CLAUDE.md`
-(for example `CAREER_PROFILE: ~/career/README.md`). When nothing maps the name, they use the default
-`~/.kings-ai/career/README.md` if that file exists — and say so in one line; when it doesn't exist
-either, they stop and ask. No skill ever guesses another location.
-
-### Pre-setup
-
-A `PreToolUse` hook on the `Skill` tool (`hooks/hooks.json`) runs `kings pre-setup --hook` before any skill of this plugin starts. The command is the profile's own: it runs the registered setup steps (today, copying the texts, answers and rules to a local folder so a flow reads one file instead of looking each item up) and refreshes them when they are older than a TTL. A new preparation is a new step in that command, not a new line in a skill. Without `kings` installed the hook does nothing and the flows read each source directly.
-
-### Getting started
-
-1. Copy [`profile-template/`](profile-template/) to where `CAREER_PROFILE` points (default
-   `~/.kings-ai/career/`). It is private: keep it out of any public repo. The template is also in the
-   installed plugin's cache (`~/.claude/plugins/cache/<marketplace>/kings-career/<version>/profile-template/`), so no clone is needed.
-2. Fill `facts.md`, `answers.md` and the texts in `templates/` (the example files show the shape;
-   every value written as `e.g. …` is an example to replace).
-3. Fill the index's **Settings**, `rules.md` and the search part of `sources.md`. Anything left
-   empty is asked the first time a skill needs it, and the answer is written back to the profile:
-   - no **send command** → `application-email` hands you the ready message to send yourself;
-   - no **sources command** → `source-check` edits `sources.md` by hand;
-   - no **target rule** → `job-intake` and `job-sweep` ask what roles count before the first run;
-   - no **Scripted sources** → every source is read by an agent (set it to the plugin's runner and a
-     scripts folder to read scripted sources with no model — [contract](skills/job-sweep/script-contract.md));
-   - no **Playwright** installed → nothing changes: the sources that need a rendered page are read by
-     the browser agent. It is [optional](skills/job-sweep/script-contract.md#playwright-is-optional),
-     and no skill installs it.
-4. Pipeline: `markdown table` works out of the box (`pipeline.md`: opportunities, applications,
-   outreach, queue). For `notion`, create the databases with the checklist in `notion.md`, put their
-   ids there and rename its **Names** table to your property and section names — the agents read
-   every name from there.
-5. Routine: the [`schedules/`](schedules/README.md) folder has generic prompts for the daily sweep,
-   the applications after it, the source queue and a morning brief, with the ways to schedule them
-   and the permissions an unattended run needs.
-
-### Defaults the profile can override
-
-Behaviour every skill applies unless `rules.md` → Autonomy says otherwise (the two ethical lines —
-replies always shown first, tests never taken by the AI — can't be overridden):
-
-- A text shown for review is **approved, not sent**: the skill asks "send?" and waits for an explicit
-  yes; after any change the whole text is shown again, never only the edited part.
-- A reply or follow-up to a recruiter goes **without the CV** unless they asked or the user says so.
-- A "tell us about yourself" / cover-letter field takes the **cover letter tailored to the posting**,
-  not a new free-text question; only what the letter and the answer bank don't cover is new.
-- A sign-up form is **pre-filled** (name, email, country, phone); the password, the terms, the
-  create-account click and the e-mail confirmation stay with the user.
-- Written figures from the company (a posting, a message, an e-mail) beat hedged spoken ones.
-- Before an item is listed as "waiting for you", its live state is checked (the tab, the thread,
-  the record); a sweep's source state is read from the live store, not a stale mirror.
-- A source switched off always says why; a CAPTCHA leaves the tab for the user and records the source
-  off with that reason — it is never solved.
-- A browser domain the extension refuses is the user's to allow (`ClaudeInChromeDomain(<host>)`),
-  unless the rules let the AI add it and go on.
-- Scripts may use the anonymous tokens a site hands every visitor, read fresh on each run; a login
-  cookie only from the OS keychain, never written in a script.
-
-## Python
-
-The scripts (`fetch_posting.py`, `ats_list.py`, `sources_run.py`, `mode_level.py`,
-`discovery_log.py`) are **standard library only**, run with `python3 -I` and fetch through `curl`,
-so there is nothing to install beyond `python3` **3.9 or newer** — the version the macOS Command
-Line Tools ship (`xcode-select --install`) is enough. Without Python the agents do the same work
-through the browser at a higher cost, except `source-discovery`, which needs its log script. The
-per-feature table is in the wiki's getting-started page.
+- Log in, type a password, create an account or solve a CAPTCHA — it pre-fills sign-ups and hands
+  you the rest
+- Send a message, reply or application you didn't approve (or delegate in your profile's rules)
+- Claim a skill or fact that isn't in your profile
+- Take a test or an interview in your place
+- Get around a site's login, paywall or bot challenge
