@@ -32,6 +32,15 @@ From the sources page take:
 - **Enabled catalog sources**, **disabled** ones, and the **profile-only sources** (company
   boards, recruiters' lists, anything the catalog can't name).
 
+## 1b. Open the report — before any reading
+
+The user can follow a run from its first minute, Notion or not. Right after loading, create the run's
+report: `<Sweep reports folder>/<date>.md` when the profile has one, otherwise `report.md` in the run
+folder. It starts with the status (`running`), the start time, the sources that will run and one line per
+step below (`pending`). After each step, update that step's line (done, with its counts, or the problem
+found) — never only at the end. A profile that keeps its reports elsewhere (a Notion page opened by its
+own command) still gets this file: it is the copy that exists even when that integration is off or fails.
+
 ## 2. Pick what is due
 
 **With an activation column** (a source is on or off): every source that is **on** runs, on every
@@ -161,6 +170,7 @@ Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
 Sources: <name> — ok | nothing new | down (<why>) | needs login
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
+Recovered on the second try: <name> — <the first try's error> (the runner prints it as RECOVERED; a source that recovers often is worth a look)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
 

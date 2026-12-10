@@ -355,11 +355,14 @@ def run(opts):
     # Most failures of a big run are a board refusing the crowd: once more, quietly, before calling it broken.
     # A script that saved its progress resumes where it stopped instead of reading the source again.
     failed = {r["id"]: r.get("partial") for r in results if "error" in r}
+    # The first error is kept even when the retry works, so the report can say what went wrong.
+    first_error = {r["id"]: r["error"] for r in results if "error" in r}
     again = [s for s in index if s["id"] in failed]
     if again:
         time.sleep(RETRY_PAUSE)
         retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
-        results = [dict(retried[r["id"]], retried=True) if r["id"] in retried else r for r in results]
+        results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried
+                   else r for r in results]
     results += skipped
     update_health(results, opts)
     save_json(os.path.join(opts.out, "script-results.json"), results)
@@ -377,6 +380,8 @@ def run(opts):
     if partial:
         print("%d failed sources read partway: their jobs so far are kept, an agent continues from where each stopped"
               % len(partial))
+    for r in recovered:
+        print("  RECOVERED: %s — first try failed: %s" % (r["name"], r["first_error"]))
     for r in failed + suspect:
         part = r.get("partial")
         print("  %s: %s — %s%s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"],
