@@ -189,4 +189,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Optional: a start/end line in the KingsScript daily log when it is installed; nothing otherwise.
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../lib"))
+    import kings_log
+    with kings_log.run(" ".join([os.path.basename(__file__)] + [a for a in sys.argv[1:2] if not a.startswith(("/", "~"))])):
+        main()

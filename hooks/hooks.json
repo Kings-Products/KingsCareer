@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v kings >/dev/null && kings pre-setup --hook || true"
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/pre_setup.py\" --hook || true"
           }
         ]
       }
