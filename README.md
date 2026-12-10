@@ -35,22 +35,22 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 The sweep feeds the applications, and every application feeds new sources back to the sweep:
 
 ```mermaid
-flowchart LR
-    subgraph SWEEP["Job sweep — job-sweep"]
+flowchart TB
+    subgraph SWEEP["1 · Job sweep — job-sweep"]
+        direction LR
         A["Scripted sources<br/>sources_run.py, no model"] --> C["Cards"]
         B["Other sources<br/>source-sweeper agents"] --> C
         C --> D["Duplicates<br/>pipeline check by link and text"]
         D --> E["Enrich and record<br/>opportunity-analyst · pipeline"]
         E --> F{"Fits the rules?"}
+        F -- "yes" --> Q["Application queue"]
+        F -- "for you to decide" --> U(["You"])
+        U -- "apply" --> Q
     end
 
-    F -- "yes" --> Q["Application queue"]
-    F -- "for you to decide" --> U(["You"])
-    U -- "apply" --> Q
-
-    subgraph APPLY["Applications — job-apply"]
-        Q --> G["Still open and not applied?"]
-        G --> R{"Route"}
+    subgraph APPLY["2 · Applications — job-apply"]
+        direction LR
+        G["Still open and not applied?"] --> R{"Route"}
         R -- "form / Easy Apply" --> H["Tailored CV<br/>cv-tailor · cv-match-reviewer"]
         H --> I["Fill the form<br/>form-filler · ats-apply"]
         R -- "email" --> J["application-email"]
@@ -59,17 +59,17 @@ flowchart LR
         K --> L["Invite the role's recruiter<br/>linkedin-outreach"]
     end
 
-    subgraph SOURCES["New sources — source-discovery · source-check"]
-        L --> M["Recruiters' employers<br/>linkedin-reader"]
-        M --> N["Find each company's job board"]
+    subgraph SOURCES["3 · New sources — source-discovery · source-check"]
+        direction LR
+        M["Recruiters' employers<br/>linkedin-reader"] --> N["Find each company's job board"]
         N --> O["Cheapest way to read it<br/>source-validator: API, page, browser"]
         O --> P["Record the source and its script"]
+        S["Repair the scripts<br/>that stopped reading"] --> P
     end
 
-    P -. "next run" .-> A
-    P -. "next run" .-> B
-    A -. "script broke" .-> S["Repair the script<br/>source-check"]
-    S -.-> A
+    SWEEP -- "queued roles" --> APPLY
+    APPLY -- "recruiters found" --> SOURCES
+    SOURCES -. "next run" .-> SWEEP
 ```
 
 ## What it can do
