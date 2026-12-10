@@ -12,6 +12,18 @@ on:
         description: Hard cost ceiling in USD
         type: string
         default: '2'
+      case:
+        description: "Case name glob (empty = every case)"
+        type: string
+        default: ''
+      tag:
+        description: "Case tags, comma-separated (empty = every case), e.g. trigger"
+        type: string
+        default: ''
+      runs:
+        description: Runs per case
+        type: string
+        default: '1'
 
 permissions:
   contents: read
@@ -24,5 +36,8 @@ jobs:
     with:
       plugin: ${{ inputs.plugin }}
       max-cost-usd: ${{ inputs.max-cost-usd }}
+      case: ${{ inputs.case }}
+      tag: ${{ inputs.tag }}
+      runs: ${{ inputs.runs }}
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
