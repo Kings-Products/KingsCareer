@@ -9,15 +9,17 @@ Opportunities table already has. Two rules, both on the company key + the role w
 
   1. Same role twice in the run → one card; the others become its `copies` (country/city + link) and move
      to <run>/cards-folded/.
-  2. Same role already a page in the same country → the card moves to <run>/cards-known/, listed in
-     known-by-role.tsv with the page. A page of that role in another country is left to the verifier
-     (it may be a country copy to merge).
+  2. Same role already a page in the same country, created on the run's date → the card moves to
+     <run>/cards-known/, listed in known-by-role.tsv with the page. Roles are grouped by day: a page created
+     on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
+     (the new page mentions it as a republication). A page of that role in another country is left to the
+     verifier (it may be a country copy to merge).
 Nothing is deleted: moved cards stay readable.
 """
 import collections, glob, json, os, re, shutil, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vagas_index import company_key, index_items, role_key  # noqa: E402
+from vagas_index import company_key, index_items, role_key, run_date  # noqa: E402
 
 PLACE = re.compile(r"\b(?:remot[eo]|remote work|trabalho remoto|home office|h[ií]brido|hybrid|presencial|on site|onsite|"
                    r"brasil|brazil|latam|worldwide|anywhere)\b")
@@ -77,17 +79,25 @@ def main():
     pages = collections.defaultdict(list)
     for item in index_items():
         pages[(fold(item["ckey"]), place_free({"title": item["title"], "local": item["local"]}))].append(item)
+    day = run_date(run)
     known = []
+    earlier = 0
     for path, card in kept:
         countries = set(card.get("pais") or []) | {c.get("pais") for c in card.get("copies") or []}
         match = [p for p in pages.get(key(card), []) if any(c and c in p["country"] for c in countries)]
-        if match:
-            known.append((os.path.basename(path), match[0]["id"], match[0]["title"]))
+        today = [p for p in match if p["created"] == day]
+        if today:
+            known.append((os.path.basename(path), today[0]["id"], today[0]["title"]))
             move(run, path, "cards-known")
+        elif match and not card.get("previous"):
+            card["previous"] = max(match, key=lambda p: p["created"])["id"]
+            earlier += 1
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(card, f, ensure_ascii=False, indent=1)
     with open(os.path.join(run, "known-by-role.tsv"), "a", encoding="utf-8") as f:
         f.writelines(f"{a}\t{b}\t{c}\n" for a, b, c in known)
     print(f"{len(cards)} aggregator cards: {folded} folded into copies, {len(known)} already pages "
-          f"(known-by-role.tsv), {len(kept) - len(known)} left for the verifier")
+          f"(known-by-role.tsv), {len(kept) - len(known)} left for the verifier ({earlier} republish an earlier page)")
 
 
 if __name__ == "__main__":

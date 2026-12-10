@@ -18,7 +18,7 @@ changed since the last pull (bodies are cached by last_edited_time).
          Write FILE as the source page's Script section (replacing the one there) and tick "Script".
   script-clear PAGE
          Remove the page's Script section and untick "Script" (the source goes back to the agents).
-  push   Update rows after a sweep or a source check, from a JSON list:
+  push   Update rows after a sweep or a source check, from a JSON list (--dry-run: print what would change):
          [{"id": "<page id>", "last_run": "YYYY-MM-DD", "status": "Ativa", "access": "API pública",
            "how": "<Como buscar>", "notes": "...", "url": "...", "type": "Board de empresa", "region": ["Brasil"],
            "activation": "Ativado", "category": "Gupy", "script": "<file>"}]
@@ -29,6 +29,9 @@ changed since the last pull (bodies are cached by last_edited_time).
          "reason" (Motivo desligada, a list) is required with "activation": "Desativado": why the source is
          off (Não é tech, Só navegador, CAPTCHA, Login, Robots proíbe, Fora do ar, Sem lista de vagas,
          Dividida em fontes, Duplicada, Paga, Não é vaga (freelance), A investigar), so a source switched off for one search can be switched back on for another.
+         Only the properties that differ from the row are sent (a row already up to date costs no request), a
+         few at a time; a failed row is tried again with a pause, the rest go on, and the failures are listed at
+         the end (exit 1). Running the same file again sends only what is still missing.
 
 A script is one of two things. Lines like `ats_list <board URL or method text>` run the shared ATS
 reader once per line and merge the jobs (one source may hold several boards). Anything else is a
@@ -37,7 +40,7 @@ Python program, run with `python3 -I` in a scratch folder, that prints every ope
 filters the terms and the date, the same way for every source.
 
 Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept] [--no-playwright]
-       | script-set PAGE FILE | script-clear PAGE | push FILE
+       | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run]
 """
 import argparse
 import concurrent.futures
@@ -47,6 +50,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -332,7 +336,7 @@ def fields(u):
 SCRIPTED_ACCESS = ("API pública", "Página")
 
 
-def needs_script(u, page_id):
+def needs_script(u, page_id, current):
     """An entry that would leave a source on through an API or a page without a script."""
     if u.get("script") or u.get("activation") == "Desativado":
         return False
@@ -341,17 +345,73 @@ def needs_script(u, page_id):
         return u.get("create") and (access or "") in SCRIPTED_ACCESS
     if access not in SCRIPTED_ACCESS and u.get("activation") != "Ativado":
         return False
-    p = api(f"v1/pages/{page_id}")["properties"]
+    p = current[page_id]["properties"] if page_id in current else api(f"v1/pages/{page_id}")["properties"]
     on = (u.get("activation") or text(p["Ativação"])) == "Ativado"
     return on and (access or text(p["Acesso"])) in SCRIPTED_ACCESS and not p["Script"]["checkbox"]
 
 
-def push(file):
+def plain(prop):
+    """A property as a comparable value, whether it came from a query (with "type") or is about to be sent."""
+    kind = prop.get("type") or next(iter(prop))
+    value = prop.get(kind)
+    if kind in ("title", "rich_text"):
+        return "".join(t.get("plain_text") or t.get("text", {}).get("content", "") for t in value)
+    if kind == "select":
+        return (value or {}).get("name", "")
+    if kind == "multi_select":
+        return sorted(o["name"] for o in value)
+    if kind == "date":
+        return (value or {}).get("start", "")
+    return value
+
+
+def changed(props, page):
+    """Only the properties whose value differs from the row as the query returned it."""
+    have = page["properties"] if page else {}
+    return {k: v for k, v in props.items() if k not in have or plain(v) != plain(have[k])}
+
+
+# Property updates sent side by side, each request start spaced to stay under Notion's ~3 requests/s.
+PUSH_WORKERS = 4
+PUSH_INTERVAL = 0.34
+PUSH_TRIES = 3
+_pace = threading.Lock()
+_last = [0.0]
+
+
+def paced_api(*args):
+    with _pace:
+        wait = _last[0] + PUSH_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.monotonic()
+    return api(*args)
+
+
+def patch(job):
+    """One row's update with retries; returns None, or the error of its last try."""
+    label, page_id, props, edited_before = job
+    for attempt in range(PUSH_TRIES):
+        try:
+            page = paced_api(f"v1/pages/{page_id}", "PATCH", {"properties": props})
+            keep_cached_body(page, edited_before)
+            print(f"updated {label}: {', '.join(props)}", flush=True)
+            return None
+        except (subprocess.CalledProcessError, ValueError) as error:
+            if attempt == PUSH_TRIES - 1:
+                detail = getattr(error, "stderr", "") or str(error)
+                return f"{label} ({page_id}): {detail.strip()[:200]}"
+            time.sleep(3 * 3 ** attempt)
+
+
+def push(file, dry=False):
     updates = json.load(open(file))
     by_name = None
-    edited = {p["id"]: p["last_edited_time"] for p in rows()}
+    current = {p["id"]: p for p in rows()}
+    edited = {k: p["last_edited_time"] for k, p in current.items()}
+    jobs, unchanged = [], 0
     for u in map(localize, updates):
-        if needs_script(u, u.get("id")):
+        if needs_script(u, u.get("id"), current):
             print(f"skip: {u.get('name') or u.get('id')} would be on through {u.get('access') or 'its access'} "
                   "without a script: give \"script\": <file>, or record it off with a reason", file=sys.stderr)
             continue
@@ -361,12 +421,15 @@ def push(file):
         page_id = u.get("id")
         if not page_id and u.get("create"):
             if by_name is None:
-                by_name = {text(p["properties"]["Fonte"]).lower(): p["id"] for p in rows()}
+                by_name = {text(p["properties"]["Fonte"]).lower(): p["id"] for p in current.values()}
             if u["name"].lower() not in by_name:
                 props = {"Fonte": {"title": [{"text": {"content": u["name"]}}]},
                          "Ativação": {"select": {"name": u.get("activation", "Ativado")}},
                          "Status": {"select": {"name": u.get("status", "Ativa")}},
                          "Frequência": {"select": {"name": "Diária"}}, **fields(u)}
+                if dry:
+                    print(f"would create {u['name']}")
+                    continue
                 page = api("v1/pages", "POST", {"parent": {"type": "data_source_id", "data_source_id": DATA_SOURCE},
                                                  "properties": props})
                 print(f"created {u['name']}: {page.get('id')}")
@@ -375,7 +438,7 @@ def push(file):
                 continue
         if not page_id:
             if by_name is None:
-                by_name = {text(p["properties"]["Fonte"]).lower(): p["id"] for p in rows()}
+                by_name = {text(p["properties"]["Fonte"]).lower(): p["id"] for p in current.values()}
             page_id = by_name.get(u["name"].lower())
             if not page_id:
                 print(f"skip: no source named {u['name']!r}", file=sys.stderr)
@@ -387,13 +450,32 @@ def push(file):
             props["Última execução"] = {"date": {"start": u["last_run"]}}
         if "status" in u:
             props["Status"] = {"select": {"name": u["status"]}}
-        if props:
-            page = api(f"v1/pages/{page_id}", "PATCH", {"properties": props})
-            keep_cached_body(page, edited.get(page_id))
-            print(f"updated {u.get('name') or page_id}: {', '.join(props)}")
+        props = changed(props, current.get(page_id))
+        label = u.get("name") or page_id
         if u.get("script"):
+            # The script's body write changes the page, so its properties go with it, in this pass.
+            if dry:
+                print(f"would set the script of {label}" + (f" and {', '.join(props)}" if props else ""))
+                continue
+            if props:
+                api(f"v1/pages/{page_id}", "PATCH", {"properties": props})
             script_set(page_id, u["script"])
-            edited.pop(page_id, None)
+        elif props:
+            jobs.append((label, page_id, props, edited.get(page_id)))
+        else:
+            unchanged += 1
+    if dry:
+        for label, _, props, _ in jobs:
+            print(f"would update {label}: {', '.join(props)}")
+        print(f"{len(jobs)} rows to update, {unchanged} already up to date (dry run)")
+        return
+    with concurrent.futures.ThreadPoolExecutor(PUSH_WORKERS) as pool:
+        failures = [f for f in pool.map(patch, jobs) if f]
+    print(f"{len(jobs) - len(failures)} rows updated, {unchanged} already up to date, {len(failures)} failed")
+    for failure in failures:
+        print(f"FAILED {failure}", file=sys.stderr)
+    if failures:
+        sys.exit(1)
 
 
 def main():
@@ -403,6 +485,7 @@ def main():
     p.add_argument("--out", default=DEFAULT_OUT)
     q = sub.add_parser("push")
     q.add_argument("file")
+    q.add_argument("--dry-run", action="store_true")
     r = sub.add_parser("run")
     r.add_argument("--out", required=True)
     r.add_argument("--terms", required=True)
@@ -420,7 +503,7 @@ def main():
     if opts.cmd == "pull":
         pull(opts.out)
     elif opts.cmd == "push":
-        push(opts.file)
+        push(opts.file, opts.dry_run)
     elif opts.cmd == "run":
         run(opts)
     elif opts.cmd == "script-clear":

@@ -139,6 +139,13 @@ to wait for its command and finish, and wait for that second hand-back. Never en
 a sweeper that already returned — in a scheduled run nothing wakes the session again, and the run
 ends with its cards unread.
 
+**Waiting on background work — write it into every sweeper prompt.** An agent that starts work in the
+background (a script over many links, a crawl) waits on **a file that work writes when it ends** — a
+`.done` it touches last, or the final line of its log — checking every 60–90 seconds, with a timeout sized
+to the work (a few minutes past what it should take), never one fixed long sleep. Never wait by process name
+(`pgrep -f <script>`, `ps | grep`): the waiting loop's own command line holds the script's name, so it
+matches itself and waits until its timeout, long after the work ended.
+
 When every sweeper is in, the sources a sweeper **without** the browser couldn't read (a JS-only
 page, empty HTML, a 403 or a bot challenge) go to one more browser sweeper **in the same run**, so
 today's roles aren't lost; `source-check` then finds a cheaper access for the next run.
@@ -148,6 +155,10 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 1. Merge the cards; the same role reached through two sources is one role (keep both sources).
    Copies of one role per country or city (same text, each with its own job id) are also one
    role, with every country and link kept.
+   **One role per posting date.** A role whose record was made on an earlier day (an earlier run), open or
+   closed, is not reopened nor extended: the posting found today is recorded again as its own entry, which
+   names the earlier one as a republication. Only copies found the same day join one record. The same link
+   (the same posting id) is still a duplicate, never recorded twice.
 2. Check every card against the pipeline — Notion opportunities when the pipeline format is
    `notion`; the markdown **Opportunities** and Applications tables otherwise — and against the
    Outreach table. Match by the
