@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Turns the scripted sources' results into sweep cards, so they join the agents' cards for dedupe.
+
+Usage: script_cards.py <run dir>      (reads <run>/scripts/script-results.json from `sources.py run`)
+
+For every matching job: a link already in Notion (vagas_index.py --known) is only counted in
+<run>/known-by-link.tsv; any other gets a card in <run>/cards/ with the "found" fields and the
+posting's literal text from fetch_posting.py. A company board names the company; any other source
+(an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
+leaves it to the verifier, and marks the card "aggregator",
+as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
+is listed in <run>/scripts/no-text.tsv. A title that is only another stack (React Native, Flutter,
+Android, Kotlin, Xamarin, Ionic with no iOS or Swift in it) is dropped here, as a sweeper would.
+Prints the counts.
+"""
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+from urllib.parse import urlsplit
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetch_posting.py")
+
+
+def slug(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:90]
+
+
+def known(links):
+    out = subprocess.run(["python3", "-I", os.path.join(HERE, "vagas_index.py"), "--known", *links],
+                         capture_output=True, text=True).stdout
+    return {line.split()[1] for line in out.splitlines() if line.startswith("KNOWN ")}
+
+
+# Many sites side by side, but only a couple of requests per site at a time: a site hit by eight at once
+# (LinkedIn, mobile.career) refuses most of them and they ended up read in the browser.
+WORKERS = 16
+PER_SITE = 2
+RETRY_PAUSE = 15
+_sites = {}
+_sites_lock = threading.Lock()
+
+
+def site_slot(link):
+    host = urlsplit(link).netloc.lower().removeprefix("www.")
+    with _sites_lock:
+        return _sites.setdefault(host, threading.Semaphore(PER_SITE))
+
+
+def fetch_politely(link):
+    with site_slot(link):
+        return fetch(link)
+
+
+def fetch_all(links):
+    """Texts by link; what fails the first time is tried once more, one request per site, after a pause."""
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        texts = dict(zip(links, pool.map(fetch_politely, links)))
+    missing = [l for l in links if not texts[l]]
+    if missing:
+        time.sleep(RETRY_PAUSE)
+        global PER_SITE
+        PER_SITE = 1
+        _sites.clear()
+        with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+            texts.update(zip(missing, pool.map(fetch_politely, missing)))
+    return texts
+
+
+def fetch(link):
+    try:
+        out = subprocess.run(["python3", "-I", FETCH, link], capture_output=True, text=True, timeout=120).stdout
+        data = json.loads(out)
+        return data if data.get("text") else None
+    except (subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None
+
+
+OTHER_STACK = re.compile(r"react[ -]?native|flutter|android|kotlin|xamarin|ionic", re.I)
+IOS = re.compile(r"\bios\b|swift", re.I)
+
+
+def main():
+    run = sys.argv[1]
+    results = json.load(open(os.path.join(run, "scripts", "script-results.json")))
+    jobs = [(r, j) for r in results for j in r.get("jobs", [])]
+    other = [(r, j) for r, j in jobs if OTHER_STACK.search(j["title"]) and not IOS.search(j["title"])]
+    jobs = [(r, j) for r, j in jobs if (r, j) not in other]
+    seen = known([j["link"] for _, j in jobs]) if jobs else set()
+    os.makedirs(os.path.join(run, "cards"), exist_ok=True)
+    counts = {"matching": len(jobs) + len(other), "other_stack": len(other), "known": 0, "cards": 0, "no_text": 0}
+    with open(os.path.join(run, "known-by-link.tsv"), "a") as known_log:
+        for source, job in jobs:
+            if job["link"] in seen:
+                known_log.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
+                counts["known"] += 1
+    todo = [(s, j) for s, j in jobs if j["link"] not in seen]
+    texts = fetch_all(list(dict.fromkeys(j["link"] for _, j in todo)))
+    with open(os.path.join(run, "scripts", "no-text.tsv"), "w") as no_text:
+        for source, job in todo:
+            posting = texts[job["link"]]
+            if not posting:
+                no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
+                counts["no_text"] += 1
+                continue
+            board = source.get("type") == "Board de empresa"
+            # A job board that lists many employers names each one in the job's own "company" field.
+            company = source["name"] if board else (job.get("company") or "").strip() or None
+            card = {"slug": slug(f"{company or source['name']} {job['title']} {job['link'][-12:]}"),
+                    "source": source["name"],
+                    "title": f"{company} → {job['title']}" if company else job["title"],
+                    "empresa": company, "link": job["link"], "post": None, "email": None,
+                    "pais": None, "local": job.get("location") or posting.get("location"),
+                    "criacao": job.get("date") or posting.get("posted_at"),
+                    "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
+                    "description": posting["text"], "found_by": "script"}
+            if not board:
+                card["aggregator"] = True
+            json.dump(card, open(os.path.join(run, "cards", card["slug"] + ".json"), "w"), ensure_ascii=False, indent=1)
+            counts["cards"] += 1
+    print(f"{counts['matching']} matching jobs from scripts: {counts['other_stack']} another stack only, "
+          f"{counts['known']} already in Notion, "
+          f"{counts['cards']} cards written, {counts['no_text']} without text (scripts/no-text.tsv)")
+
+
+if __name__ == "__main__":
+    main()
