@@ -35,7 +35,7 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 The sweep feeds the applications, and every application feeds new sources back to the sweep:
 
 ```mermaid
-flowchart TD
+flowchart LR
     subgraph SWEEP["Job sweep — job-sweep"]
         A["Scripted sources<br/>sources_run.py, no model"] --> C["Cards"]
         B["Other sources<br/>source-sweeper agents"] --> C
