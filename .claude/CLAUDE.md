@@ -17,5 +17,6 @@
 
 ## Git
 
+- **PR sempre aberto como draft.** Só passa pra *ready for review* quando estiver tudo ok: sair do draft dispara o eval automático, que gasta a cota da assinatura do Gui (cerca de US$ 1,66 equivalente por rodada completa no KingsCareer). Cada push com o PR fora do draft roda de novo; pra rodar sem push, a label `run-eval`. Eval que falha deixa o PR vermelho (sem bloqueio de merge: o plano não tem proteção de branch).
 - Trunk-based: branch curta a partir do `main`, PR pra `main`.
 - Commit e PR em inglês, curtos e diretos.
