@@ -32,7 +32,7 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 
 ## The big picture
 
-The sweep feeds the applications, and every application feeds new sources back to the sweep:
+The sweep feeds the applications, and every application finds new sources for the next sweep:
 
 ```mermaid
 flowchart TB
@@ -65,11 +65,11 @@ flowchart TB
         N --> O["Cheapest way to read it<br/>source-validator: API, page, browser"]
         O --> P["Record the source and its script"]
         S["Repair the scripts<br/>that stopped reading"] --> P
+        P --> T(["Read by the next sweep"])
     end
 
     SWEEP -- "queued roles" --> APPLY
     APPLY -- "recruiters found" --> SOURCES
-    SOURCES -. "next run" .-> SWEEP
 ```
 
 ## What it can do
