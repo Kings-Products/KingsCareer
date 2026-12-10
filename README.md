@@ -14,6 +14,7 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 
 #### Index
 
+- [The big picture](#the-big-picture)
 - [What it can do](#what-it-can-do)
   - [Find jobs](#find-jobs)
   - [Apply](#apply)
@@ -28,6 +29,48 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 - [How it works](#how-it-works)
 - [Agents](#agents)
 - [What it never does](#what-it-never-does)
+
+## The big picture
+
+The sweep feeds the applications, and every application feeds new sources back to the sweep:
+
+```mermaid
+flowchart TD
+    subgraph SWEEP["Job sweep — job-sweep"]
+        A["Scripted sources<br/>sources_run.py, no model"] --> C["Cards"]
+        B["Other sources<br/>source-sweeper agents"] --> C
+        C --> D["Duplicates<br/>pipeline check by link and text"]
+        D --> E["Enrich and record<br/>opportunity-analyst · pipeline"]
+        E --> F{"Fits the rules?"}
+    end
+
+    F -- "yes" --> Q["Application queue"]
+    F -- "for you to decide" --> U(["You"])
+    U -- "apply" --> Q
+
+    subgraph APPLY["Applications — job-apply"]
+        Q --> G["Still open and not applied?"]
+        G --> R{"Route"}
+        R -- "form / Easy Apply" --> H["Tailored CV<br/>cv-tailor · cv-match-reviewer"]
+        H --> I["Fill the form<br/>form-filler · ats-apply"]
+        R -- "email" --> J["application-email"]
+        I --> K["Record the application"]
+        J --> K
+        K --> L["Invite the role's recruiter<br/>linkedin-outreach"]
+    end
+
+    subgraph SOURCES["New sources — source-discovery · source-check"]
+        L --> M["Recruiters' employers<br/>linkedin-reader"]
+        M --> N["Find each company's job board"]
+        N --> O["Cheapest way to read it<br/>source-validator: API, page, browser"]
+        O --> P["Record the source and its script"]
+    end
+
+    P -. "next run" .-> A
+    P -. "next run" .-> B
+    A -. "script broke" .-> S["Repair the script<br/>source-check"]
+    S -.-> A
+```
 
 ## What it can do
 
