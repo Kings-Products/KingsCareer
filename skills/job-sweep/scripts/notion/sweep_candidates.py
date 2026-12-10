@@ -11,9 +11,15 @@ an existing page or another card of the same run with the same link key, the sam
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
 a level word or a place: "[CIS] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
 or any other page of the same named company. A card with an empty list is new for sure; the verifier agent only compares
-the cards that have candidates. Prints a summary: how many cards, how many with candidates.
+the cards that have candidates. Each page candidate carries its `created` date: roles are grouped by day, so a page
+created on the run's date can absorb the card (a country copy to merge), and an earlier one only becomes the card's
+`previous` (a republication gets its own page). Prints a summary: how many cards, how many with candidates.
+
+The posting texts of existing pages are fetched once, in parallel, before the comparison (a first pass only
+collects which pages it will need), and cached in <run>/bodies/.
 """
 import collections, glob, json, os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, link_key, role_key  # noqa: E402
@@ -66,9 +72,19 @@ def same_text(a, b):
     return bool(la and lb) and len(la & lb) / min(len(la), len(lb)) >= 0.6
 
 
+# Page bodies fetched side by side; Notion allows about 3 requests per second.
+FETCH_WORKERS = 3
+# Set by the collecting pass: page_text records the id and answers "" instead of fetching.
+WANTED = None
+
+
 def page_text(run, page_id):
     """The "Descrição da vaga" of an existing page, read once per run and cached next to the cards."""
     cache = os.path.join(run, "bodies", page_id + ".md")
+    if WANTED is not None:
+        if not os.path.exists(cache):
+            WANTED.add(page_id)
+        return ""
     if not os.path.exists(cache):
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         out = subprocess.run(["perl", "-e", "alarm 60; exec @ARGV", "ntn", "pages", "get", page_id],
@@ -119,14 +135,14 @@ def main():
         countries = [c for c in item["country"].split(",") if c]
         for k in keys(item["title"], item["link"], countries, item["company"]):
             known[k].append({"kind": "notion", "id": item["id"], "title": item["title"], "link": item["link"],
-                             "pais": item["country"], "local": item["local"], "status": item["status"]})
+                             "pais": item["country"], "local": item["local"], "status": item["status"],
+                             "created": item["created"]})
     in_run = collections.defaultdict(list)
     for path, card in cards.items():
         for k in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
             in_run[k].append(os.path.basename(path))
 
-    with_candidates = 0
-    for path, card in cards.items():
+    def candidates(path, card):
         found, seen = [], set()
         company = company_key(card["title"], card.get("empresa") or "")
         # A staffing post with no client named shares its placeholder company with hundreds of unrelated pages.
@@ -171,7 +187,8 @@ def main():
                 continue
             seen.add(item["id"])
             found.append({"kind": "notion", "id": item["id"], "title": item["title"], "link": item["link"],
-                          "pais": item["country"], "local": item["local"], "status": item["status"], "reason": reason})
+                          "pais": item["country"], "local": item["local"], "status": item["status"],
+                          "created": item["created"], "reason": reason})
         # Cards of the same run are compared too: a posting reached twice in one sweep has no page yet.
         for other, other_card in cards.items():
             name = os.path.basename(other)
@@ -180,6 +197,21 @@ def main():
             if similar(card["title"], other_card["title"]) or same_text(card.get("description"), other_card.get("description")):
                 seen.add(name)
                 found.append({"kind": "card", "file": name, "title": other_card["title"], "reason": "company+similar role"})
+        return found
+
+    # First pass: which page texts the comparison will read; fetch them all at once, then compare for real.
+    global WANTED
+    WANTED = set()
+    for path, card in cards.items():
+        candidates(path, card)
+    wanted, WANTED = sorted(WANTED), None
+    with ThreadPoolExecutor(FETCH_WORKERS) as pool:
+        list(pool.map(lambda page_id: page_text(run, page_id), wanted))
+    print(f"{len(wanted)} page texts fetched")
+
+    with_candidates = 0
+    for path, card in cards.items():
+        found = candidates(path, card)
         card["candidates"] = found
         with_candidates += bool(found)
         with open(path, "w", encoding="utf-8") as f:

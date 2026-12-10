@@ -7,7 +7,12 @@ For each card in <run dir>/cards/*.json (format: card-format.md):
   verdict "new"   → one page: properties, Overview, Obrigatório, Contato, "Descrição da vaga" (a synced
                     block with the literal text) and, when the card has copies, "Links por país".
   verdict "merge" → no page: its link and country become a row of the "Links por país" table of the page
-                    in `merge_into`, and the country joins that page's País.
+                    in `merge_into`, and the country joins that page's País. Roles are grouped by day: only a
+                    page created on the run's date takes a merge; a `merge_into` page from an earlier date
+                    (a repost, a closed or expired page included) is never reopened, the card becomes a new
+                    page instead, with that page as its `previous`.
+  `previous`        (a page id, or a list) an earlier page of the same role: the new page's body opens with
+                    "Republicação de: <mention of that page>".
 Cards already carrying `created` are skipped, so a second run never duplicates. A "new" card is held
 back, never created, when it has no company (`held: "no company"`: back to the verifier, which names it)
 or when its link, which enrichment may have swapped for the employer's original, is already a page
@@ -17,7 +22,7 @@ with a pause and retries, inside Notion's limit of about 3 per second.
 import datetime, glob, json, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vagas_index import index_items, link_key  # noqa: E402
+from vagas_index import index_items, link_key, local_date, run_date  # noqa: E402
 import notion_blocks  # noqa: E402  (the shared Markdown to Notion converter)
 from notion_blocks import bullet, paragraph, rich  # noqa: E402,F401  (other scripts import them from here)
 
@@ -128,8 +133,24 @@ def fit_types(props, types):
     return props
 
 
+def previous_line(card):
+    """"Republicação de: <page>, <page>" for the earlier pages of the same role, or None."""
+    ids = card.get("previous") or []
+    ids = [ids] if isinstance(ids, str) else ids
+    if not ids:
+        return None
+    text = [{"type": "text", "text": {"content": "Republicação de: "}, "annotations": {"bold": True}}]
+    for i, page_id in enumerate(ids):
+        if i:
+            text.append({"type": "text", "text": {"content": ", "}})
+        text.append({"type": "mention", "mention": {"type": "page", "page": {"id": page_id}}})
+    return {"type": "paragraph", "paragraph": {"rich_text": text}}
+
+
 def create(card, types):
     children = [heading("Overview"), paragraph(card.get("overview") or "")]
+    if previous_line(card):
+        children.insert(0, previous_line(card))
     if card.get("restricao") and card["restricao"] != "-":
         children.append(paragraph(f"**Restrição:** {card['restricao']}"))
     if card.get("obrigatorio"):
@@ -178,14 +199,18 @@ def merge(card):
     page = api(f"/v1/pages/{target}")
     countries = [o["name"] for o in page["properties"]["País"]["multi_select"]]
     new = [c for c in countries_of(card.get("pais") or []) if c not in countries]
-    # The card was read open in this run, so a page that had closed or expired is open again (a repost).
     props = {"Verificada em": {"date": {"start": datetime.date.today().isoformat()}}}
-    if card.get("status") != "Closed":
-        props["Status"] = {"status": {"name": "Ative"}}
     if new:
         props["País"] = {"multi_select": [{"name": c} for c in countries + new]}
     api(f"/v1/pages/{target}", "PATCH", {"properties": props})
     return {"id": target, "url": page["url"], "merged": True}
+
+
+def merge_target_date(page_id, created_on):
+    """The local creation date of a merge target: from the index, or from Notion for a page the index lacks."""
+    if page_id in created_on or DRY:
+        return created_on.get(page_id)
+    return local_date(api(f"/v1/pages/{page_id}")["created_time"])
 
 
 def held_reason(card, page_by_link):
@@ -212,10 +237,13 @@ def main():
     run = sys.argv[1]
     types = schema_types() if not DRY else {}
     page_by_link = {}
-    for item in index_items():
+    items = index_items()
+    for item in items:
         for key in (item["lkey"], link_key(item["post"]), *item["copies"].split()):
             if key:
                 page_by_link.setdefault(key, item["id"])
+    day = run_date(run)
+    created_on = {item["id"]: item["created"] for item in items}
     done = failed = held = 0
     held_log = open(os.path.join(run, "held.tsv"), "a", encoding="utf-8")
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
@@ -223,6 +251,13 @@ def main():
         as_lists(card)
         if card.get("created") or card.get("verdict") not in ("new", "merge"):
             continue
+        if card["verdict"] == "merge" and merge_target_date(card["merge_into"], created_on) != day:
+            # Grouped by day: an earlier page of the role is mentioned, never merged into or reopened.
+            previous = card.get("previous") or []
+            previous = [previous] if isinstance(previous, str) else previous
+            card["previous"] = list(dict.fromkeys(previous + [card.pop("merge_into")]))
+            card["verdict"] = "new"
+            print(f"NEW   {card['title']}: merge target is from an earlier day, created as a republication")
         reason = held_reason(card, page_by_link) if card["verdict"] == "new" else None
         if reason:
             held += 1

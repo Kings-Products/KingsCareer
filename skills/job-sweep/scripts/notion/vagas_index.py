@@ -16,7 +16,7 @@ A posting is the same when its link key matches (the job id inside the URL, trac
 company-less role + country + local match: aggregators (Jobgether, Himalayas, LinkedIn reposts) publish the
 same role under another company name, so the company alone never proves a posting is new.
 """
-import collections, json, os, re, subprocess, sys
+import collections, datetime, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -79,6 +79,17 @@ def role_key(title):
     role = title.split("→", 1)[-1].lower()
     role = re.sub(r"\b(?:ref|req|job|id)\s*[#:-]?\s*\d+|\b\d{4,}\b", " ", role)
     return re.sub(r"[^a-z0-9]+", " ", role).strip()
+
+
+def local_date(iso):
+    """A Notion timestamp (UTC) as the machine's local date: a page created late in the evening belongs to that day."""
+    return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().date().isoformat()
+
+
+def run_date(run):
+    """The date of a run folder named run-YYYY-MM-DD (a resumed run keeps its first day); today otherwise."""
+    m = re.search(r"run-(\d{4}-\d{2}-\d{2})", os.path.basename(os.path.normpath(run)))
+    return m.group(1) if m else datetime.date.today().isoformat()
 
 
 def rows():
@@ -179,7 +190,7 @@ def index_items():
         status = (p.get("Status", {}).get("status") or {}).get("name", "")
         items.append({"id": page["id"], "title": title, "company": text(p["Empresa"]),
                       "link": text(p["Link"]), "post": text(p["Post"]), "country": text(p["País"]),
-                      "local": text(p["Local"]), "status": status, "created": page["created_time"][:10],
+                      "local": text(p["Local"]), "status": status, "created": local_date(page["created_time"]),
                       "lkey": link_key(text(p["Link"])), "rkey": role_key(title), "ckey": company_key(title, text(p["Empresa"])),
                       "copies": " ".join(k for k in (link_key(u) for u in copies.get(page["id"], [])) if k)})
     return items

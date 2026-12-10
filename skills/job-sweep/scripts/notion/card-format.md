@@ -7,7 +7,7 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 |---|---|---|
 | 1. Sweep | `source-sweeper` agents | everything under "found", plus `description` (the posting's literal text) |
 | 2. Candidates | `sweep_candidates.py` | `candidates` |
-| 3. Verify + enrich | verifier agent → `opportunity-analyst` (card mode) | `verdict`, `merge_into`, and everything under "enriched" |
+| 3. Verify + enrich | verifier agent → `opportunity-analyst` (card mode) | `verdict`, `merge_into`, `previous`, and everything under "enriched" |
 | 4. Create | `create_opportunities.py` | `created` |
 
 ```json
@@ -33,6 +33,7 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 
   "verdict": "new",
   "merge_into": null,
+  "previous": null,
   "copies": [{"pais": "Canadá", "local": "", "link": "https://…"}],
   "modelo": "Remoto",
   "senioridade": "Senior",
@@ -60,8 +61,14 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 - `description`: the posting's own text, literal, in its own language — `fetch_posting.py` returns it as
   `text`; bold section titles as `**Title**`, bullets as `- item`, one paragraph per line. Never summarized.
 - `verdict`: `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
-  that already has a page: `merge_into` = that page id, the card's link and country become a row of its
-  "Links por país" table), `skip` (not iOS, too old — the file is deleted).
+  whose page was created on the run's date: `merge_into` = that page id, the card's link and country become
+  a row of its "Links por país" table), `skip` (not iOS, too old — the file is deleted). Roles are grouped
+  by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
+  `previous`; a `merge` into an earlier page is turned into that by the create script.
+- `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
+  "Republicação de: <mention of that page>". `fold_cards.py` fills it for an aggregator card whose role
+  already has a page in the same country; the verifier fills it for the rest. A page candidate's `created`
+  (from `sweep_candidates.py`) tells the two cases apart.
 - `copies`: other countries or cities of the same role found in the same run, already folded into this card.
 - `restricao`: never empty, never `-`. One line in Portuguese saying, from the text, (1) visa or sponsorship
   ("não patrocina visto", "oferece visto/relocation"), (2) whether the candidate must already live or be
