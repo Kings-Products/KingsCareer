@@ -1,0 +1,29 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release-type:
+        type: choice
+        options: [patch, minor, major]
+      plugins:
+        description: Plugin names (empty = all)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-release.yml@v2
+    with:
+      suffixes: |
+        kings-career=career
+      release-type: ${{ inputs.release-type }}
+      plugins: ${{ inputs.plugins }}

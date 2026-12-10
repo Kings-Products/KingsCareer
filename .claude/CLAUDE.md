@@ -1,0 +1,21 @@
+# KingsCareer — instruções pra IA
+
+- **O que é e como instalar:** [README.md](../README.md).
+
+## Regras do repo
+
+- Conteúdo do plugin e README em **inglês**.
+- **Nada pessoal ou de empresa** — o repo é público; dados do candidato ficam no perfil privado.
+
+## Versionamento
+
+- **Uma versão por plugin**, no `version` do `.claude-plugin/plugin.json`, escrita pelo bot da release — não editar à mão. Tag `x.y.z-<sigla>` (ex.: `1.0.1-career`): número primeiro, sigla no mapa `suffixes` do `release.yml`.
+- O tipo vem do **título do PR**: `[KTK-1][MINOR] Título` (card opcional), `MAJOR|MINOR|PATCH|NONE`, ou label `no-version`. O merge é **squash** (o assunto do commit é o título).
+- O `release.yml` (KingsActions `plugin-release`) versiona só os plugins que o push mudou: um **único** commit de bot na `main` com os `plugin.json` e o `RELEASES.md`, e uma release por plugin nesse commit.
+- CI no PR: `claude plugin validate --strict`, `plugin-lint` e a auditoria dos workflows (zizmor).
+- **Eval só manual** (`eval.yml`, `workflow_dispatch`): gasta a cota da assinatura Claude do Gui. Nunca disparar sem ele pedir.
+
+## Git
+
+- Trunk-based: branch curta a partir do `main`, PR pra `main`.
+- Commit e PR em inglês, curtos e diretos.
