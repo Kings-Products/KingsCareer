@@ -7,7 +7,19 @@ Everything personal lives **outside** the plugin, in the candidate's profile, fo
 named path `CAREER_PROFILE` (default `~/.kings-ai/career/README.md`). The plugin holds the
 procedures; the profile holds the facts, the rules, the texts and the pipeline.
 
-Flow, autonomy, requirements and setup: [wiki](https://github.com/Kings-Platform/KingsAI/wiki/kings-career).
+Flow, autonomy, requirements and setup: [wiki](https://github.com/Kings-Products/KingsCareer/wiki).
+
+## Install
+
+```bash
+claude plugin marketplace add Kings-Products/KingsCareer
+claude plugin install kings-career@kings-career
+```
+
+Nothing else is required. Notion, an e-mail send command and the `kings` CLI are optional: without them the
+pipeline is a markdown file in your profile, e-mails are handed to you ready to send, and the pre-setup hook does
+nothing. The Notion pipeline also uses the `notion-manage` skill of the `kings-general` plugin
+([KingsAI](https://github.com/Kings-Platform/KingsAI)); install it only if you choose Notion.
 
 ## Components
 
@@ -66,9 +78,8 @@ The contract every skill depends on. The template ships here:
 and fill it. Skills **read** the profile and **never** copy its content into themselves: a rule
 lives in one place.
 
-**Resolving `CAREER_PROFILE`.** The skills read the name through the named-paths rule of the global
-instructions (the repo's `global.md`, or one line in your own `CLAUDE.md` — see the root README's
-[Named paths](../../README.md#named-paths)). When nothing maps the name, they use the default
+**Resolving `CAREER_PROFILE`.** Map the name with one line in your own `CLAUDE.md`
+(for example `CAREER_PROFILE: ~/career/README.md`). When nothing maps the name, they use the default
 `~/.kings-ai/career/README.md` if that file exists — and say so in one line; when it doesn't exist
 either, they stop and ask. No skill ever guesses another location.
 
@@ -80,7 +91,7 @@ A `PreToolUse` hook on the `Skill` tool (`hooks/hooks.json`) runs `kings pre-set
 
 1. Copy [`profile-template/`](profile-template/) to where `CAREER_PROFILE` points (default
    `~/.kings-ai/career/`). It is private: keep it out of any public repo. The template is also in the
-   installed plugin's cache (`~/.claude/plugins/cache/kingsai/kings-career/<version>/profile-template/`), so no clone is needed.
+   installed plugin's cache (`~/.claude/plugins/cache/<marketplace>/kings-career/<version>/profile-template/`), so no clone is needed.
 2. Fill `facts.md`, `answers.md` and the texts in `templates/` (the example files show the shape;
    every value written as `e.g. …` is an example to replace).
 3. Fill the index's **Settings**, `rules.md` and the search part of `sources.md`. Anything left

@@ -1,0 +1,17 @@
+{
+  "name": "kings-career",
+  "owner": {
+    "name": "Gui Reis",
+    "url": "https://github.com/Gui25Reis"
+  },
+  "metadata": {
+    "description": "Job search as an operation: a Claude Code plugin"
+  },
+  "plugins": [
+    {
+      "name": "kings-career",
+      "source": "./",
+      "description": "Job search: source sweeps and discovery, posting screening, ATS and email applications (single or queued), talent-platform profiles, LinkedIn outreach, recruiter replies, inbox triage, a markdown or Notion pipeline and interview prep, following the CAREER_PROFILE named path"
+    }
+  ]
+}
