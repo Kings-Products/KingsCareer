@@ -160,7 +160,7 @@ skip it and the plugin keeps working; only that part changes.
 | Notion connector + `kings-general` ([`KingsAI`](https://github.com/Kings-Platform/KingsAI)) | Optional | The Notion pipeline and run reports | Markdown pipeline and a markdown report |
 | Gmail connector (read) | Optional | Inbox triage, recruiter threads | You tell Claude what arrived |
 | A send command that attaches a file (e.g. `kings mail send`) | Optional | Email applications sent with the CV | The message is handed to you, ready to send |
-| The `kings` CLI ([`KingsScript`](https://github.com/Kings-Platform/KingsScript)) | Optional | Pre-setup copies, scheduled runs, logs | Each flow reads its sources directly |
+| The `kings` CLI ([`KingsScript`](https://github.com/Kings-Platform/KingsScript)) | Optional | Scheduled runs; a line per skill and script run in its daily log | Nothing changes: no log is written |
 | Playwright | Optional | Sources only a rendered page shows, read by script | A browser agent reads them |
 
 The scripts are standard library only, run with `python3 -I`; nothing else to install.
@@ -185,7 +185,7 @@ typical day, scheduling and permissions: [Getting started](https://github.com/Ki
 | Piece | What it does |
 |---|---|
 | [`profile-template/`](profile-template/README.md) | The contract every skill reads: settings, rules, facts, answers, texts, sources, pipeline |
-| Pre-setup ([`hooks/hooks.json`](hooks/hooks.json)) | Before any skill starts, runs the profile's setup command, which copies the texts and rules a flow reads to a local folder |
+| Pre-setup ([`hooks/pre_setup.py`](hooks/pre_setup.py)) | Before any skill starts: with texts and rules in Notion, copies them to `<profile>/.cache/` so a flow reads one file; without them, nothing — the flows read the profile's markdown |
 | Reports | A sweep opens its report before reading anything and updates it after each step — in the profile's tool (a Notion page) or in markdown, never both |
 | Scripted sources ([contract](skills/job-sweep/script-contract.md)) | Sources with a script are read first by [`sources_run.py`](skills/job-sweep/scripts/sources_run.py), with no model; a script that only works on the second try is reported with its first error |
 | [Sources catalog](skills/job-sweep/sources-catalog.md) | Public sources anyone can start from |

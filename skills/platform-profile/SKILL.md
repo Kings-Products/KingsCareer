@@ -18,7 +18,7 @@ said in one line; else ask): the index (CV paths per language, the **site notes*
 (Never say, autonomy). Read the site notes' section for this platform, if any, and the
 "talent platforms" notes.
 
-**Pre-setup.** The profile's **Setup command** copies the pages this flow reads (texts, answers, rules) to a local folder, so nothing is looked up one by one: read the copy (`grep` the question's title in it). A hook runs it before any skill of this plugin starts, so there is nothing to remember; a missing copy means the hook did not run — run the command once yourself. 
+**Pre-setup.** When the profile keeps its texts and rules in Notion (`notion.json` → `pages`), the plugin's hook copies them to `<profile>/.cache/` (`texts.md`, `application-rules.md`) before any skill starts: read the copy (`grep` the question's title in it). No such pages → read the profile's own markdown files, as always. A page in `notion.json` but no copy → run `python3 -I <plugin>/hooks/pre_setup.py` once. 
 
 ## 2. Account — the user's
 
