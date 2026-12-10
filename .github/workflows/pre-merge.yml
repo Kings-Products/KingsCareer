@@ -1,0 +1,16 @@
+name: pre-merge
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plugins:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-ci.yml@v2
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}

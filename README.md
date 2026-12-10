@@ -29,6 +29,7 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 - [How it works](#how-it-works)
 - [Agents](#agents)
 - [What it never does](#what-it-never-does)
+- [CI and releases](#ci-and-releases)
 
 ## The big picture
 
@@ -220,3 +221,9 @@ The skills hand the heavy work to agents with narrow tools:
 - Claim a skill or fact that isn't in your profile
 - Take a test or an interview in your place
 - Get around a site's login, paywall or bot challenge
+
+## CI and releases
+
+- Every PR runs `claude plugin validate --strict`, the KingsActions `plugin-lint` and a workflow audit; the PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).
+- On merge to `main`, the plugin gets a release, tagged `x.y.z-<suffix>` (e.g. `1.0.1-career`); one bot commit writes the `plugin.json` versions and `RELEASES.md`.
+- The plugin eval (`eval.yml`) runs only by hand: it spends Claude subscription quota.

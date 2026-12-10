@@ -1,0 +1,28 @@
+name: eval
+
+# Manual only: every run spends the owner's Claude subscription quota.
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin directory
+        type: string
+        default: '.'
+      max-cost-usd:
+        description: Hard cost ceiling in USD
+        type: string
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-eval.yml@v2
+    with:
+      plugin: ${{ inputs.plugin }}
+      max-cost-usd: ${{ inputs.max-cost-usd }}
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
