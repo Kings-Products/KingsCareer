@@ -34,12 +34,18 @@ From the sources page take:
 
 ## 1b. Open the report — before any reading
 
-The user can follow a run from its first minute, Notion or not. Right after loading, create the run's
-report: `<Sweep reports folder>/<date>.md` when the profile has one, otherwise `report.md` in the run
-folder. It starts with the status (`running`), the start time, the sources that will run and one line per
-step below (`pending`). After each step, update that step's line (done, with its counts, or the problem
-found) — never only at the end. A profile that keeps its reports elsewhere (a Notion page opened by its
-own command) still gets this file: it is the copy that exists even when that integration is off or fails.
+The user can follow a run from its first minute. The report lives in **one** place, decided by the
+profile:
+
+- **The profile keeps its reports in a tool of its own** (a Notion page opened by its own command,
+  for example): open that page now, at the start, and update its progress after each step. No
+  markdown copy.
+- **Otherwise**: create `<Sweep reports folder>/<date>.md` when the profile has one, else `report.md`
+  in the run folder, now, at the start.
+
+Either way it starts with the status (`running`), the start time, the sources that will run and one
+line per step below (`pending`); after each step, update that step's line (done, with its counts, or
+the problem found) — never only at the end.
 
 ## 2. Pick what is due
 
