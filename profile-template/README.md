@@ -55,7 +55,7 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Outreach table (the weekly budget is counted here) | `pipeline.md` — or a pipeline command that keeps it in a database (`add`, `status`, `list`: see the `pipeline-keeper` agent) |
 | Queue table | `pipeline.md` — or the same pipeline command |
 | LinkedIn weekly invitation budget you want to respect | e.g. `80` |
-| Sources page (job sources to sweep and how often) | `sources.md` |
+| Sources page (job sources to sweep and how often) | `sources.md` — the default: a markdown page in this folder. Notion is optional and independent of the pipeline format: sources in markdown with applications in Notion is fine, and the other way round |
 | Sources command (creates and updates sources where you keep them; its JSON input is the plugin's `source-check/sources-command.md`; `none` → the skills edit the sources page by hand) | `none` (e.g. `python3 sources/sources_cmd.py <file>`) |
 | Sources pull (refreshes a local mirror of the sources, when they live in a database) | `none` |
 | Source access names (how your sources page writes each access) | e.g. `API · Page · Browser · Browser (login)` |

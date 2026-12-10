@@ -18,10 +18,15 @@ for a markdown page); `job-sweep` writes `Last run`.
 
 ## Catalog sources in use
 
-One row per catalog source you sweep. `Frequency` empty = the default above.
+One row per catalog source you sweep. `Frequency` empty = the default above. The three LinkedIn sources
+come ready (methods in the catalog's "LinkedIn — two separate sources"); they can also run on their own
+in the evening, with the [`job-sweep-linkedin`](../schedules/job-sweep-linkedin.md) schedule.
 
 | Source | Frequency | Last run | Notes |
 |---|---|---|---|
+| LinkedIn Jobs — remote, worldwide | | | Guest API, no browser and no login: the catalog's method |
+| LinkedIn Jobs — one country, any mode | | | Your logged-in browser, its own sweeper and tab |
+| LinkedIn — feed and posts | | | Your logged-in browser, its own sweeper and tab: recruiters post roles that never reach LinkedIn Jobs |
 | remotar.com.br | | | |
 | vagaslume.tech | | | |
 | Himalayas | | | |

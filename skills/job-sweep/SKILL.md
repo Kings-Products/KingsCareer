@@ -169,8 +169,10 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 **Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
 `sweep_candidates.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
-`create_opportunities.py`) and the Notion client they share. They expect the databases of the plugin's Notion
-template — same columns, same options — and read only the ids from the profile's `notion.json`.
+`create_opportunities.py`) and the Notion client they share, plus `sources.py` for sources kept in a Notion
+database (pull to the markdown page, push, run the scripts). They expect the databases of the plugin's Notion
+template — same columns, same options — and read only the ids from the profile's `notion.json`. Each part is optional on its own: sources in markdown
+with opportunities in Notion works, and the other way round.
 
 ## 5. Report
 

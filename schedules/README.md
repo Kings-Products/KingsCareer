@@ -10,6 +10,7 @@ own: these files are read by nothing until you schedule them.
 | Prompt | Runs | Needs | Typical time |
 |---|---|---|---|
 | [`job-sweep.md`](job-sweep.md) | `job-sweep` over every active source, then hands the roles that fit to the application queue | The sources page; Chrome for browser sources | Daily, morning |
+| [`job-sweep-linkedin.md`](job-sweep-linkedin.md) | The same sweep over the LinkedIn sources only (guest API, logged-in search, feed) | Chrome logged in to LinkedIn | Daily, evening |
 | [`job-apply.md`](job-apply.md) | `job-apply` over the application queue | An Application queue in the index; Chrome (the active tab is the form-filler's) | Right after the sweep — never beside another browser job |
 | [`source-repair.md`](source-repair.md) | `source-check` over the scripts that stopped reading | Scripted sources, Script health and Repair queue in the index | After the sweep |
 | [`source-queue.md`](source-queue.md) | `source-check` in queue mode over the leads waiting for the browser | A Source queue in the index; Chrome | Daily, when no other job uses Chrome |
