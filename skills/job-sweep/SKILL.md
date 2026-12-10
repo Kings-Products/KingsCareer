@@ -166,6 +166,12 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 4. Apply `rules.md` once more: a card the sweeper marked "for the user" stays that way; anything
    on the exclusion list goes.
 
+**Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
+with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
+`sweep_candidates.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
+`create_opportunities.py`) and the Notion client they share. They expect the databases of the plugin's Notion
+template — same columns, same options — and read only the ids from the profile's `notion.json`.
+
 ## 5. Report
 
 ```

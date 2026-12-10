@@ -1,0 +1,6 @@
+{
+  "data_sources": {
+    "opportunities": "<id of your Opportunities data source, made from the plugin's Notion template>",
+    "sources": "<id of your Sources data source>"
+  }
+}

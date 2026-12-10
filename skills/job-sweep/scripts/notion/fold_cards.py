@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Folds and drops aggregator cards a script can already decide, so the verifier agents only see the rest.
+
+Usage: fold_cards.py <run dir>      (after sweep_candidates.py; only cards with "aggregator": true)
+
+An aggregator re-posts one role once per city and per feed, so a run brings dozens of copies of roles the
+Opportunities table already has. Two rules, both on the company key + the role with its place words removed
+("Desenvolvedor iOS Pleno - Brasília" and "Desenvolvedor iOS Pleno (Remoto)" are one role):
+
+  1. Same role twice in the run → one card; the others become its `copies` (country/city + link) and move
+     to <run>/cards-folded/.
+  2. Same role already a page in the same country → the card moves to <run>/cards-known/, listed in
+     known-by-role.tsv with the page. A page of that role in another country is left to the verifier
+     (it may be a country copy to merge).
+Nothing is deleted: moved cards stay readable.
+"""
+import collections, glob, json, os, re, shutil, sys, unicodedata
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from vagas_index import company_key, index_items, role_key  # noqa: E402
+
+PLACE = re.compile(r"\b(?:remot[eo]|remote work|trabalho remoto|home office|h[ií]brido|hybrid|presencial|on site|onsite|"
+                   r"brasil|brazil|latam|worldwide|anywhere)\b")
+
+
+def fold(text):
+    return unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+
+
+def place_free(card):
+    """The role key without place words, the card's own city and country included."""
+    role = fold(role_key(card["title"]))
+    for word in re.split(r"[^a-z0-9]+", fold(card.get("local") or "")):
+        if len(word) > 2:
+            role = re.sub(rf"\b{re.escape(word)}\b", " ", role)
+    role = PLACE.sub(" ", role)
+    return re.sub(r"\s+", " ", role).strip()
+
+
+def key(card):
+    return fold(company_key(card["title"])), place_free(card)
+
+
+def move(run, path, folder):
+    os.makedirs(os.path.join(run, folder), exist_ok=True)
+    shutil.move(path, os.path.join(run, folder, os.path.basename(path)))
+
+
+def main():
+    run = sys.argv[1]
+    cards = []
+    for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
+        card = json.load(open(path, encoding="utf-8"))
+        if card.get("aggregator"):
+            cards.append((path, card))
+
+    groups = collections.defaultdict(list)
+    for path, card in cards:
+        groups[key(card)].append((path, card))
+    folded = 0
+    kept = []
+    for items in groups.values():
+        path, card = items[0]
+        seen = {(tuple(card.get("pais") or []), card.get("local"))}
+        for other_path, other in items[1:]:
+            place = (tuple(other.get("pais") or []), other.get("local"))
+            if place not in seen:
+                seen.add(place)
+                card.setdefault("copies", []).append({"pais": (other.get("pais") or [None])[0],
+                                                      "local": other.get("local"), "link": other["link"]})
+            move(run, other_path, "cards-folded")
+            folded += 1
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(card, f, ensure_ascii=False, indent=1)
+        kept.append((path, card))
+
+    pages = collections.defaultdict(list)
+    for item in index_items():
+        pages[(fold(item["ckey"]), place_free({"title": item["title"], "local": item["local"]}))].append(item)
+    known = []
+    for path, card in kept:
+        countries = set(card.get("pais") or []) | {c.get("pais") for c in card.get("copies") or []}
+        match = [p for p in pages.get(key(card), []) if any(c and c in p["country"] for c in countries)]
+        if match:
+            known.append((os.path.basename(path), match[0]["id"], match[0]["title"]))
+            move(run, path, "cards-known")
+    with open(os.path.join(run, "known-by-role.tsv"), "a", encoding="utf-8") as f:
+        f.writelines(f"{a}\t{b}\t{c}\n" for a, b, c in known)
+    print(f"{len(cards)} aggregator cards: {folded} folded into copies, {len(known)} already pages "
+          f"(known-by-role.tsv), {len(kept) - len(known)} left for the verifier")
+
+
+if __name__ == "__main__":
+    main()

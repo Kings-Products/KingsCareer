@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Points every sweep card at the pages and cards it may duplicate, without deciding anything.
+
+Usage: sweep_candidates.py <run dir>      (the folder holding cards/*.json; see card-format.md)
+
+Reads every card and the whole Oportunidades table once. A card whose link (or post) is already the Link or
+Post of a page is the same posting for sure: its file is deleted here and listed in <run>/known-by-link.tsv,
+with no agent involved; so is a second card with the same link inside the run (the first one stays). Every
+other card gets a `candidates` list:
+an existing page or another card of the same run with the same link key, the same company + role, the
+same role in the same country, or the same company with a similar role (titles that differ only by a tag,
+a level word or a place: "[CIS] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
+or any other page of the same named company. A card with an empty list is new for sure; the verifier agent only compares
+the cards that have candidates. Prints a summary: how many cards, how many with candidates.
+"""
+import collections, glob, json, os, re, subprocess, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from vagas_index import company_key, index_items, link_key, role_key  # noqa: E402
+
+
+# What company_key gives for a staffing post that names no client.
+UNNAMED = ("nao informada", "n o informada", "")
+# A role + country key with at most this many matches is specific enough to need no text check.
+RARE_MATCHES = 3
+
+
+def keys(title, link, countries, empresa=""):
+    rkey, ckey = role_key(title), company_key(title, empresa)
+    out = []
+    if link_key(link):
+        out.append(("link", link_key(link)))
+    if rkey and ckey:
+        out.append(("company+role", ckey + "|" + rkey))
+    for country in countries:
+        if rkey and country:
+            out.append(("role+country", rkey + "|" + country))
+    return out
+
+
+# Words that don't tell two roles apart: level, mode, place and filler.
+NOISE = set("""senior sr sênior s nior pleno mid junior jr remote remoto remota hybrid híbrido presencial onsite
+full time fulltime contract contractor pj clt b2b the a an of de da do e and to for with com em para work
+trabalho latam apac emea brazil brasil brazilian sp rj são paulo global worldwide anywhere""".split())
+
+
+def role_words(title):
+    role = re.sub(r"\[[^\]]*\]", " ", title.split("→", 1)[-1].lower())
+    return {w for w in re.findall(r"[a-z0-9áéíóúâêôãõç]+", role) if w not in NOISE and not w.isdigit()}
+
+
+def similar(a, b):
+    """At least 2/3 of the shorter title's meaningful words appear in the other one."""
+    wa, wb = role_words(a), role_words(b)
+    return bool(wa and wb) and len(wa & wb) / min(len(wa), len(wb)) >= 2 / 3
+
+
+def lines(text):
+    """The posting's own sentences, normalized, without the short ones that every posting shares."""
+    return {re.sub(r"[^a-z0-9áéíóúâêôãõç]+", " ", l.lower()).strip() for l in (text or "").splitlines() if len(l.strip()) > 40}
+
+
+def same_text(a, b):
+    """At least 60% of the shorter posting's lines appear in the other one."""
+    la, lb = lines(a), lines(b)
+    return bool(la and lb) and len(la & lb) / min(len(la), len(lb)) >= 0.6
+
+
+def page_text(run, page_id):
+    """The "Descrição da vaga" of an existing page, read once per run and cached next to the cards."""
+    cache = os.path.join(run, "bodies", page_id + ".md")
+    if not os.path.exists(cache):
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        out = subprocess.run(["perl", "-e", "alarm 60; exec @ARGV", "ntn", "pages", "get", page_id],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
+        with open(cache, "w", encoding="utf-8") as f:
+            f.write(out[out.find("Descrição da vaga"):] if "Descrição da vaga" in out else "")
+    return open(cache, encoding="utf-8").read()
+
+
+def main():
+    run = sys.argv[1]
+    paths = sorted(glob.glob(os.path.join(run, "cards", "*.json")))
+    cards = {p: json.load(open(p, encoding="utf-8")) for p in paths}
+
+    known = collections.defaultdict(list)
+    by_company = collections.defaultdict(list)
+    items = index_items()
+
+    # Same link = same posting: decided here, without the verifier. A repeated title with another link is
+    # not dropped (two openings can share a title), it goes on to the candidate checks below.
+    page_by_link = {}
+    for item in items:
+        for key in (item["lkey"], link_key(item["post"]), *item["copies"].split()):
+            if key:
+                page_by_link.setdefault(key, item)
+    first_in_run, dropped = {}, []
+    for path, card in list(cards.items()):
+        name = os.path.basename(path)
+        card_keys = {link_key(card.get("link") or ""), link_key(card.get("post") or "")} - {""}
+        match = next((k for k in card_keys if k in page_by_link or k in first_in_run), None)
+        if match is None:
+            for key in card_keys:
+                first_in_run[key] = (name, card["title"])
+            continue
+        page = page_by_link.get(match)
+        same = (page["id"], page["title"]) if page else ("card:" + first_in_run[match][0], first_in_run[match][1])
+        dropped.append((name, card["title"], *same))
+        os.remove(path)
+        del cards[path]
+    with open(os.path.join(run, "known-by-link.tsv"), "a", encoding="utf-8") as f:
+        for row in dropped:
+            f.write("\t".join(row) + "\n")
+    ckey_of = {}
+    for item in items:
+        ckey_of[item["id"]] = company_key(item["title"], item["company"])
+        by_company[ckey_of[item["id"]]].append(item)
+    for item in items:
+        countries = [c for c in item["country"].split(",") if c]
+        for k in keys(item["title"], item["link"], countries, item["company"]):
+            known[k].append({"kind": "notion", "id": item["id"], "title": item["title"], "link": item["link"],
+                             "pais": item["country"], "local": item["local"], "status": item["status"]})
+    in_run = collections.defaultdict(list)
+    for path, card in cards.items():
+        for k in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
+            in_run[k].append(os.path.basename(path))
+
+    with_candidates = 0
+    for path, card in cards.items():
+        found, seen = [], set()
+        company = company_key(card["title"], card.get("empresa") or "")
+        # A staffing post with no client named shares its placeholder company with hundreds of unrelated pages.
+        unnamed = company in UNNAMED
+        for kind, value in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
+            # A generic title in a country matches dozens of unrelated pages, so the posting text has to agree;
+            # a rare one (few matches) is still pointed at as it is, and so is a side that names no company.
+            rare = len(known[(kind, value)]) + len(in_run[(kind, value)]) <= RARE_MATCHES
+            for page in known[(kind, value)]:
+                if kind == "role+country" and not rare and not unnamed and ckey_of[page["id"]] not in UNNAMED \
+                        and not same_text(card.get("description"), page_text(run, page["id"])):
+                    continue
+                if page["id"] not in seen:
+                    seen.add(page["id"])
+                    found.append({**page, "reason": kind})
+            for other in in_run[(kind, value)]:
+                if other != os.path.basename(path) and other not in seen:
+                    other_card = cards[os.path.join(run, "cards", other)]
+                    if kind == "role+country" and not rare and not unnamed \
+                            and company_key(other_card["title"], other_card.get("empresa") or "") not in UNNAMED \
+                            and not same_text(card.get("description"), other_card.get("description")):
+                        continue
+                    seen.add(other)
+                    found.append({"kind": "card", "file": other, "title": other_card["title"], "reason": kind})
+        # The parent named in the card's company ("Cash App (Block)") is the same employer.
+        parents = ({company} | {company_key(p + " →") for p in re.findall(r"\(([^)]+)\)", card.get("empresa") or "")}) - {""}
+        for item in (i for c in parents for i in by_company.get(c, [])):
+            if item["id"] in seen:
+                continue
+            if similar(card["title"], item["title"]):
+                reason = "company+similar role"
+            elif same_text(card.get("description"), page_text(run, item["id"])):
+                # Titles in another language or with another wording ("Engenheiro de Software iOS" /
+                # "iOS Developer") share no words; the posting's own lines still give the repost away.
+                reason = "company+same text"
+            elif not unnamed:
+                # Same employer, titles with no words in common ("Senior Mobile Developer (Kotlin/Swift)" /
+                # "Senior Mobile Developer (USD-based pay)" once the noise words are gone): only the verifier can
+                # tell a repost from another role, so it gets the page to compare.
+                reason = "same company"
+            else:
+                continue
+            seen.add(item["id"])
+            found.append({"kind": "notion", "id": item["id"], "title": item["title"], "link": item["link"],
+                          "pais": item["country"], "local": item["local"], "status": item["status"], "reason": reason})
+        # Cards of the same run are compared too: a posting reached twice in one sweep has no page yet.
+        for other, other_card in cards.items():
+            name = os.path.basename(other)
+            if other == path or name in seen or company_key(other_card["title"], other_card.get("empresa") or "") not in parents:
+                continue
+            if similar(card["title"], other_card["title"]) or same_text(card.get("description"), other_card.get("description")):
+                seen.add(name)
+                found.append({"kind": "card", "file": name, "title": other_card["title"], "reason": "company+similar role"})
+        card["candidates"] = found
+        with_candidates += bool(found)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(card, f, ensure_ascii=False, indent=1)
+    print(f"{len(dropped)} cards dropped as already known by link (known-by-link.tsv), {len(cards)} left: "
+          f"{with_candidates} with duplicate candidates, {len(cards) - with_candidates} clearly new")
+
+
+if __name__ == "__main__":
+    main()
