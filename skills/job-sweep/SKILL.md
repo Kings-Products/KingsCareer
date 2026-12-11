@@ -146,6 +146,11 @@ to the work (a few minutes past what it should take), never one fixed long sleep
 (`pgrep -f <script>`, `ps | grep`): the waiting loop's own command line holds the script's name, so it
 matches itself and waits until its timeout, long after the work ended.
 
+**A blocked action never stops the sweep.** When a tool call is refused, or the permission check can't be
+done (an unattended run has no one to approve it), the sweeper and the session don't retry it in a loop, ask
+or stop: the source or step is reported as `blocked` with the tool and how many calls were refused, and the run
+goes on with what can still be read. Report, triage and queue are written with whatever was read.
+
 When every sweeper is in, the sources a sweeper **without** the browser couldn't read (a JS-only
 page, empty HTML, a 403 or a bot challenge) go to one more browser sweeper **in the same run**, so
 today's roles aren't lost; `source-check` then finds a cheaper access for the next run.
@@ -193,7 +198,7 @@ New and relevant: <n>
 For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
-Sources: <name> — ok | nothing new | down (<why>) | needs login
+Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Recovered on the second try: <name> — <the first try's error> (the runner prints it as RECOVERED; a source that recovers often is worth a look)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
