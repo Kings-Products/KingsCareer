@@ -1,6 +1,6 @@
 {
   "name": "kings-career",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Job search as an operation: sweep job sources, screen a posting, apply through an ATS, by email or from a sweep's queue, fill talent-platform profiles, reach out on LinkedIn, draft replies, triage the inbox, keep the pipeline (markdown or Notion), prepare for interviews — driven by the CAREER_PROFILE named path",
   "author": {
     "name": "Gui Reis",
