@@ -141,8 +141,8 @@ always says why.
 
 ## 5. Report
 
-(With the queue command, the counts and the report are the same; the records already carry each
-outcome.)
+With the queue command the counts and the report are the same — the records already carry each
+outcome.
 
 `RUN/summary.json` with the counts (`sent`, `waiting`, `blocked`, `skipped`), then the report the
 profile asks for — grouped, one line per role, each linked to its opportunity page (or to the
