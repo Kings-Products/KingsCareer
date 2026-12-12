@@ -227,3 +227,4 @@ The skills hand the heavy work to agents with narrow tools:
 - Every PR runs `claude plugin validate --strict`, the KingsActions `plugin-lint` and a workflow audit; the PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).
 - On merge to `main`, the plugin gets a release, tagged `x.y.z-<suffix>` (e.g. `1.0.1-career`); one bot commit writes the `plugin.json` versions and `RELEASES.md`.
 - The plugin eval (`eval.yml`) runs only by hand: it spends Claude subscription quota.
+- Wiki changes ship with the PR: commit them to the wiki branch `pr-<PR number>` (`KingsCareer.wiki.git`), never straight to `master`; `wiki-sync` merges it into the wiki and deletes it when the PR merges.
