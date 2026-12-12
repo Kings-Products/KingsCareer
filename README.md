@@ -93,7 +93,7 @@ Each row is a flow: say it the way you would, and the skill runs every step of i
 |---|---|---|
 | Fill a form on 25+ ATS platforms (Greenhouse, Lever, Ashby, Workday, Gupy…) or a company's own form; you click submit, or it does when you delegate it | "apply to this one" | [`ats-apply`](skills/ats-apply/SKILL.md) |
 | Apply by email with your CV attached | "apply by email" | [`application-email`](skills/application-email/SKILL.md) |
-| Apply to the roles a sweep queued, one after another | "apply to the sweep's roles" | [`job-apply`](skills/job-apply/SKILL.md) |
+| Apply to the roles a sweep queued (queue folder or command), one after another | "apply to the sweep's roles" | [`job-apply`](skills/job-apply/SKILL.md) |
 | Easy Apply on LinkedIn, when your rules allow it | routed by `job-intake` | [`ats-apply`](skills/ats-apply/SKILL.md) |
 
 The form mechanics per platform live in the [playbooks](skills/ats-apply/playbooks/).

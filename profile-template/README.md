@@ -67,6 +67,7 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | e.g. `discovery/` |
 | Site notes (selectors, traps and quirks of specific job sites and company careers pages) | `sites.md` (or any notes file) |
 | Application queue (folder where `job-sweep` leaves the roles that fit and `job-apply` takes them; `none` → the sweep only reports) | `none` (e.g. `queue/`) |
+| Application queue command (instead of the folder: a command with `add`, `list`, `count`, `set`; each role is a record with a status — `Queued`, `To decide`, `Applied`, `Confirmed`, `Blocked`; takes precedence over the folder; `none` → the folder) | `none` |
 | Source queue (folder where `source-check` leaves the company leads that still need the browser; a scheduled `source-check` run in queue mode validates them; `none` → validated in the same run) | `none` (e.g. `sources/queue/`) |
 | Sweep reports folder (where a scheduled `job-sweep` writes its report; `none` → the report is only printed) | `none` (e.g. `sweeps/`) |
 | Notion text pages (only when your texts and rules live in Notion: their ids in `notion.json` → `pages` → `texts`, `rules`; the plugin's hook copies them to `.cache/` before each flow; without them the flows read this folder's markdown files) | `none` |

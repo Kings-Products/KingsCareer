@@ -28,7 +28,7 @@ applications log. No Notion page in the profile → stop: this profile keeps its
 | `LINK`, `POST` | The user's link, the job-screener card, or the applications log's Link column. A LinkedIn post that links to the real posting: `LINK` is the posting, `POST` the post |
 | `CARD` | The job-screener card when job-intake ran; otherwise company, role, sector and anything the log says that the posting won't (a client name, a contact the log identified as the recruiter) |
 | `DESCRIPTION_FILE` | Only when the caller already holds the text (a post's body read earlier, a saved copy) |
-| `APPLICATION` | The run that just applied, or a pointer into the applications log: its row and its detail section. None when the user saves a posting for someone else |
+| `APPLICATION` | The run that just applied, or a pointer into the applications log: its row and its detail section. None when the user saves a posting for someone else. A role from `job-apply`'s queue command already has its application page (the queued record): its id goes in the plan's `application.page_id`, so the page is updated, never duplicated |
 
 The analyst checks for duplicates; a posting already complete in Notion can simply be skipped.
 
