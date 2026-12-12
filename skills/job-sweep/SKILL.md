@@ -225,15 +225,32 @@ The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `application-email` when the card already has the channel). Roles to keep only as a record go to
 `opportunity-log` as opportunity-only (`notion`) or stay as their Opportunities row (markdown).
 
-When the profile keeps an **Application queue**, the roles that fit go there instead, one file per
-run, and `job-apply` takes them in a run of its own — the sweep never applies. The queue file is
-`<queue>/<run>.json`:
+When the profile keeps an **Application queue**, the roles that fit go there instead, and
+`job-apply` takes them in a run of its own — the sweep never applies. The index names the queue as
+one of two kinds:
+
+| The index names | The sweep |
+|---|---|
+| An **Application queue command** (`add`, `list`, `count`, `set`) | `<command> add '<json>'` per role: status `Queued` for a role that fits, `To decide` for one the user has to decide. The JSON has the role fields below plus `status` |
+| An **Application queue** folder | Writes one file per run, `<queue>/<run>.json`, with the roles that fit |
+
+With a command, the roles are not batched into a run file; each is its own record. In a `notion`
+pipeline that record is a queued application record, linked to its opportunity (`page`, `url`),
+created ahead of sending. The role fields — in the file, each entry of `roles`; with the command,
+the JSON of one `add`:
 
 ```json
 {"sweep": "<run id>", "roles": [
   {"title": "<Company → Role>", "link": "<posting / ATS link>", "channel": "form | email | easy-apply | dm",
    "page": "<opportunity page id>", "url": "<opportunity page URL>"}
 ]}
+```
+
+With the command, one role per call, plus its status:
+
+```json
+{"title": "<Company → Role>", "link": "<posting / ATS link>", "channel": "form | email | easy-apply | dm",
+ "page": "<opportunity page id>", "url": "<opportunity page URL>", "status": "Queued | To decide"}
 ```
 
 `channel` is the route `job-intake` §5 would take. `page` and `url` point to the role's opportunity

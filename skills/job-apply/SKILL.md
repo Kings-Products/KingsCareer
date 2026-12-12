@@ -12,14 +12,20 @@ a single posting would (`ats-apply`, `application-email`, `linkedin-outreach`, `
 ## 1. Load
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
-said in one line; else ask): the index (the **Application queue** folder, the pipeline format, CV
-paths), `rules.md` (Targeting exclusions, Red flags, Applications, Outreach, Autonomy — and the
-companies the user wants to **approve before applying**), `facts.md`, `answers.md`. No Application
-queue in the index → stop and say so.
+said in one line; else ask): the index (the **Application queue** command or folder, the pipeline
+format, CV paths), `rules.md` (Targeting exclusions, Red flags, Applications, Outreach, Autonomy — and the
+companies the user wants to **approve before applying**), `facts.md`, `answers.md`. Neither an
+Application queue command nor a folder in the index → stop and say so.
 
 **Pre-setup.** When the profile keeps its texts and rules in Notion (`notion.json` → `pages`), the plugin's hook copies them to `<profile>/.cache/` (`texts.md`, `application-rules.md`) before any skill starts: read the copy (`grep` the question's title in it). No such pages → read the profile's own markdown files, as always. A page in `notion.json` but no copy → run `python3 -I <plugin>/hooks/pre_setup.py` once. The copy serves the whole batch.
 
 ## 2. Take the queue
+
+**With an Application queue command**, the roles are `<command> list` (status `Queued`; `To decide`
+and `Blocked` records are not taken). Each record has the role fields of `job-sweep` §6 plus its
+`id`; there is nothing to claim — the status is the claim. Still one `RUN/roles/<slug>.json` per
+role, carrying the `id`. The outcome of a role is reported on its record, as §4 says. **Without
+it**, the folder flow below.
 
 Every file in the queue has the shape `job-sweep` §6 defines (a `sweep` id and its `roles`, each
 with its link and channel — and its opportunity page when the pipeline is `notion`). **Claim** the
@@ -106,6 +112,18 @@ proposed, and `recorded: true` once the pipeline has it: a `sent` role through `
 row → `applied` (markdown); a `waiting` or `blocked` role through the pipeline's queue
 (`pipeline-keeper`, `EVENT: queue`).
 
+**With the queue command**, each outcome is also set on the role's record, as soon as the role ends:
+
+| Outcome | Record |
+|---|---|
+| `sent` | `<command> set <id> Applied` (or `Confirmed` when the platform confirmed) |
+| `waiting`, `blocked` | `<command> set <id> Blocked`, the reason (login, CAPTCHA, text to approve) in the report. A `Blocked` record is skipped by later runs until the user sets it back to `Queued` |
+| `skipped` — closed or no longer fitting | `<command> set <id> trash`, the reason in the report |
+
+In a `notion` pipeline the record **is** the application page, so the record step of a `sent` role
+(`opportunity-log`, and its `opportunity-writer`) updates it — the record's id goes in as
+`APPLICATION`, the plan's `application.page_id` — and never creates a second application page.
+
 ## 4b. After each application sent — outreach
 
 The same step `job-intake` §5 runs for a single posting, with the rule from `rules.md` → Outreach
@@ -122,6 +140,9 @@ The role file keeps the step's outcome in `invite`: `{"sent": [<names>]}`, `{"wa
 always says why.
 
 ## 5. Report
+
+(With the queue command, the counts and the report are the same; the records already carry each
+outcome.)
 
 `RUN/summary.json` with the counts (`sent`, `waiting`, `blocked`, `skipped`), then the report the
 profile asks for — grouped, one line per role, each linked to its opportunity page (or to the
