@@ -38,8 +38,7 @@ on:
         type: string
         default: '1'
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   eval:
