@@ -28,3 +28,4 @@ jobs:
       plugins: ${{ inputs.plugins }}
     secrets:
       private-names: ${{ secrets.PRIVATE_NAMES }}
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
