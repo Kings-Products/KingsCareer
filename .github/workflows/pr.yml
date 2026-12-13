@@ -1,0 +1,33 @@
+name: pr
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  # The eval spends the owner's Claude subscription quota: never on a draft, a fork or a PR that
+  # changes no plugin. The PR is opened as draft until it is ready.
+  pipeline:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-pipeline.yml@v2
+    with:
+      audit-min-severity: low
+      eval: true
+      eval-paths: |
+        skills/**
+        agents/**
+        hooks/**
+        lib/**
+        profile-template/**
+        schedules/**
+        evals/**
+        .claude-plugin/**
+      eval-max-cost-usd: '10'
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

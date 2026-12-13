@@ -1,20 +1,7 @@
 name: eval
 
-# Every run spends the owner's Claude subscription quota, so it runs once per PR: when it leaves
-# draft (PRs are opened as draft until ready), on each push while it is ready, when someone adds the `run-eval` label to run it
-# again, or by hand. Only for PRs that touch the plugin, and never for forks (they get no secrets).
+# By hand only: a PR runs the eval inside pr.yml. Every run spends the owner's Claude subscription quota.
 on:
-  pull_request:
-    types: [ready_for_review, synchronize, labeled]
-    paths:
-      - 'skills/**'
-      - 'agents/**'
-      - 'hooks/**'
-      - 'lib/**'
-      - 'profile-template/**'
-      - 'schedules/**'
-      - 'evals/**'
-      - '.claude-plugin/**'
   workflow_dispatch:
     inputs:
       plugin:
@@ -42,20 +29,14 @@ permissions: {}
 
 jobs:
   eval:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       !github.event.pull_request.draft &&
-       (github.event.action != 'labeled' || github.event.label.name == 'run-eval'))
     permissions:
       contents: read
     uses: Kings-Platform/KingsActions/.github/workflows/plugin-eval.yml@v2
     with:
-      # Pull request runs have no inputs: the defaults below apply.
-      plugin: ${{ inputs.plugin || '.' }}
-      max-cost-usd: ${{ inputs.max-cost-usd || '10' }}
+      plugin: ${{ inputs.plugin }}
+      max-cost-usd: ${{ inputs.max-cost-usd }}
       case: ${{ inputs.case }}
       tag: ${{ inputs.tag }}
-      runs: ${{ inputs.runs || '1' }}
+      runs: ${{ inputs.runs }}
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
