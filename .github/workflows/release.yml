@@ -16,12 +16,25 @@ on:
 permissions: {}
 
 jobs:
+  ci:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/plugin-pipeline.yml@v2
+    with:
+      audit-min-severity: low
+    secrets:
+      private-names: ${{ secrets.PRIVATE_NAMES }}
+
   release:
+    needs: ci
     permissions:
       contents: write
       pull-requests: read
     uses: Kings-Platform/KingsActions/.github/workflows/plugin-release.yml@v2
     with:
+      # The ci job above already ran on this commit.
+      ci: false
       suffixes: |
         kings-career=career
       release-type: ${{ inputs.release-type }}
