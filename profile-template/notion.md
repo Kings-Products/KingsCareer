@@ -42,7 +42,7 @@ id (its `collection://` value) to the place in the last column, then check the l
 | Processes · Meetings · Contacts | the table above | `process-log` and its agents, through the Notion connector, when you track processes |
 
 `notion_check.py` checks the first two only: they are the ones the scripts read and write. The other four are
-used by agents through the connector, and nothing in the plugin reads their properties by name, so they are
+read and written by agents through the connector, with the names of the Names table, so they are
 not checked; a wrong id shows up when an agent first opens the database.
 
 ```

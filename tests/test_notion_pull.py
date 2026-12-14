@@ -59,6 +59,34 @@ class SourcesPullTest(ProfileCase):
         self.assertEqual([i["id"] for i in index], ["s1"])
         self.assertEqual(index[0]["type"], "Board")
 
+    def push_into_an_empty_database(self, answer):
+        calls = []
+
+        def fake_api(path, method="GET", body=None):
+            calls.append((path, method, body))
+            if path.endswith("/query"):
+                return {"results": [], "has_more": False}
+            if path == f"v1/data_sources/{SRC_ID}":
+                return {"properties": {"Status": {"type": "status"}, "Active": {"type": "select"}}}
+            return answer
+
+        updates = os.path.join(self.tmp, "updates.json")
+        with open(updates, "w", encoding="utf-8") as f:
+            json.dump([{"name": "Delta", "create": True, "access": "browser", "url": "https://delta.example.com"}], f)
+        with mock.patch.object(sources, "api", fake_api), mock.patch("sys.stdout"):
+            sources.push(updates)
+        return next(body for path, method, body in calls if path == "v1/pages")["properties"]
+
+    def test_an_empty_database_gives_its_column_types_too(self):
+        props = self.push_into_an_empty_database({"id": "new"})
+        self.assertEqual(props["Status"], {"status": {"name": "Active"}})
+        self.assertEqual(props["Active"], {"select": {"name": "On"}})
+
+    def test_a_source_notion_did_not_create_is_an_error(self):
+        with self.assertRaises(SystemExit) as error:
+            self.push_into_an_empty_database({"object": "error", "message": "Status is expected to be status"})
+        self.assertIn("did not create Delta", str(error.exception))
+
     def test_neutral_values_become_the_databases_options(self):
         self.assertEqual(sources.localize({"activation": "on", "access": "plain page", "type": "company board",
                                            "status": "needs login", "reason": ["captcha"]}),

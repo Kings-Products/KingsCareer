@@ -70,7 +70,7 @@ OPTIONS = {
     },
 }
 OPEN_GROUPS = {("sources", "category"), ("sources", "region")}
-# Options the template lists but no script writes: a database without them is still fine.
+# Options a database may do without: a person writes them, or a script only for a title that says so (staff, lead).
 OPTIONAL_OPTIONS = {("opportunities", "seniority", "staff-lead"), ("opportunities", "status", "expired"),
                     ("opportunities", "status", "not-checked")}
 # These three types hold one option name or several, so a property of any of them is read, and written, as it is

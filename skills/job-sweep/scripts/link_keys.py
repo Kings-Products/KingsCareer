@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlencode
 # posting (`?id=`, `?jk=`, `?currentJobId=`), so it stays in the key: a duplicate page costs less than a lost role.
 TRACKING = {"trk", "trkemail", "trackingid", "tracking", "gh_src", "src", "source", "ref", "referrer", "refid", "fbclid",
             "gclid", "msclkid", "lipi", "midtoken", "midsig", "mcid", "campaign", "medium", "eid", "ebp", "ebd",
-            "origin", "sid", "from"}
+            "origin", "sid", "from", "lang", "tk", "vjs", "xkcb"}
 
 
 def _is_tracking(name):

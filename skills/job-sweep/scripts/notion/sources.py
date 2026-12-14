@@ -412,8 +412,9 @@ def push(file, dry=False):
     updates = json.load(open(file))
     by_name = None
     current = {p["id"]: p for p in rows()}
-    if current:
-        names.adapt(next(iter(current.values()))["properties"])
+    # An empty database has no row to learn the column types from: its schema says them.
+    live = next(iter(current.values())) if current else api(f"v1/data_sources/{data_source('sources')}")
+    names.adapt(live.get("properties"))
     edited = {k: p["last_edited_time"] for k, p in current.items()}
     jobs, unchanged = [], 0
     for u in map(localize, updates):
@@ -438,7 +439,9 @@ def push(file, dry=False):
                     continue
                 page = api("v1/pages", "POST", {"parent": {"type": "data_source_id", "data_source_id": data_source("sources")},
                                                  "properties": props})
-                print(f"created {u['name']}: {page.get('id')}")
+                if not page.get("id"):
+                    raise SystemExit(f"Notion did not create {u['name']}: {page.get('message') or page}")
+                print(f"created {u['name']}: {page['id']}")
                 if u.get("script"):
                     script_set(page["id"], u["script"])
                 continue
