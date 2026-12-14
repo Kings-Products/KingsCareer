@@ -1,0 +1,142 @@
+import json, os, unittest
+from unittest import mock
+
+from notion_support import OPP_ID, SRC_ID, ProfileCase, ms, rt, select, title, url
+
+import mode_level as notion_mode_level
+import sources
+import vagas_index
+
+
+def source_page(id, name, activation="On", status="Active", script=False):
+    return {"id": id, "last_edited_time": "2026-12-01T00:00:00.000Z", "properties": {
+        "Source": title(name), "URL": url("https://" + name.lower() + ".io"), "Active": select(activation),
+        "Status": select(status), "Type": select("Board"), "Access": select("Public API"), "Category": select("Greenhouse"),
+        "Region": ms(["Brazil", "Peru"]), "Frequency": select("Daily"), "Last run": {"type": "date", "date": {"start": "2026-12-01"}},
+        "How": rt("GET x | y"), "Notes": rt("ok"), "Script": {"type": "checkbox", "checkbox": script}}}
+
+
+class SourcesPullTest(ProfileCase):
+    def pull(self):
+        pages = [source_page("s1", "Alpha", script=True), source_page("s2", "Bravo", "Off", "Off"),
+                 source_page("s3", "Charlie", status="Needs login")]
+        bodies = {"s1": "intro\n## Script\n\n```shell\nats_list https://boards.greenhouse.io/alpha\n```\n\n## How\nread it",
+                  "s2": "off page", "s3": "login page"}
+
+        def fake_api(path, method="GET", body=None):
+            if path.endswith("/query"):
+                return {"results": pages, "has_more": False}
+            if path.startswith("v1/databases"):
+                return {"description": [{"plain_text": "Where to look."}]}
+            return {"parent": {"database_id": "db"}}
+
+        out = os.path.join(self.tmp, "sources.md")
+        with mock.patch.object(sources, "api", fake_api), \
+                mock.patch.object(sources, "ntn", lambda args, body=None: "---\nx: y\n---\n" + bodies[args[-1]]):
+            with mock.patch("sys.stdout"):
+                sources.pull(out)
+        with open(out, encoding="utf-8") as f:
+            return f.read()
+
+    def test_the_mirror_is_markdown_with_the_templates_names(self):
+        text = self.pull()
+        self.assertTrue(text.startswith("# Job sources\n"))
+        self.assertIn("Only sources with Active = On are swept", text)
+        self.assertIn("| Source | Active | Type | Access | Category | Region | Frequency | Last run | How | Notes | Script | id |", text)
+        self.assertIn("| [Alpha](https://alpha.io) | On | Board | Public API | Greenhouse | Brazil, Peru | Daily | 2026-12-01 | GET x \\| y | ok | yes | s1 |", text)
+        self.assertLess(text.index("## Active"), text.index("## Needs login"))
+        self.assertLess(text.index("## Needs login"), text.index("## Off"))
+        self.assertIn("### Alpha\n\nintro\n#### How\nread it", text)
+        self.assertNotIn("### Bravo", text)
+
+    def test_the_script_is_saved_for_the_runner(self):
+        self.pull()
+        folder = os.path.join(self.profile, "sources", "scripts")
+        with open(os.path.join(folder, "s1.txt")) as f:
+            self.assertEqual(f.read().strip(), "ats_list https://boards.greenhouse.io/alpha")
+        with open(os.path.join(folder, "index.json")) as f:
+            index = json.load(f)
+        self.assertEqual([i["id"] for i in index], ["s1"])
+        self.assertEqual(index[0]["type"], "Board")
+
+    def test_neutral_values_become_the_databases_options(self):
+        self.assertEqual(sources.localize({"activation": "on", "access": "plain page", "type": "company board",
+                                           "status": "needs login", "reason": ["captcha"]}),
+                         {"activation": "On", "access": "Page", "type": "Board", "status": "Needs login", "reason": ["CAPTCHA"]})
+
+    def test_push_properties_follow_the_configured_types(self):
+        props = sources.fields({"url": "https://x.io", "type": "Board", "access": "Page", "notes": "", "region": "Peru"})
+        self.assertEqual(props["Type"], {"select": {"name": "Board"}})
+        self.assertEqual(props["Region"], {"multi_select": [{"name": "Peru"}]})
+        self.assertEqual(props["Notes"], {"rich_text": [{"text": {"content": ""}}]})
+
+
+class OpportunityIndexTest(ProfileCase):
+    def test_index_items_read_the_templates_properties(self):
+        page = {"id": "p1", "created_time": "2026-12-14T12:00:00.000Z", "last_edited_time": "t", "properties": {
+            "Title": title("Acme → Senior iOS Engineer"), "Company": rt("Acme"), "Link": url("https://www.linkedin.com/jobs/view/4481234567/"),
+            "Post": url(""), "Country": ms(["Brazil"]), "Location": rt("Recife"), "Status": select("Active")}}
+        with mock.patch.object(vagas_index, "rows", lambda: [page]), \
+                mock.patch.object(vagas_index, "copy_links", lambda pages: {}):
+            items = vagas_index.index_items()
+        self.assertEqual(items[0]["lkey"], "4481234567")
+        self.assertEqual((items[0]["country"], items[0]["local"], items[0]["status"]), ("Brazil", "Recife", "Active"))
+        self.assertEqual(items[0]["ckey"], "acme")
+
+    def test_a_database_with_other_names_fails_with_the_key_and_name(self):
+        page = {"id": "p1", "created_time": "2026-12-14T12:00:00.000Z", "last_edited_time": "t", "properties": {"Vaga": title("x")}}
+        with mock.patch.object(vagas_index, "rows", lambda: [page]), mock.patch.object(vagas_index, "copy_links", lambda p: {}):
+            with self.assertRaises(SystemExit) as error:
+                vagas_index.index_items()
+        self.assertIn("'title'", str(error.exception))
+        self.assertIn("'Title'", str(error.exception))
+
+    def test_links_table_heading_follows_the_configured_text(self):
+        blocks = {"results": [{"id": "h", "type": "heading_2", "heading_2": {"rich_text": [{"plain_text": "Links by country"}]}},
+                              {"id": "t", "type": "table"}]}
+        rows = {"results": [{"table_row": {"cells": [[{"plain_text": "BR"}], [{"plain_text": "x", "href": "https://a.io/1"}]]}}]}
+        with mock.patch.object(vagas_index, "get", lambda path: blocks if "/p1/" in path else rows):
+            self.assertEqual(vagas_index.table_links("p1"), ["https://a.io/1"])
+
+
+class ModeLevelTest(ProfileCase):
+    names = {"opportunities": {"options": {"model": {"remote": "Remoto", "hybrid": "Híbrido", "on-site": "Presencial"},
+                                           "seniority": {"mid": "Pleno"}}}}
+    notion = {"data_sources": {"opportunities": OPP_ID}, "names": names}
+
+    def cards(self, *cards):
+        folder = os.path.join(self.tmp, "run", "cards")
+        os.makedirs(folder)
+        for i, card in enumerate(cards):
+            with open(os.path.join(folder, f"{i}.json"), "w") as f:
+                json.dump(card, f)
+        return os.path.join(self.tmp, "run"), folder
+
+    def test_cards_get_the_configured_words_and_keep_what_they_have(self):
+        run, folder = self.cards({"title": "Mid iOS Developer", "description": "3 days a week in the office"},
+                                 {"title": "Dev", "description": "fully remote", "modelo": "Híbrido"},
+                                 {"title": "Dev", "description": "on-site or remote"})
+        with mock.patch("sys.argv", ["mode_level.py", run]), mock.patch("sys.stdout"):
+            notion_mode_level.main()
+        read = lambda n: json.load(open(os.path.join(folder, f"{n}.json")))
+        self.assertEqual((read(0)["modelo"], read(0)["senioridade"]), ("Híbrido", "Pleno"))
+        self.assertEqual(read(1)["modelo"], "Híbrido")
+        self.assertNotIn("modelo", read(2))
+        self.assertEqual(set(read(2)["hint"]["modelo"]), {"on-site", "remote"})
+
+    def test_generic_entry_point_writes_canonical_words(self):
+        job = {"title": "Senior Engineer", "description": "remote position"}
+        counts = {"jobs": 0, "mode": 0, "level": 0, "hint": 0}
+        notion_mode_level.core.enrich(job, counts)
+        self.assertEqual((job["mode"], job["level"]), ("remote", "senior"))
+        self.assertEqual(counts["mode"], 1)
+
+    def test_board_remote_flag_counts_in_the_generic_format_only(self):
+        counts = {"jobs": 0, "mode": 0, "level": 0, "hint": 0}
+        job = {"title": "x", "remote": True}
+        notion_mode_level.core.enrich(job, counts)
+        self.assertEqual(job["mode"], "remote")
+
+
+if __name__ == "__main__":
+    unittest.main()

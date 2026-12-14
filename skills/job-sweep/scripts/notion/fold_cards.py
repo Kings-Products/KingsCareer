@@ -20,6 +20,7 @@ import collections, glob, json, os, re, shutil, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, role_key, run_date  # noqa: E402
+from notion_schema import normalize_card  # noqa: E402
 
 PLACE = re.compile(r"\b(?:remot[eo]|remote work|trabalho remoto|home office|h[ií]brido|hybrid|presencial|on site|onsite|"
                    r"brasil|brazil|latam|worldwide|anywhere)\b")
@@ -52,7 +53,7 @@ def main():
     run = sys.argv[1]
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
-        card = json.load(open(path, encoding="utf-8"))
+        card = normalize_card(json.load(open(path, encoding="utf-8")))
         if card.get("aggregator"):
             cards.append((path, card))
 

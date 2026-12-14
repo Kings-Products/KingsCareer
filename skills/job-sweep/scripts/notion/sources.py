@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Job sources kept in a Notion database made from the plugin's template (the id from the profile's notion.json), mirrored to a local markdown page for the sweep.
 
-The database ("[Kings] Vagas → Fontes") holds one page per source: properties for what is
+The database holds one page per source; property and option names are the template's, or `notion.json` → `names`: properties for what is
 filtered at a glance, the page body for how to search it. Reading through the Notion CLI keeps
 the sweep off the Notion MCP: one query for every row, plus one body fetch per page that
 changed since the last pull (bodies are cached by last_edited_time).
@@ -19,16 +19,16 @@ changed since the last pull (bodies are cached by last_edited_time).
   script-clear PAGE
          Remove the page's Script section and untick "Script" (the source goes back to the agents).
   push   Update rows after a sweep or a source check, from a JSON list (--dry-run: print what would change):
-         [{"id": "<page id>", "last_run": "YYYY-MM-DD", "status": "Ativa", "access": "API pública",
-           "how": "<Como buscar>", "notes": "...", "url": "...", "type": "Board de empresa", "region": ["Brasil"],
-           "activation": "Ativado", "category": "Gupy", "script": "<file>"}]
-         Every key but "id" is optional; "id" may be replaced by "name" (the Fonte title). An entry with
-         "create": true and a "name" no row has creates the source (Ativação defaults to Ativado, Status to
-         Ativa, Frequência to Diária). "category" (Categoria) is how the sweep batches sources read the
-         same way: the ATS or feed for an API source (Gupy, InHire, Greenhouse…), "HTML" for a page.
-         "reason" (Motivo desligada, a list) is required with "activation": "Desativado": why the source is
-         off (Não é tech, Só navegador, CAPTCHA, Login, Robots proíbe, Fora do ar, Sem lista de vagas,
-         Dividida em fontes, Duplicada, Paga, Não é vaga (freelance), A investigar), so a source switched off for one search can be switched back on for another.
+         [{"id": "<page id>", "last_run": "YYYY-MM-DD", "status": "active", "access": "api",
+           "how": "<how to read it>", "notes": "...", "url": "...", "type": "board", "region": ["Brazil"],
+           "activation": "on", "category": "Gupy", "script": "<file>"}]
+         Values are the neutral names of the source skills (sources-command.md) or the database's own option
+         names; `python3 notion_schema.py` lists them. Every key but "id" is optional; "id" may be replaced by
+         "name" (the source's title). An entry with "create": true and a "name" no row has creates the source
+         (activation defaults to on, status to active, frequency to daily). "category" is how the sweep batches
+         sources read the same way: the ATS or feed for an API source (Gupy, Greenhouse…), "HTML" for a page.
+         "reason" (a list) is required with "activation": "off": why the source is off, so a source switched
+         off for one search can be switched back on for another.
          Only the properties that differ from the row are sent (a row already up to date costs no request), a
          few at a time; a failed row is tried again with a pause, the rest go on, and the failures are listed at
          the end (exit 1). Running the same file again sends only what is still missing.
@@ -55,22 +55,28 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from career_profile import data_source, profile_dir  # noqa: E402
+from career_profile import data_source, profile_dir, schema  # noqa: E402
 
-PROFILE_SOURCES = os.path.join(profile_dir(), "sources")
-DATA_SOURCE = data_source("sources")
-CACHE = os.path.join(PROFILE_SOURCES, ".cache")
-DEFAULT_OUT = os.path.join(profile_dir(), "sources.md")
-SCRIPTS = os.path.join(PROFILE_SOURCES, "scripts")
 RUNNER = os.path.join(HERE, "..", "sources_run.py")
-SCRIPT_SECTION = re.compile(r"^#+\s*Script\s*\n+```[\w+-]*\n(.*?)\n```\s*", re.S | re.M)
-HEALTH = os.path.join(PROFILE_SOURCES, "script-health.json")
+# Paths that follow the profile folder are worked out when used, so importing this module needs no profile.
+PROFILE_PATHS = {"sources": "sources", "cache": "sources/.cache", "scripts": "sources/scripts",
+                 "health": "sources/script-health.json", "repair": "sources/repair", "out": "sources.md"}
+
+
+def path_of(name):
+    return os.path.join(profile_dir(), PROFILE_PATHS[name])
+
+
+def script_section():
+    heading = re.escape(schema("sources").text("script"))
+    return re.compile(rf"^#+\s*{heading}\s*\n+```[\w+-]*\n(.*?)\n```\s*", re.S | re.M)
+
+
+
 # Bodies fetched side by side on a pull; Notion allows ~3 requests/s on average, so a refused fetch waits and retries.
 PULL_WORKERS = 8
-REPAIR = os.path.join(PROFILE_SOURCES, "repair")
-
 # Order of the sections in the mirror; a status not listed here goes last.
-STATUS_ORDER = ["Ativa", "Precisa login", "Fora do ar", "Só acompanhamento", "Desligada"]
+STATUS_ORDER = ["active", "needs login", "down", "record only", "off"]
 
 
 def ntn(args, body=None):
@@ -85,26 +91,11 @@ def api(path, method="GET", body=None):
     return json.loads(ntn(args, body))
 
 
-def text(prop):
-    kind = prop["type"]
-    if kind in ("title", "rich_text"):
-        return "".join(t["plain_text"] for t in prop[kind])
-    if kind == "select":
-        return (prop["select"] or {}).get("name", "")
-    if kind == "multi_select":
-        return ", ".join(o["name"] for o in prop["multi_select"])
-    if kind == "date":
-        return (prop["date"] or {}).get("start", "")
-    if kind == "url":
-        return prop["url"] or ""
-    return ""
-
-
 def rows():
     out, cursor = [], None
     while True:
         body = {"page_size": 100, **({"start_cursor": cursor} if cursor else {})}
-        page = api(f"v1/data_sources/{DATA_SOURCE}/query", "POST", body)
+        page = api(f"v1/data_sources/{data_source('sources')}/query", "POST", body)
         out += page["results"]
         if not page.get("has_more"):
             return out
@@ -113,10 +104,11 @@ def rows():
 
 def body_of(page):
     """Page body without the front matter, from cache when the page hasn't changed."""
-    os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, page["id"] + ".json")
+    os.makedirs(path_of("cache"), exist_ok=True)
+    path = os.path.join(path_of("cache"), page["id"] + ".json")
     if os.path.exists(path):
-        cached = json.load(open(path))
+        with open(path) as f:
+            cached = json.load(f)
         if cached["edited"] == page["last_edited_time"]:
             return cached["body"]
     for attempt in range(4):
@@ -131,7 +123,8 @@ def body_of(page):
     if md.startswith("---"):
         md = md.split("\n---\n", 1)[1] if "\n---\n" in md else ""
     body = md.strip()
-    json.dump({"edited": page["last_edited_time"], "body": body}, open(path, "w"))
+    with open(path, "w") as f:
+        json.dump({"edited": page["last_edited_time"], "body": body}, f)
     return body
 
 
@@ -139,7 +132,7 @@ def keep_cached_body(page, edited_before):
     """A property update changes last_edited_time but not the body: move the cached body to the new time,
     so the next pull doesn't fetch ~1,300 unchanged bodies again after a sweep's push. Only when the cache
     was current before the update — a body edited since (a script set) must still be fetched."""
-    path = os.path.join(CACHE, page.get("id", "") + ".json")
+    path = os.path.join(path_of("cache"), page.get("id", "") + ".json")
     if page.get("last_edited_time") and os.path.exists(path):
         cached = json.load(open(path))
         if cached["edited"] == edited_before:
@@ -147,65 +140,86 @@ def keep_cached_body(page, edited_before):
             json.dump(cached, open(path, "w"))
 
 
+def row_of(page, names, body=""):
+    """One source as a dict by canonical key, with the page's id and body."""
+    p = page["properties"]
+    row = {"id": page["id"], "body": body}
+    for key in ("name", "url", "activation", "status", "type", "access", "region", "frequency", "last_run",
+                "how", "notes"):
+        row[key] = names.get(p, key)
+    row["region"] = ", ".join(row["region"])
+    row["category"] = names.get(p, "category", required=False)
+    return row
+
+
 def pull(out_path):
-    db = api(f"v1/databases/{api(f'v1/data_sources/{DATA_SOURCE}')['parent']['database_id']}")
+    names = schema("sources")
+    source = data_source("sources")
+    db = api(f"v1/databases/{api(f'v1/data_sources/{source}')['parent']['database_id']}")
     intro = "".join(t["plain_text"] for t in db.get("description", []))
     pages = rows()
     with concurrent.futures.ThreadPoolExecutor(PULL_WORKERS) as pool:
         bodies = list(pool.map(body_of, pages))
+    section = script_section()
     items = []
     for p, body in zip(pages, bodies):
-        props = {k: text(v) for k, v in p["properties"].items()}
-        found = SCRIPT_SECTION.search(body)
-        items.append({"id": p["id"], "body": SCRIPT_SECTION.sub("", body).strip(),
-                      "script": found.group(1) if found else "", **props})
+        found = section.search(body)
+        row = row_of(p, names, section.sub("", body).strip())
+        row["script"] = found.group(1) if found else ""
+        items.append(row)
     save_scripts(items)
 
-    rank = {s: i for i, s in enumerate(STATUS_ORDER)}
-    items.sort(key=lambda r: (rank.get(r["Status"], len(rank)), r["Tipo"], r["Fonte"].lower()))
+    opt = lambda group, value: names.option(group, value)
+    order = [opt("status", s) for s in STATUS_ORDER]
+    rank = {s: i for i, s in enumerate(order)}
+    items.sort(key=lambda r: (rank.get(r["status"], len(rank)), r["type"], r["name"].lower()))
 
     today = datetime.date.today().isoformat()
     lines = [
-        "# Job sources",
+        f"# {names.text('title')}",
         "",
-        f"**Generated from Notion by `kings sources-pull` on {today}. Do not edit here:** "
-        "edit the database \"[Kings] Vagas → Fontes\" (one page per source) and pull again. "
-        "Only sources with Ativação = Ativado are swept, every run (Frequência does not gate them). "
-        "After a sweep, `kings sources-push <file>` writes Última execução / Status / Notas back.",
+        names.text("mirror_note").format(
+            date=today, activation=names.name("activation"), on=opt("activation", "on"),
+            frequency=names.name("frequency"), last_run=names.name("last_run"), status=names.name("status"),
+            notes=names.name("notes")),
         "",
-        "## Search",
+        f"## {names.text('search')}",
         "",
         intro,
         "",
     ]
-    for status in STATUS_ORDER + sorted({r["Status"] for r in items} - set(STATUS_ORDER)):
-        group = [r for r in items if r["Status"] == status]
+    heads = [names.name(k) for k in ("name", "activation", "type", "access", "category", "region", "frequency",
+                                     "last_run", "how", "notes", "script")] + ["id"]
+    for status in order + sorted({r["status"] for r in items} - set(order)):
+        group = [r for r in items if r["status"] == status]
         if not group:
             continue
-        lines += [f"## {status or 'Sem status'}", "",
-                  "| Fonte | Ativação | Tipo | Acesso | Categoria | Região | Frequência | Última execução | Como buscar | Notas | Script | id |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        lines += [f"## {status or names.text('no_status')}", "",
+                  "| " + " | ".join(heads) + " |",
+                  "|" + "---|" * len(heads)]
         for r in group:
-            name = f"[{r['Fonte']}]({r['URL']})" if r["URL"] else r["Fonte"]
-            cells = [name, r["Ativação"], r["Tipo"], r["Acesso"], r.get("Categoria", ""), r["Região"], r["Frequência"],
-                     r["Última execução"], r["Como buscar"], r["Notas"], "sim" if r["script"] else "", r["id"]]
+            name = f"[{r['name']}]({r['url']})" if r["url"] else r["name"]
+            cells = [name, r["activation"], r["type"], r["access"], r["category"], r["region"], r["frequency"],
+                     r["last_run"], r["how"], r["notes"], names.text("script_yes") if r["script"] else "", r["id"]]
             lines.append("| " + " | ".join(c.replace("|", "\\|").replace("\n", " ") for c in cells) + " |")
         lines.append("")
 
-    lines += ["## Details per source", ""]
+    lines += [f"## {names.text('details')}", ""]
     for r in items:
-        if r["body"] and r["Status"] != "Desligada":
+        if r["body"] and r["status"] != opt("status", "off"):
             # Page bodies use "##" headings; push them under the source's own heading.
             body = re.sub(r"^(#+) ", lambda m: "#" * (len(m.group(1)) + 2) + " ", r["body"], flags=re.M)
-            lines += [f"### {r['Fonte']}", "", body, ""]
+            lines += [f"### {r['name']}", "", body, ""]
 
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     print(f"{out_path}: {len(items)} sources")
-    bare = [r["Fonte"] for r in items if r["Ativação"] == "Ativado" and r["Status"] == "Ativa"
-            and r["Acesso"] in SCRIPTED_ACCESS and not r["script"] and r.get("Categoria") != "Script"
+    scripted = [opt("access", a) for a in SCRIPTED_ACCESS]
+    bare = [r["name"] for r in items if r["activation"] == opt("activation", "on")
+            and r["status"] == opt("status", "active") and r["access"] in scripted and not r["script"]
+            and r["category"] != opt("category", "script")
             # The ATS-search rows are web-search discovery read by an agent, not one list to script.
-            and not r["Fonte"].startswith("Busca por ATS")]
+            and not r["name"].startswith(names.text("ats_search_prefix"))]
     if bare:
         print(f"WARNING: {len(bare)} active API/page sources without a script (read by agents until they get one): "
               + ", ".join(bare))
@@ -213,25 +227,28 @@ def pull(out_path):
 
 def save_scripts(items):
     """One file per source script, plus the index of the active ones that `run` reads."""
-    os.makedirs(SCRIPTS, exist_ok=True)
-    for name in os.listdir(SCRIPTS):
-        os.remove(os.path.join(SCRIPTS, name))
+    names = schema("sources")
+    scripts = path_of("scripts")
+    os.makedirs(scripts, exist_ok=True)
+    for name in os.listdir(scripts):
+        os.remove(os.path.join(scripts, name))
     index = []
     for r in items:
         if not r["script"]:
             continue
-        with open(os.path.join(SCRIPTS, r["id"] + ".txt"), "w", encoding="utf-8") as f:
+        with open(os.path.join(scripts, r["id"] + ".txt"), "w", encoding="utf-8") as f:
             f.write(r["script"] + "\n")
-        if r["Ativação"] == "Ativado" and r["Status"] == "Ativa":
-            index.append({"id": r["id"], "name": r["Fonte"], "url": r["URL"], "access": r["Acesso"],
-                          "category": r.get("Categoria", ""), "type": r["Tipo"]})
-    json.dump(index, open(os.path.join(SCRIPTS, "index.json"), "w"), ensure_ascii=False, indent=1)
+        if r["activation"] == names.option("activation", "on") and r["status"] == names.option("status", "active"):
+            index.append({"id": r["id"], "name": r["name"], "url": r["url"], "access": r["access"],
+                          "category": r["category"], "type": r["type"]})
+    with open(os.path.join(scripts, "index.json"), "w") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
 
 
 def run(opts):
     """The plugin's runner over the scripts `pull` saved, with this profile's health file and repair queue."""
-    args = [sys.executable, RUNNER, "run", "--scripts", SCRIPTS, "--out", opts.out, "--terms", opts.terms,
-            "--workers", str(opts.workers), "--health", HEALTH, "--repair", REPAIR]
+    args = [sys.executable, RUNNER, "run", "--scripts", path_of("scripts"), "--out", opts.out, "--terms", opts.terms,
+            "--workers", str(opts.workers), "--health", path_of("health"), "--repair", path_of("repair")]
     if opts.since:
         args += ["--since", opts.since]
     for flag in ("no_playwright", "accept"):
@@ -244,10 +261,11 @@ def run(opts):
 
 def drop_script(page_id):
     """Deletes the page's Script section (heading + code block), when there is one."""
+    heading = schema("sources").text("script")
     blocks = api(f"v1/blocks/{page_id}/children?page_size=100")["results"]
     for i, b in enumerate(blocks):
         if b["type"].startswith("heading_") and \
-                "".join(t["plain_text"] for t in b[b["type"]]["rich_text"]).strip() == "Script":
+                "".join(t["plain_text"] for t in b[b["type"]]["rich_text"]).strip() == heading:
             api(f"v1/blocks/{b['id']}", "DELETE")
             if i + 1 < len(blocks) and blocks[i + 1]["type"] == "code":
                 api(f"v1/blocks/{blocks[i + 1]['id']}", "DELETE")
@@ -256,98 +274,82 @@ def drop_script(page_id):
 
 def script_clear(page_id):
     drop_script(page_id)
-    api(f"v1/pages/{page_id}", "PATCH", {"properties": {"Script": {"checkbox": False}}})
+    api(f"v1/pages/{page_id}", "PATCH", {"properties": schema("sources").payload("script", False)})
     print(f"script removed from {page_id}")
 
 
 def script_set(page_id, file):
     """Replaces the page's Script section with FILE, and ticks "Script"."""
+    names = schema("sources")
     code = open(file, encoding="utf-8").read().strip()
     drop_script(page_id)
     shell = all(l.strip().startswith("ats_list ") for l in code.splitlines() if l.strip())
     # A rich_text item holds at most 2000 characters
     chunks = [{"type": "text", "text": {"content": code[i:i + 2000]}} for i in range(0, len(code), 2000)]
     api(f"v1/blocks/{page_id}/children", "PATCH", {"children": [
-        {"type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": "Script"}}]}},
+        {"type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": names.text("script")}}]}},
         {"type": "code", "code": {"language": "shell" if shell else "python", "rich_text": chunks}}]})
-    api(f"v1/pages/{page_id}", "PATCH", {"properties": {"Script": {"checkbox": True}}})
+    api(f"v1/pages/{page_id}", "PATCH", {"properties": names.payload("script", True)})
     print(f"script set on {page_id}")
 
 
-# The source skills send neutral names (sources-command contract); the database keeps Portuguese options.
-# A value already in the database's own names passes through unchanged.
-NAMES = {
-    "activation": {"on": "Ativado", "off": "Desativado"},
-    "access": {"api": "API pública", "public API / feed": "API pública", "page": "Página", "plain page": "Página",
-               "browser": "Navegador", "logged-in browser": "Navegador logado"},
-    "status": {"active": "Ativa", "needs login": "Precisa login", "down": "Fora do ar", "record only": "Só acompanhamento",
-               "off": "Desligada"},
-    "category": {"own API": "API própria", "browser": "Navegador"},
-    "type": {"board": "Board de empresa", "company board": "Board de empresa", "aggregator": "Agregador",
-             "list": "Lista curada", "platform": "Rede de talentos"},
-    "reason": {"not-tech": "Não é tech", "browser-only": "Só navegador", "captcha": "CAPTCHA", "login": "Login",
-               "robots": "Robots proíbe", "down": "Fora do ar", "no-listing": "Sem lista de vagas",
-               "split": "Dividida em fontes", "duplicate": "Duplicada", "paid": "Paga",
-               "not-jobs": "Não é vaga (freelance)", "to-investigate": "A investigar"},
-    "region": {"Brazil": "Brasil", "US": "EUA", "USA": "EUA", "United States": "EUA", "Canada": "Canadá",
-               "Europe": "Europa", "India": "Índia", "Spain": "Espanha", "Mexico": "México", "Poland": "Polônia",
-               "UK": "Reino Unido", "United Kingdom": "Reino Unido", "Germany": "Alemanha", "France": "França",
-               "remote": "Global", "worldwide": "Global"},
-}
-
-
 def localize(u):
-    """The entry with every neutral value turned into the database's option name."""
+    """The entry with every neutral value turned into the database's option name; a value that is not a
+    neutral one (the database's own option name, an ATS) passes through."""
+    names = schema("sources")
     u = dict(u)
-    for key, names in NAMES.items():
+    for key in ("activation", "access", "status", "category", "type", "reason", "region"):
         value = u.get(key)
         if isinstance(value, list):
-            u[key] = [names.get(v, v) for v in value]
+            u[key] = [names.option(key, v) for v in value]
         elif isinstance(value, str):
-            u[key] = names.get(value, value)
+            u[key] = names.option(key, value)
     return u
 
 
 def fields(u):
     """The Notion properties for the optional keys of one push entry."""
+    names = schema("sources")
     props = {}
     if u.get("url"):
-        props["URL"] = {"url": u["url"]}
+        props.update(names.payload("url", u["url"]))
     if u.get("type"):
-        props["Tipo"] = {"select": {"name": u["type"]}}
+        props.update(names.payload("type", u["type"]))
     if u.get("region"):
         # A bare string would be iterated letter by letter.
-        regions = [u["region"]] if isinstance(u["region"], str) else u["region"]
-        props["Região"] = {"multi_select": [{"name": r} for r in regions]}
+        props.update(names.payload("region", [u["region"]] if isinstance(u["region"], str) else u["region"]))
     if u.get("how"):
-        props["Como buscar"] = {"rich_text": [{"text": {"content": u["how"][:2000]}}]}
+        props.update(names.payload("how", u["how"]))
     if "access" in u:
-        props["Acesso"] = {"select": {"name": u["access"]}}
+        props.update(names.payload("access", u["access"]))
     if u.get("category"):
-        props["Categoria"] = {"select": {"name": u["category"]}}
+        props.update(names.payload("category", u["category"]))
     if "notes" in u:
-        props["Notas"] = {"rich_text": [{"text": {"content": u["notes"][:2000]}}]}
+        # An empty note clears the field.
+        props.update(names.payload("notes", u["notes"] or "", clear=True))
     if u.get("reason"):
-        reasons = [u["reason"]] if isinstance(u["reason"], str) else u["reason"]
-        props["Motivo desligada"] = {"multi_select": [{"name": r} for r in reasons]}
+        props.update(names.payload("reason", [u["reason"]] if isinstance(u["reason"], str) else u["reason"]))
     return props
 
 
-SCRIPTED_ACCESS = ("API pública", "Página")
+SCRIPTED_ACCESS = ("api", "page")
 
 
 def needs_script(u, page_id, current):
     """An entry that would leave a source on through an API or a page without a script."""
-    if u.get("script") or u.get("activation") == "Desativado":
+    names = schema("sources")
+    scripted = [names.option("access", a) for a in SCRIPTED_ACCESS]
+    on_name, off_name = names.option("activation", "on"), names.option("activation", "off")
+    if u.get("script") or u.get("activation") == off_name:
         return False
     access = u.get("access")
     if page_id is None:
-        return u.get("create") and (access or "") in SCRIPTED_ACCESS
-    if access not in SCRIPTED_ACCESS and u.get("activation") != "Ativado":
+        return u.get("create") and (access or "") in scripted
+    if access not in scripted and u.get("activation") != on_name:
         return False
     p = current[page_id]["properties"] if page_id in current else api(f"v1/pages/{page_id}")["properties"]
-    on = (u.get("activation") or text(p["Ativação"])) == "Ativado"
-    return on and (access or text(p["Acesso"])) in SCRIPTED_ACCESS and not p["Script"]["checkbox"]
+    on = (u.get("activation") or names.get(p, "activation")) == on_name
+    return on and (access or names.get(p, "access")) in scripted and not names.get(p, "script")
 
 
 def plain(prop):
@@ -405,6 +407,7 @@ def patch(job):
 
 
 def push(file, dry=False):
+    names = schema("sources")
     updates = json.load(open(file))
     by_name = None
     current = {p["id"]: p for p in rows()}
@@ -415,22 +418,22 @@ def push(file, dry=False):
             print(f"skip: {u.get('name') or u.get('id')} would be on through {u.get('access') or 'its access'} "
                   "without a script: give \"script\": <file>, or record it off with a reason", file=sys.stderr)
             continue
-        if u.get("activation") == "Desativado" and not u.get("reason"):
+        if u.get("activation") == names.option("activation", "off") and not u.get("reason"):
             print(f"skip: {u.get('name') or u.get('id')} is switched off without a reason", file=sys.stderr)
             continue
         page_id = u.get("id")
         if not page_id and u.get("create"):
             if by_name is None:
-                by_name = {text(p["properties"]["Fonte"]).lower(): p["id"] for p in current.values()}
+                by_name = {names.get(p["properties"], "name").lower(): p["id"] for p in current.values()}
             if u["name"].lower() not in by_name:
-                props = {"Fonte": {"title": [{"text": {"content": u["name"]}}]},
-                         "Ativação": {"select": {"name": u.get("activation", "Ativado")}},
-                         "Status": {"select": {"name": u.get("status", "Ativa")}},
-                         "Frequência": {"select": {"name": "Diária"}}, **fields(u)}
+                props = {**names.payload("name", u["name"]),
+                         **names.payload("activation", u.get("activation", names.option("activation", "on"))),
+                         **names.payload("status", u.get("status", names.option("status", "active"))),
+                         **names.payload("frequency", names.option("frequency", "daily")), **fields(u)}
                 if dry:
                     print(f"would create {u['name']}")
                     continue
-                page = api("v1/pages", "POST", {"parent": {"type": "data_source_id", "data_source_id": DATA_SOURCE},
+                page = api("v1/pages", "POST", {"parent": {"type": "data_source_id", "data_source_id": data_source("sources")},
                                                  "properties": props})
                 print(f"created {u['name']}: {page.get('id')}")
                 if u.get("script"):
@@ -438,18 +441,18 @@ def push(file, dry=False):
                 continue
         if not page_id:
             if by_name is None:
-                by_name = {text(p["properties"]["Fonte"]).lower(): p["id"] for p in current.values()}
+                by_name = {names.get(p["properties"], "name").lower(): p["id"] for p in current.values()}
             page_id = by_name.get(u["name"].lower())
             if not page_id:
                 print(f"skip: no source named {u['name']!r}", file=sys.stderr)
                 continue
         props = fields(u)
         if "activation" in u:
-            props["Ativação"] = {"select": {"name": u["activation"]}}
+            props.update(names.payload("activation", u["activation"]))
         if "last_run" in u:
-            props["Última execução"] = {"date": {"start": u["last_run"]}}
+            props.update(names.payload("last_run", u["last_run"]))
         if "status" in u:
-            props["Status"] = {"select": {"name": u["status"]}}
+            props.update(names.payload("status", u["status"]))
         props = changed(props, current.get(page_id))
         label = u.get("name") or page_id
         if u.get("script"):
@@ -482,7 +485,7 @@ def main():
     args = argparse.ArgumentParser()
     sub = args.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pull")
-    p.add_argument("--out", default=DEFAULT_OUT)
+    p.add_argument("--out", default=None)
     q = sub.add_parser("push")
     q.add_argument("file")
     q.add_argument("--dry-run", action="store_true")
@@ -501,7 +504,7 @@ def main():
     s.add_argument("file")
     opts = args.parse_args()
     if opts.cmd == "pull":
-        pull(opts.out)
+        pull(opts.out or path_of("out"))
     elif opts.cmd == "push":
         push(opts.file, opts.dry_run)
     elif opts.cmd == "run":

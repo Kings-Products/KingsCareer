@@ -33,6 +33,20 @@ What a posting must be, or must not be, for the plugin to act on it:
 | Countries that require a local permit you don't have | e.g. `apply with "sponsorship: yes"` / `skip` |
 | Seniority mismatch (posting asks for more years than you have) | e.g. `apply anyway` / `ask first` / `skip` |
 
+Read by the Notion scripts (`skills/job-sweep/scripts/notion/target_rule.py`) to filter cards with no model.
+A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.
+Terms are comma-separated whole words, case-insensitive.
+
+| Script setting | Value |
+|---|---|
+| Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui` |
+| Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter` |
+| Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native` |
+| Ambiguous terms (an upper-case term that counts only with one of these words) | e.g. `SWIFT: ios, iphone, mobile, app` |
+| Development roles only (`no` skips the built-in role-word checks, for a target that is not engineering) | e.g. `yes` |
+| Summary language (the cards' overview and restriction lines) | e.g. `English` |
+| Country aliases (spellings folded into one Country option) | e.g. `USA, US -> United States; UK -> United Kingdom` |
+
 ## Outreach
 
 | Rule | Value |

@@ -10,6 +10,10 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 | 3. Verify + enrich | verifier agent → `opportunity-analyst` (card mode) | `verdict`, `merge_into`, `previous`, and everything under "enriched" |
 | 4. Create | `create_opportunities.py` | `created` |
 
+The keys below are the ones on disk (the sweep prompts write them); each also accepts the English alias in the
+table at the end, which the scripts rename on read. The property names, option names and page texts the
+scripts write come from `notion_schema.py`: the template's, or the profile's `notion.json` → `names`.
+
 ```json
 {
   "slug": "acme-senior-ios-engineer-4481234567",
@@ -20,33 +24,33 @@ The daily sweep never writes to Notion while it searches. Every posting found be
   "link": "https://www.linkedin.com/jobs/view/4481234567/",
   "post": null,
   "email": null,
-  "pais": ["Brasil"],
-  "local": "São Paulo, Brasil",
+  "pais": ["Brazil"],
+  "local": "São Paulo, Brazil",
   "criacao": "2026-10-23",
   "description_header": "Senior iOS Engineer — São Paulo · Remote",
   "description": "**About the role**\n- Build …",
 
   "candidates": [
     {"kind": "notion", "id": "3f68…", "title": "Acme → Senior iOS Engineer", "link": "…", "pais": "Brasil",
-     "local": "", "status": "Ative", "reason": "company+role"}
+     "local": "", "status": "Active", "reason": "company+role"}
   ],
 
   "verdict": "new",
   "merge_into": null,
   "previous": null,
-  "copies": [{"pais": "Canadá", "local": "", "link": "https://…"}],
-  "modelo": "Remoto",
-  "senioridade": "Senior",
+  "copies": [{"pais": "Canada", "local": "", "link": "https://…"}],
+  "modelo": "remote",
+  "senioridade": "senior",
   "contrato": "CLT",
   "moeda": "BRL",
   "valor": null,
   "tecnologias": ["Swift", "SwiftUI"],
   "setor": "Fintech",
-  "status": "Ative",
-  "restricao": "sem restrição declarada",
-  "overview": "2–3 sentences in Portuguese: product/team, mode and place.",
-  "obrigatorio": ["5+ anos de iOS", "Swift e SwiftUI"],
-  "contato": {"nome": "Ana", "papel": "recrutadora", "linkedin": "https://…", "email": null},
+  "status": "active",
+  "restricao": "no restriction stated",
+  "overview": "2–3 sentences in the summary language: product/team, mode and place.",
+  "obrigatorio": ["5+ years of iOS", "Swift and SwiftUI"],
+  "contato": {"nome": "Ana", "papel": "recruiter", "linkedin": "https://…", "email": null},
 
   "created": {"id": "4028…", "url": "https://app.notion.com/p/4028…"}
 }
@@ -54,25 +58,49 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 
 ## Field rules
 
-- Property values follow `notion.md` → "Oportunidades — properties" (title pattern, Local, País, Moeda,
-  Senioridade, Contrato). Only what the posting says; unknown → `null`.
-- `status`: `Ative` (the posting answered with its text in this run) or `Closed` (it says so). Never
-  "Not checked": a card whose posting can't be read is dropped with the reason in the report, not created.
+- Property values follow `notion.md` → "Opportunities — properties" (title pattern, Location, Country,
+  Currency, Seniority, Contract). Only what the posting says; unknown → `null`. `modelo` and `senioridade` take
+  a canonical value (`remote`, `hybrid`, `on-site`; `junior`, `mid`, `senior`, `staff-lead`) or the database's
+  own option name; the scripts write the option name the profile configured.
+- `status`: `active` (the posting answered with its text in this run) or `closed` (it says so); the database's
+  own option names work too. Never "Not checked": a card whose posting can't be read is dropped with the reason
+  in the report, not created.
 - `description`: the posting's own text, literal, in its own language — `fetch_posting.py` returns it as
   `text`; bold section titles as `**Title**`, bullets as `- item`, one paragraph per line. Never summarized.
 - `verdict`: `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
   whose page was created on the run's date: `merge_into` = that page id, the card's link and country become
-  a row of its "Links por país" table), `skip` (not iOS, too old — the file is deleted). Roles are grouped
-  by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
+  a row of its links-by-country table), `skip` (not the target, too old — the file is deleted). Roles are
+  grouped by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
   `previous`; a `merge` into an earlier page is turned into that by the create script.
 - `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
-  "Republicação de: <mention of that page>". `fold_cards.py` fills it for an aggregator card whose role
+  "Republished from: <mention of that page>". `fold_cards.py` fills it for an aggregator card whose role
   already has a page in the same country; the verifier fills it for the rest. A page candidate's `created`
   (from `sweep_candidates.py`) tells the two cases apart.
 - `copies`: other countries or cities of the same role found in the same run, already folded into this card.
-- `restricao`: never empty, never `-`. One line in Portuguese saying, from the text, (1) visa or sponsorship
-  ("não patrocina visto", "oferece visto/relocation"), (2) whether the candidate must already live or be
-  authorized to work in the country ("precisa morar/ter autorização no Reino Unido"), (3) whether they must be
-  in or near a city ("presencial em Lisboa", "híbrido, a até 1h de São Paulo"), plus a time-zone overlap when
-  stated. Nothing of the kind in the text → `sem restrição declarada`. The `overview`'s last sentence repeats
-  the point that matters most for a candidate living in Brazil.
+- `restricao`: never empty, never `-`. One line, in the profile's summary language (rules.md → Targeting →
+  Summary language), saying, from the text, (1) visa or sponsorship, (2) whether the candidate must already
+  live or be authorized to work in the country, (3) whether they must be in or near a city, plus a time-zone
+  overlap when stated. Nothing of the kind in the text → "no restriction stated" in that language. The
+  `overview`'s last sentence repeats the point that matters most for a candidate in the profile's country.
+
+## Keys and their English aliases
+
+| Key on disk | English alias | Property it fills |
+|---|---|---|
+| `empresa` | `company` | Company |
+| `local` | `location` | Location |
+| `valor` | `pay` | Pay |
+| `criacao` | `posted_on` | Posted on |
+| `pais` (also in `copies`) | `country` | Country |
+| `contrato` | `contract` | Contract |
+| `modelo` | `model` | Model |
+| `moeda` | `currency` | Currency |
+| `senioridade` | `seniority` | Seniority |
+| `tecnologias` | `technologies` | Technologies |
+| `setor` | `sector` | Sector |
+| `restricao` | `restriction` | Restriction line in the Overview |
+| `obrigatorio` | `must_haves` | Must-haves list |
+| `contato` (`nome`, `papel`) | `contact` (`name`, `role`) | Contact section |
+| `modelo_fonte` | `model_source` | Read by `mode_level.py` with the title |
+
+The other keys (`title`, `link`, `post`, `email`, `overview`, `description`, `verdict`, …) have one spelling.

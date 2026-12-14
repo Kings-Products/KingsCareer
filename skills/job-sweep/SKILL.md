@@ -82,7 +82,10 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 Seconds to a couple of minutes, no model. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
-fills the mode and the level each title or location states. Then:
+fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
+<run>/scripts/script-results.json` drops the titles that are not the profile's target (`rules.md` → Targeting →
+script settings; with none set it drops nothing). With a markdown pipeline the profile's **Known-link command** is
+`scripts/known_links.py`, which answers `KNOWN` / `NEW` per link from `pipeline.md`. Then:
 
 - Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
   own company for an aggregator; title, link, location, date, mode and level when set). The sources
@@ -186,9 +189,17 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
 `sweep_candidates.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
 `create_opportunities.py`) and the Notion client they share, plus `sources.py` for sources kept in a Notion
-database (pull to the markdown page, push, run the scripts). They expect the databases of the plugin's Notion
-template — same columns, same options — and read only the ids from the profile's `notion.json`. Each part is optional on its own: sources in markdown
-with opportunities in Notion works, and the other way round.
+database (pull to the markdown page, push, run the scripts). Three ways to use them:
+
+- **The plugin's Notion template:** put the databases' ids in the profile's `notion.json` and run
+  `scripts/notion/notion_check.py` (read-only; it lists what does not match). Nothing else to configure.
+- **Your own Notion:** the same, plus `notion.json` → `names` with the names of your properties and options
+  (only the differences; `notion_schema.py` prints the keys). `profile-template/notion.md` explains both.
+- **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts.
+
+What titles count (target terms, other stacks, country aliases) is read from the profile's `rules.md` →
+Targeting. Each part is optional on its own: sources in markdown with opportunities in Notion works, and the
+other way round.
 
 ## 5. Report
 
