@@ -29,8 +29,9 @@ the same; the prompt only fixes the settings a scheduled run can't ask about).
 the prompt file is read from the shell:
 
 ```bash
-# A daily sweep at 09:00, from the profile folder, with the Chrome extension attached
-0 9 * * * cd ~/.kings-ai/career && claude -p "$(cat schedules/job-sweep.md)" --chrome >> sweeps/cron.log 2>&1
+# A daily sweep at 09:00, from the profile folder, with the Chrome extension attached.
+# CAREER_PROFILE tells the hook and the scripts where the profile is, whatever folder the job starts in.
+0 9 * * * cd ~/.kings-ai/career && CAREER_PROFILE="$HOME/.kings-ai/career" claude -p "$(cat schedules/job-sweep.md)" --chrome >> sweeps/cron.log 2>&1
 ```
 
 On macOS, `launchd` (a `.plist` in `~/Library/LaunchAgents` with `StartCalendarInterval`) runs the same
@@ -38,9 +39,9 @@ command and, unlike cron, runs it when the machine was asleep at the scheduled t
 human present needs the permissions below settled first, or it stops at the first prompt.
 
 **[KingsScript](https://github.com/Kings-Platform/KingsScript)'s `kings schedule`.** A scheduler built
-for these runs: `kings schedule add <name> --prompt <file> --at 09:00 --chrome` for a timed job,
+for these runs: `kings schedule add <name> --at 09:00 --ai @<file> --claude-args "--chrome"` for a timed job,
 `--on-demand --no-retry` for the application job the sweep starts when it ends (`kings schedule
-trigger job-apply` from the sweep's after-finish hook), `kings schedule resume <job>` for a run the
+trigger job-apply` from the sweep's `--on-finish` hook), `kings schedule resume <job>` for a run the
 usage limit paused (the index's **Sweep resume command**), `kings schedule list` / `logs` for status.
 Its README has the details; `kings schedule check` is a real run, not a status check.
 
@@ -61,7 +62,10 @@ what the runs do:
       "Agent(source-sweeper)", "Agent(source-validator)", "Agent(job-screener)", "Agent(form-filler)",
       "Agent(pipeline-keeper)", "Agent(opportunity-analyst)", "Agent(opportunity-writer)",
       "Agent(cv-tailor)", "Agent(cv-match-reviewer)", "Agent(linkedin-reader)",
-      "Bash(python3 -I *)", "Bash(curl *)",
+      "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py run *)",
+      "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py set *)",
+      "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending *)",
+      "Bash(python3 -I <plugin>/skills/job-sweep/scripts/ats_list.py *)",
       "ClaudeInChromeDomain(www.linkedin.com)", "ClaudeInChromeDomain(boards.greenhouse.io)",
       "ClaudeInChromeDomain(jobs.lever.co)", "ClaudeInChromeDomain(jobs.ashbyhq.com)"
     ]
@@ -73,9 +77,27 @@ what the runs do:
   `kings-career:<name>` in a session, and whether that scoped form is needed in a rule is not
   documented — add the rule, then check `/permissions` (and `claude doctor`, which flags a rule that
   matches no tool) in a session before relying on it in an unattended run.
-- **Scripts.** The plugin's scripts run as `python3 -I <path>` and fetch with `curl`; a prefix rule
-  per command covers them (`Bash(python3 -I *)` is the documented form, space included). Your
-  profile's own commands (a send-email script, a sources command) get their own rules.
+- **Scripts.** `<plugin>` is the plugin's folder (`claude plugin list` shows where it is installed; a
+  plugin update changes the folder, so update the rules with it). Each rule allows one script and, for
+  `sources_run.py`, one subcommand: the runs need `run` (the sweep and the repair confirmation), `set`
+  (the repair run stores a script) and `pending`. Nothing else is allowed on purpose:
+  - **`approve` and `show` are not in the list.** A scheduled run never approves a script. A new or
+    changed script waits for you: `python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending
+    --scripts <folder>`, then `show` and `approve` in your own terminal or session. Until then an agent
+    reads that source.
+  - **`check` is not in the list**, because it runs a script nobody approved. A scheduled run stores a
+    script untested and leaves it pending.
+  - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session
+    that reads untrusted web pages and may hold your logged-in Chrome. The plugin's scripts call `curl`
+    themselves, which no rule limits. A sweeper or validator that would run `curl` by hand is asked for
+    permission, is denied in an unattended run and falls back to `WebFetch` or reports the source; sweeps
+    that rely on it read fewer sources. If you accept the risk anyway, `"Bash(curl -s -m 25 *)"` narrows the
+    form only: it still reaches any host.
+  - With a Notion pipeline, the same form for `<plugin>/skills/job-sweep/scripts/notion/sources.py` with
+    its `pull`, `run` and `push` subcommands (not `script-set` unless a run stores scripts), and for any
+    other script a run calls (`fetch_posting.py`, `discovery_log.py`). Your profile's own commands (a
+    send-email script, a sources command) get their own rules.
+  - Approval is not a sandbox: a script you approved runs with your access, whatever the rules say.
 - **Browser domains.** Claude in Chrome asks per site; Claude Code writes the approval as a
   `ClaudeInChromeDomain(<exact host>)` rule — one per host, as the approval dialog records it
   (wildcards are not documented). "Permission denied … on this domain" during a run comes from this

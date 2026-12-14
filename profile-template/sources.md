@@ -10,10 +10,10 @@ for a markdown page); `job-sweep` writes `Last run`.
 
 | Setting | Value |
 |---|---|
-| Search terms (`{query}`) | e.g. `iOS`, `Swift`, `Senior iOS` — yours |
-| Target rule (which titles count, which to drop even when they mention a term) | Empty → `job-sweep` asks you. e.g. `keep native iOS (Swift, UIKit, SwiftUI; "iOS and Android" native) · drop another platform only (Android-only, React Native, Flutter) and QA, support, sales, design or management titles that merely mention it` |
+| Search terms (`{query}`) | e.g. `backend`, `Python`, `Senior backend` — yours |
+| Target rule (which titles count, which to drop even when they mention a term) | Empty → `job-sweep` asks you. e.g. `keep backend engineering (Python, Go, APIs, services) · drop a different specialty (frontend-only, data-only) and QA, support, sales, design or management titles that merely mention a term` |
 | Freshness (oldest posting worth recording) | e.g. `60 days` |
-| Location terms (`{location}`) | e.g. `remote`, `LATAM`, `Brazil` |
+| Location terms (`{location}`) | e.g. `remote`, `EMEA`, `Germany` |
 | Frequency (default for every source) | e.g. `weekly` (or `daily 09:00`, `every 2 days`) |
 
 ## Catalog sources in use
@@ -27,9 +27,10 @@ in the evening, with the [`job-sweep-linkedin`](../schedules/job-sweep-linkedin.
 | LinkedIn Jobs — remote, worldwide | | | Guest API, no browser and no login: the catalog's method |
 | LinkedIn Jobs — one country, any mode | | | Your logged-in browser, its own sweeper and tab |
 | LinkedIn — feed and posts | | | Your logged-in browser, its own sweeper and tab: recruiters post roles that never reach LinkedIn Jobs |
-| remotar.com.br | | | |
-| vagaslume.tech | | | |
 | Himalayas | | | |
+
+Regional boards are not enabled by default: add the ones for your country or language from the catalog
+as rows of this table.
 
 ## Catalog sources turned off
 

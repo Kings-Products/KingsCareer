@@ -32,7 +32,8 @@ Any of `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS`, `FILES` missing → `STATUS: ERROR
   `FACTS` → `pending: question "<text>"`.
 - **Never accept a term the caller didn't list** (background check, veracity certification,
   contract notices). The plain "privacy policy / consent to process my application" checkbox is
-  part of submitting, when `SUBMIT: yes`.
+  part of submitting: you tick it whenever you fill, with `SUBMIT: no` as well as `yes` (it is not the
+  final click); the caller checks that it is ticked before its own click.
 - One form per call. Never a second submit, never a retry after a confirmation.
 
 ## Procedure
@@ -67,4 +68,4 @@ pending:
 notes: <anything the playbook should learn: a selector that changed, a new trap>
 ```
 
-`notes` is how the playbooks improve: the caller records it. Don't skip it.
+`notes` is how the playbooks improve: the caller records it in the profile's site notes. Don't skip it.

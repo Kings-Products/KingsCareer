@@ -18,10 +18,10 @@
    message box once and use real keyboard `type` with `shift+Return` for line breaks.
    `execCommand` returns `false` and inserts nothing in a tab Chrome keeps frozen in the
    background — open the thread in a new tab and insert there.
-7. After sending, read the new message back and check every line is still on its own line
-   before reporting it as sent.
 6. Confirm the recipient pill, then click `button.msg-form__send-button`. The URL becomes
    `/messaging/thread/2-…`; the sent text appears at the end of `.msg-s-message-list`.
+7. After sending, read the new message back and check every line is still on its own line
+   before reporting it as sent.
 
 ## Replying in an existing thread (re-approach, follow-up)
 

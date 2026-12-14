@@ -3,15 +3,17 @@
 A **source script** reads one job source's list of openings and prints it in one fixed shape, so a sweep
 can read hundreds of sources in seconds, with no model involved, before any agent is launched. This is
 the plugin's default contract: `source-check` writes scripts to it (§4b) and `job-sweep` runs them
-(step 0) through [`scripts/sources_run.py`](scripts/sources_run.py). A profile may keep its own
+(step 2b) through [`scripts/sources_run.py`](scripts/sources_run.py). A profile may keep its own
 contract and runner instead — the index's **Scripted sources** setting says which; the output shape
 below is what the sweep expects either way.
 
 ## Three forms
 
-- **Platform board** — one line per board, `ats_list <board URL or method text>`: the shared reader
+- **Platform board** — one line per board, `ats_list <board URL>`: the shared reader
   [`scripts/ats_list.py`](scripts/ats_list.py) reads the common ATS boards (Greenhouse, Lever, Ashby,
-  Workable, Gupy, InHire, Recruitee, Workday…). One source may hold several boards: one line each.
+  Workable, Gupy, InHire, Recruitee, Workday…). One source may hold several boards: one line each. The
+  argument is exactly one `http(s)` URL: anything else (an option, a second word, method text) makes
+  the line invalid. A script made only of these lines runs the plugin's own code and needs no approval.
 - **Own script** — a Python 3 program (3.9+), **standard library only** (`json`, `re`, `html`,
   `urllib`, `subprocess` for `curl` when a site needs the system trust store), run as
   `python3 -I script.py` with no arguments, in a scratch folder. It prints ONE JSON object to stdout:
@@ -23,6 +25,36 @@ below is what the sweep expects either way.
 - **Playwright script** — the same program, importing `playwright.sync_api` and driving its own
   headless Chromium. **Only when no call of the page replays** outside a browser: a plain script is
   faster and breaks less. Never the user's own browser, never logged in, images and fonts blocked.
+
+## Approval — own scripts run only after the user approved them
+
+An own script or a Playwright script is a program that a model wrote from a web page (or that someone
+put in a sources database), and the runner would execute it unattended in every sweep. So the runner
+executes one **only if the SHA-256 of its exact content is in the approvals file**: by default
+`script-approvals.json` beside the scripts folder, because a pull rewrites the scripts folder
+(`--approvals FILE` names another). Each entry keeps the hash, the date and a copy of the approved
+content, keyed by the source id, so `show` can print what changed.
+
+| Subcommand | What |
+|---|---|
+| `pending --scripts DIR` | The active scripts waiting for approval: id, name, `new` or `changed` |
+| `show --scripts DIR <id>` | The code, and a diff against the approved content when it changed |
+| `approve --scripts DIR <id>...` | Approves the current content of those scripts |
+| `approve --scripts DIR --all` | Approves every active script as it is now: the baseline for scripts that existed before approvals; prints how many |
+
+- **Only the user approves**, after reading `show`. A skill never runs `approve` on its own judgement, and
+  an unattended run never runs it at all.
+- A new or changed script is **not run**. Its result is `{"pending-approval": "new" | "changed"}`: it is
+  counted in the summary, it is **not** a failure (no repair entry, no change to the source's health), and
+  the sweep reads that source with an agent, as it does for a source without a script. Saving a
+  script with `set` never approves it; a repaired script needs approval again.
+- A corrupt approvals file stops `run`, `pending`, `show` and `approve` with a message: nothing runs
+  until it is fixed or removed. Writes are atomic.
+- `check` is how a fresh script is tested. It **does run unapproved code once**, with your access, and
+  says so; show the script to the user first.
+- **Approval is not a sandbox.** It protects against code nobody looked at. An approved script runs with
+  your access (files, network, anything a `python3` process can do) and is only as safe as the review it
+  got; a script that reads a logged-in session reads it with the user's own cookie.
 
 ## Playwright is optional
 
@@ -43,7 +75,10 @@ sweep.
 ## Rules
 
 - `total` is every open job on the board; `jobs` lists **every** open job — the runner filters the
-  search terms and the date itself, the same way for every source. `location`, `remote` and `date`
+  search terms and the date itself, the same way for every source. (The runner hands the terms to the
+  `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by term;
+  its own filter afterwards is unchanged.) A script that knows it did not reach the whole
+  list may add `"incomplete": "<why>"` to its JSON. `location`, `remote` and `date`
   may be `null`; `date` is ISO (`YYYY-MM-DD`). `link` is the posting's own page (the ATS link when the
   source is an aggregator and the data carries it).
 - **Paginate to the end** — a page parameter, an offset, a "load more" endpoint, a sitemap; stop when
@@ -93,7 +128,7 @@ python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py check <script file> 
 ```
 
 Valid JSON, a total within a few of what the page shows, one distinct link per posting, the last page
-reached. Then store it where the profile keeps scripts:
+reached. `check` runs the script's code (see Approval above). Then store it where the profile keeps scripts:
 
 - **The plugin's store** (a scripts folder in the profile — the default for a markdown sources page):
   `sources_run.py set --scripts <folder> <source id> <file> --name "<source>" --url <url> --type board|aggregator|list --category <ATS or feed>`.
@@ -101,6 +136,8 @@ reached. Then store it where the profile keeps scripts:
 - **The profile's own store** (a database, a page per source): the command the profile's **Sources
   command** or **Scripted sources** setting names; its pull writes the same folder shape
   (`index.json` + `<id>.txt`), which is all the runner reads.
+
+A stored script is pending until the user approves it (`show`, then `approve`).
 
 A source behind a login or a challenge has no script and is recorded accordingly.
 
@@ -113,6 +150,8 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | `error` | Failed twice: every failure runs once more after the rest, one source per site at a time (most are a board refusing the crowd), resuming where it stopped | An agent reads the source — from `partial.resume` when there is one, keeping the jobs already read | Repair queue |
 | `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
+| `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |
+| `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest | Nothing to repair unless it keeps happening |
 
 With `--repair <folder>`, each `error` and `suspect` leaves `<folder>/<id>.json` (the problem, since
 when, the last good total, the attempts). `source-check` → **Repair the scripts** works through that

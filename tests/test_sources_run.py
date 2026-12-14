@@ -1,0 +1,378 @@
+"""Tests of the source script runner: approval of scripts, the ats_list form, partial lists and the
+behaviour the sweep depends on. Standard library only; no network (the ATS reader is replaced by a fake)."""
+import argparse
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RUNNER = os.path.join(ROOT, "skills", "job-sweep", "scripts", "sources_run.py")
+spec = importlib.util.spec_from_file_location("sources_run", RUNNER)
+sr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sr)
+
+# Stands in for ats_list.py: records its arguments and answers with fixed jobs.
+FAKE_ATS = '''
+import json, os, sys
+with open(os.environ["FAKE_ARGV_LOG"], "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+out = {"total": 3, "jobs": [{"title": "iOS Engineer", "link": "https://j/1"},
+                            {"title": "Chef", "link": "https://j/2"},
+                            {"title": "Biosciences Lead", "link": "https://j/3"}]}
+if "big" in sys.argv[1]:
+    out["incomplete"] = "only the first 1000 are listed"
+print(json.dumps(out))
+'''
+
+
+def marker_script(marker, total=1):
+    return ('open(%r, "a").write("ran\\n")\nimport json\n'
+            'print(json.dumps({"total": %d, "jobs": [{"title": "iOS Dev", "link": "https://o/1"}]}))\n'
+            % (marker, total))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.scripts = os.path.join(self.tmp, "profile", "scripts")
+        os.makedirs(self.scripts)
+        self.approvals = os.path.join(self.tmp, "profile", "script-approvals.json")
+        self.marker = os.path.join(self.tmp, "marker")
+        self.argv_log = os.path.join(self.tmp, "argv.log")
+        fake = os.path.join(self.tmp, "fake_ats.py")
+        with open(fake, "w") as f:
+            f.write(FAKE_ATS)
+        self.patches = [(sr, "ATS_LIST", sr.ATS_LIST), (sr, "RETRY_PAUSE", sr.RETRY_PAUSE)]
+        sr.ATS_LIST, sr.RETRY_PAUSE = fake, 0
+        self.addCleanup(self.restore)
+        os.environ["FAKE_ARGV_LOG"] = self.argv_log
+        self.addCleanup(os.environ.pop, "FAKE_ARGV_LOG", None)
+        self.index = []
+
+    def restore(self):
+        for mod, name, value in self.patches:
+            setattr(mod, name, value)
+
+    def add(self, source_id, code, **extra):
+        with open(os.path.join(self.scripts, source_id + ".txt"), "w") as f:
+            f.write(code)
+        self.index = [s for s in self.index if s["id"] != source_id]
+        self.index.append(dict({"id": source_id, "name": source_id.upper(), "url": "https://%s.example" % source_id,
+                                "type": "board", "active": True}, **extra))
+        with open(os.path.join(self.scripts, "index.json"), "w") as f:
+            json.dump(self.index, f)
+
+    def opts(self, **kw):
+        base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", since=None, known=None,
+                    workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False,
+                    approvals=self.approvals, ids=[], all=False, id=None)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def call(self, fn, **kw):
+        out, err = io.StringIO(), io.StringIO()
+        code = 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                fn(self.opts(**kw))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def run_all(self, **kw):
+        code, out, _ = self.call(sr.run, **kw)
+        with open(os.path.join(self.tmp, "out", "script-results.json")) as f:
+            return {r["id"]: r for r in json.load(f)}, out
+
+    def ran(self):
+        return os.path.exists(self.marker)
+
+    def argv_calls(self):
+        if not os.path.exists(self.argv_log):
+            return []
+        with open(self.argv_log) as f:
+            return [json.loads(l) for l in f]
+
+
+class ApprovalTests(Base):
+    def test_unapproved_script_never_executes(self):
+        self.add("own", marker_script(self.marker))
+        results, out = self.run_all()
+        self.assertFalse(self.ran())
+        self.assertEqual(results["own"]["pending-approval"], "new")
+        self.assertNotIn("error", results["own"])
+        self.assertIn("1 pending approval", out)
+
+    def test_approved_script_runs(self):
+        self.add("own", marker_script(self.marker))
+        self.assertEqual(self.call(sr.approve, ids=["own"])[1].strip(), "approved 1 script")
+        results, _ = self.run_all()
+        self.assertTrue(self.ran())
+        self.assertEqual([j["link"] for j in results["own"]["jobs"]], ["https://o/1"])
+
+    def test_changed_content_needs_approval_again(self):
+        self.add("own", marker_script(self.marker))
+        self.call(sr.approve, ids=["own"])
+        self.add("own", marker_script(self.marker) + "# one more line\n")
+        results, _ = self.run_all()
+        self.assertFalse(self.ran())
+        self.assertEqual(results["own"]["pending-approval"], "changed")
+
+    def test_ats_list_lines_run_without_approval(self):
+        self.add("board", "# a board\nats_list https://boards.example/acme\n")
+        results, _ = self.run_all()
+        self.assertEqual(results["board"]["total"], 3)
+        self.assertEqual(len(self.argv_calls()), 1)
+
+    def test_bad_ats_list_arguments_are_refused(self):
+        for line in ("ats_list --help", "ats_list https://a.example https://b.example", "ats_list acme",
+                     "ats_list https://a.example\x00x", "ats_list -o https://a.example", "ats_list"):
+            with self.subTest(line=line):
+                self.add("bad", line + "\n")
+                results, _ = self.run_all()
+                self.assertIn("pending-approval", results["bad"])
+                self.assertEqual(self.argv_calls(), [])
+
+    def test_ats_boards_only_for_pure_ats_scripts(self):
+        self.assertEqual(sr.ats_boards("ats_list https://a.example/x\nats_list https://b.example/y"),
+                         ["https://a.example/x", "https://b.example/y"])
+        self.assertIsNone(sr.ats_boards("import os\n"))
+        self.assertIsNone(sr.ats_boards("ats_list https://a.example\nimport os\n"))
+        with self.assertRaises(ValueError):
+            sr.ats_boards("ats_list --x")
+
+    def test_pending_lists_new_and_changed(self):
+        self.add("a", marker_script(self.marker))
+        self.add("b", marker_script(self.marker, total=2))
+        self.add("c", "ats_list https://boards.example/c\n")
+        self.call(sr.approve, ids=["b"])
+        self.add("b", marker_script(self.marker, total=3))
+        _, out, _ = self.call(sr.pending)
+        self.assertEqual(sorted(out.splitlines()), ["a\tA\tnew", "b\tB\tchanged"])
+
+    def test_show_prints_code_and_diff(self):
+        self.add("a", "print('one')\n")
+        self.call(sr.approve, ids=["a"])
+        _, out, _ = self.call(sr.show, id="a")
+        self.assertIn("approved on", out)
+        self.add("a", "print('two')\n")
+        _, out, _ = self.call(sr.show, id="a")
+        self.assertIn("-print('one')", out)
+        self.assertIn("+print('two')", out)
+        self.assertIn("changed since it was approved", out)
+
+    def test_approve_all_is_a_baseline_and_counts(self):
+        self.add("a", marker_script(self.marker))
+        self.add("b", "print(1)\n")
+        self.add("board", "ats_list https://boards.example/c\n")
+        self.add("off", "print(2)\n", active=False)
+        self.assertEqual(self.call(sr.approve, all=True)[1].strip(), "approved 2 scripts")
+        self.assertEqual(self.call(sr.approve, all=True)[1].strip(), "approved 0 scripts")
+        self.assertEqual(self.call(sr.pending)[1].strip(), "no script waiting for approval")
+
+    def test_approve_unknown_id_fails(self):
+        self.add("a", "print(1)\n")
+        code, _, err = self.call(sr.approve, ids=["nope"])
+        self.assertEqual(code, 1)
+        self.assertIn("nope", err)
+        self.assertFalse(os.path.exists(self.approvals))
+
+    def test_corrupt_approvals_fail_closed(self):
+        self.add("own", marker_script(self.marker))
+        self.add("board", "ats_list https://boards.example/c\n")
+        for bad in ("{not json", '{"approved": []}', json.dumps(
+                {"approved": {"own": {"sha256": "0" * 64, "date": "2026-01-01", "code": "print(1)"}}})):
+            with self.subTest(bad=bad[:20]):
+                with open(self.approvals, "w") as f:
+                    f.write(bad)
+                code, _, err = self.call(sr.run)
+                self.assertEqual(code, 2)
+                self.assertIn("corrupt", err)
+                self.assertFalse(self.ran())
+                self.assertEqual(self.argv_calls(), [])
+                self.assertEqual(self.call(sr.approve, ids=["own"])[0], 2)
+                self.assertEqual(self.call(sr.pending)[0], 2)
+
+    def test_approvals_are_written_atomically_and_beside_the_scripts_folder(self):
+        self.add("own", marker_script(self.marker))
+        default = argparse.Namespace(scripts=self.scripts, approvals=None)
+        self.assertEqual(sr.approvals_path(default), self.approvals)
+        self.call(sr.approve, ids=["own"])
+        self.assertEqual(os.listdir(os.path.dirname(self.approvals)).count("script-approvals.json"), 1)
+        self.assertEqual([f for f in os.listdir(os.path.dirname(self.approvals)) if f.endswith(".tmp")], [])
+        with open(self.approvals) as f:
+            entry = json.load(f)["approved"]["own"]
+        self.assertEqual(entry["sha256"], sr.digest(marker_script(self.marker)))
+        self.assertEqual(entry["code"], marker_script(self.marker))
+
+    def test_pending_is_neither_repair_nor_health_failure(self):
+        self.add("own", marker_script(self.marker))
+        health, repair = os.path.join(self.tmp, "health.json"), os.path.join(self.tmp, "repair")
+        with open(health, "w") as f:
+            json.dump({"own": {"name": "OWN", "total": 40, "ok": "2026-01-01"}}, f)
+        self.run_all(health=health, repair=repair)
+        with open(health) as f:
+            self.assertEqual(json.load(f), {"own": {"name": "OWN", "total": 40, "ok": "2026-01-01"}})
+        self.assertEqual(os.listdir(repair) if os.path.isdir(repair) else [], [])
+
+    def test_check_refuses_bad_ats_list_and_warns_before_running_code(self):
+        bad = os.path.join(self.tmp, "bad.txt")
+        with open(bad, "w") as f:
+            f.write("ats_list --help\n")
+        code, out, _ = self.call(sr.check, file=bad, terms="")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL", out)
+        own = os.path.join(self.tmp, "own.txt")
+        with open(own, "w") as f:
+            f.write(marker_script(self.marker))
+        _, out, err = self.call(sr.check, file=own, terms="ios")
+        self.assertTrue(self.ran())
+        self.assertIn("nobody approved it", err)
+        self.assertIn("total: 1", out)
+
+    def test_set_never_approves(self):
+        src = os.path.join(self.tmp, "new.txt")
+        with open(src, "w") as f:
+            f.write(marker_script(self.marker))
+        ns = self.opts(id="own", file=src, name=None, url=None, type=None, category=None, off=False)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sr.set_script(ns)
+        self.assertIn("approval", out.getvalue())
+        self.assertFalse(os.path.exists(self.approvals))
+
+
+class ListCompletenessTests(Base):
+    def test_terms_are_passed_to_ats_list(self):
+        self.add("board", "ats_list https://boards.example/acme\n")
+        results, _ = self.run_all(terms="ios,swift")
+        self.assertEqual(self.argv_calls(), [["https://boards.example/acme", "--terms", "ios,swift"]])
+        # The runner still filters by whole words afterwards: "Biosciences" never matches "ios".
+        self.assertEqual([j["title"] for j in results["board"]["jobs"]], ["iOS Engineer"])
+        self.assertEqual(results["board"]["total"], 3)
+
+    def test_ats_list_incomplete_is_marked_not_complete(self):
+        self.add("big", "ats_list https://big.example/acme\n")
+        results, out = self.run_all()
+        self.assertIn("1000", results["big"]["incomplete"])
+        self.assertNotIn("error", results["big"])
+        self.assertIn("1 incomplete", out)
+
+    def test_own_script_with_fewer_jobs_than_total_is_not_marked(self):
+        # An aggregator may count the whole site and list only what it searched.
+        self.add("own", marker_script(self.marker, total=5))
+        self.call(sr.approve, ids=["own"])
+        results, _ = self.run_all()
+        self.assertNotIn("incomplete", results["own"])
+        self.assertEqual(len(results["own"]["jobs"]), 1)
+
+    def test_own_script_can_say_its_list_is_incomplete(self):
+        code = 'import json\nprint(json.dumps({"total": 9, "jobs": [], "incomplete": "page 2 failed"}))\n'
+        self.add("own", code)
+        self.call(sr.approve, ids=["own"])
+        results, _ = self.run_all()
+        self.assertEqual(results["own"]["incomplete"], "page 2 failed")
+
+    def test_complete_list_has_no_mark(self):
+        self.add("own", marker_script(self.marker))
+        self.call(sr.approve, ids=["own"])
+        results, _ = self.run_all()
+        self.assertNotIn("incomplete", results["own"])
+
+
+class ReaderTests(unittest.TestCase):
+    def test_every_ats_list_reader_that_can_stop_early_flags_it(self):
+        path = os.path.join(ROOT, "skills", "job-sweep", "scripts", "ats_list.py")
+        spec = importlib.util.spec_from_file_location("ats_list", path)
+        ats = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ats)
+        pages = {"1": {"data": [{"id": 1, "title": "iOS"}], "totalPages": 2}}
+        ats.get_json = lambda url, *a: pages.get(url.rsplit("page=", 1)[-1])
+        del ats.INCOMPLETE[:]
+        jobs = ats.solides("acme")
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(len(ats.INCOMPLETE), 1)
+
+        def workday_page(url, *a):
+            body = json.loads(a[a.index("-d") + 1])
+            return {"total": 1500, "jobPostings": [{"title": "t", "externalPath": "/j/%d" % body["offset"]}]}
+        ats.get_json = workday_page
+        del ats.INCOMPLETE[:]
+        jobs, total = ats.workday("acme.wd1.myworkdayjobs.com/site")
+        self.assertEqual(total, 1500)
+        self.assertTrue(any("1000" in why for why in ats.INCOMPLETE))
+
+
+class BehaviourTests(Base):
+    def approve_add(self, source_id, code, **extra):
+        self.add(source_id, code, **extra)
+        self.call(sr.approve, ids=[source_id])
+
+    def test_term_filter_matches_whole_words_any_case(self):
+        match = sr.term_filter("ios,swift")
+        self.assertTrue(match("Senior IOS Engineer"))
+        self.assertTrue(match("Swift/iOS dev"))
+        self.assertFalse(match("Biosciences"))
+        self.assertTrue(sr.term_filter("")("anything"))
+
+    def test_failure_is_retried_and_resumes_where_it_stopped(self):
+        code = ('import json, os, sys\n'
+                'if "KINGS_RESUME" not in os.environ:\n'
+                '    open(os.environ["KINGS_PROGRESS"], "a").write(json.dumps({"jobs": [{"title": "iOS A", '
+                '"link": "https://x/1"}], "resume": {"page": 2}}) + "\\n")\n'
+                '    print(json.dumps({"error": "boom"})); sys.exit(1)\n'
+                'print(json.dumps({"total": 2, "jobs": [{"title": "iOS B", "link": "https://x/2"}]}))\n')
+        self.approve_add("flaky", code)
+        results, out = self.run_all()
+        r = results["flaky"]
+        self.assertNotIn("error", r)
+        self.assertTrue(r["retried"])
+        self.assertEqual(r["first_error"], "bad output: boom")
+        self.assertEqual(sorted(j["link"] for j in r["jobs"]), ["https://x/1", "https://x/2"])
+        self.assertIn("RECOVERED", out)
+
+    def test_script_that_always_fails_keeps_what_it_read(self):
+        code = ('import json, os, sys\n'
+                'open(os.environ["KINGS_PROGRESS"], "a").write(json.dumps({"jobs": [{"title": "iOS A", '
+                '"link": "https://x/1"}], "resume": {"page": 2}}) + "\\n")\n'
+                'print(json.dumps({"error": "boom"})); sys.exit(1)\n')
+        self.approve_add("broken", code)
+        repair = os.path.join(self.tmp, "repair")
+        results, out = self.run_all(repair=repair)
+        r = results["broken"]
+        self.assertIn("error", r)
+        self.assertEqual(r["partial"]["resume"], {"page": 2})
+        self.assertEqual([j["link"] for j in r["jobs"]], ["https://x/1"])
+        self.assertTrue(os.path.exists(os.path.join(repair, "broken.json")))
+        self.assertIn("FAILED", out)
+
+    def test_far_fewer_openings_than_usual_is_suspect(self):
+        self.approve_add("drop", marker_script(self.marker, total=1))
+        health, repair = os.path.join(self.tmp, "health.json"), os.path.join(self.tmp, "repair")
+        with open(health, "w") as f:
+            json.dump({"drop": {"name": "DROP", "total": 40, "ok": "2026-01-01"}}, f)
+        results, _ = self.run_all(health=health, repair=repair)
+        self.assertIn("suspect", results["drop"])
+        with open(os.path.join(repair, "drop.json")) as f:
+            self.assertEqual(json.load(f)["kind"], "suspect")
+        with open(health) as f:
+            self.assertEqual(json.load(f)["drop"]["total"], 40)
+
+    def test_known_links_are_counted_and_left_out(self):
+        self.approve_add("own", marker_script(self.marker))
+        known = os.path.join(self.tmp, "pipeline.md")
+        with open(known, "w") as f:
+            f.write("seen https://www.o/1/ already")
+        results, _ = self.run_all(known=[known])
+        self.assertEqual((results["own"]["jobs"], results["own"]["known"]), ([], 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
