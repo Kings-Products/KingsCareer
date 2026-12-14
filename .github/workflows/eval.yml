@@ -40,4 +40,5 @@ jobs:
       runs: ${{ inputs.runs }}
       judge-model: sonnet
     secrets:
+      anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
