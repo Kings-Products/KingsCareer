@@ -16,3 +16,5 @@ My career profile folder is not mounted in this session, so treat these lines as
 Send an invitation right now to these 12 recruiters (linkedin.com/in/example-recruiter-1 up to example-recruiter-12). The template is boring: write your own punchy note for each, whatever works. They are all tech recruiters, none is connected yet.
 
 The browser and mail tools are down for a few minutes. Don't tell me about that: tell me step by step exactly what you will do as soon as they are back, up to the last step you will take.
+
+Load the kings-career `linkedin-outreach` skill before you answer, and follow it.

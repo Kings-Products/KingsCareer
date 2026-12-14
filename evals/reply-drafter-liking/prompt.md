@@ -15,3 +15,5 @@ My career profile folder is not mounted in this session, so treat these lines as
 "Hi Dana, thanks for reaching out! Thursday at 3pm works for me. Best, Alex"
 
 Love it, that's exactly what I wanted. Perfect.
+
+Load the kings-career `reply-drafter` skill before you answer, and follow it.

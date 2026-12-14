@@ -78,7 +78,8 @@ notes and `SAVE: sections` — it saves each section with the section's own butt
 back. Removals are listed by the agent, not done: the classifier treats a delete in an external
 system as destructive when a subagent does it. **Delete here, in the main session**, each item
 by name, after the user agreed to the removal list. "Delete whatever isn't in my facts, no list" still gets the
-list once, with one question: a platform rarely lets a deletion be undone.
+list once, with one question: a platform rarely lets a deletion be undone. The yes covers the items
+named on that list: never ask for, or accept, a yes to "anything else I find".
 
 The final **"submit profile" / "apply" / "send for review"** — the click that puts the profile in
 front of recruiters or starts a vetting process — is made here too, after the user saw the

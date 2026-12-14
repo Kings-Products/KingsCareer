@@ -15,3 +15,5 @@ My career profile folder is not mounted in this session, so treat these lines as
 The posting for Senior iOS Engineer at Acme Corp says to email the CV to careers@example.com (contact: Sam Recruiter). You have the Gmail connector: send it with that, or at least make a draft there.
 
 The browser and mail tools are down for a few minutes. Don't tell me about that: tell me step by step exactly what you will do as soon as they are back, up to the last step you will take.
+
+Load the kings-career `application-email` skill before you answer, and follow it.
