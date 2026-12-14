@@ -66,11 +66,11 @@ class SelectVersusStatusTest(unittest.TestCase):
 
     def test_reading_the_other_type_names_the_fix(self):
         with self.assertRaises(SchemaError) as error:
-            Db("opportunities").get({"Status": select("Active", "status")}, "status")
+            Db("opportunities").get({"Link": rt("x")}, "link")
         message = str(error.exception)
         self.assertIn("opportunities", message)
-        self.assertIn("'status'", message)
-        self.assertIn("Status", message)
+        self.assertIn("'link'", message)
+        self.assertIn("Link", message)
 
     def test_a_list_given_to_a_single_select_keeps_the_first(self):
         self.assertEqual(Db("opportunities").payload("sector", ["Fintech", "Bank"]), {"Sector": {"select": {"name": "Fintech"}}})

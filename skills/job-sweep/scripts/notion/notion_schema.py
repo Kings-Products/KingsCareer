@@ -70,6 +70,12 @@ OPTIONS = {
     },
 }
 OPEN_GROUPS = {("sources", "category"), ("sources", "region")}
+# Options the template lists but no script writes: a database without them is still fine.
+OPTIONAL_OPTIONS = {("opportunities", "seniority", "staff-lead"), ("opportunities", "status", "expired"),
+                    ("opportunities", "status", "not-checked")}
+# These three types hold one option name or several, so a property of any of them is read, and written, as it is
+# in Notion unless the profile sets a type for it explicitly.
+FLEX = ("select", "status", "multi_select")
 
 # Other spellings the source skills send for a canonical value.
 INPUT_ALIASES = {
@@ -158,6 +164,7 @@ class Db:
         self.db = db
         self.plain_text = db == "sources"
         self.props = dict(PROPERTIES[db])
+        self.explicit = set()
         for key, value in _section(db, config, "properties", PROPERTIES[db]).items():
             name, kind = PROPERTIES[db][key]
             if value is None:
@@ -167,6 +174,8 @@ class Db:
             elif isinstance(value, str):
                 self.props[key] = (value, kind)
             elif isinstance(value, dict) and set(value) <= {"name", "type"}:
+                if "type" in value:
+                    self.explicit.add(key)
                 kind = value.get("type", kind)
                 if kind not in TYPES:
                     raise SchemaError(f"names.{db}.properties.{key}: unknown type '{kind}' (known: {', '.join(TYPES)})")
@@ -197,6 +206,21 @@ class Db:
 
     def kind(self, key):
         return self.props[key][1]
+
+    def label(self, key):
+        """The property's name for a message: the configured one, or the template's when it is switched off."""
+        return self.props[key][0] or PROPERTIES[self.db][key][0]
+
+    def flexible(self, key):
+        return key not in self.explicit and PROPERTIES[self.db][key][1] in FLEX
+
+    def adapt(self, live_properties):
+        """Takes the types of the select family from the database itself (a data source's `properties`, or the
+        `properties` of one of its pages): a Status that is a `status` there is written as one."""
+        for key, (name, kind) in list(self.props.items()):
+            found = (live_properties or {}).get(name) if name else None
+            if found and self.flexible(key) and found.get("type") in FLEX:
+                self.props[key] = (name, found["type"])
 
     def enabled(self):
         return [k for k, (name, _) in self.props.items() if name is not None]
@@ -235,6 +259,8 @@ class Db:
                 return self._empty(kind)
             raise SchemaError(f"{self._where(key)} expects a property named '{name}': not in the page's "
                               f"properties ({', '.join(sorted(props))}). Rename it in `names` or run notion_check.py")
+        if self.flexible(key) and prop.get("type") in FLEX:
+            return self._family(key, prop)
         if prop.get("type") != kind:
             raise SchemaError(f"{self._where(key)}: '{name}' is {prop.get('type')} in Notion but configured as "
                               f"{kind}. Set its type in `names` or run notion_check.py")
@@ -250,6 +276,13 @@ class Db:
         if kind == "checkbox":
             return bool(value)
         return value or ""
+
+    def _family(self, key, prop):
+        """A select, status or multi_select value, in the shape the key's default type has."""
+        value = prop[prop["type"]]
+        names = [o["name"] for o in value] if prop["type"] == "multi_select" else [(value or {}).get("name", "")]
+        names = [n for n in names if n]
+        return names if PROPERTIES[self.db][key][1] == "multi_select" else ", ".join(names)
 
     @staticmethod
     def _empty(kind):
@@ -294,6 +327,8 @@ class Db:
                 found.append(f"key '{key}': no property named '{name}' (set names.{self.db}.properties.{key})")
                 missing = True
                 continue
+            if self.flexible(key) and prop["type"] in FLEX:
+                kind = prop["type"]
             if prop["type"] != kind:
                 found.append(f"key '{key}': '{name}' is {prop['type']} in Notion, configured as {kind} "
                              f"(set names.{self.db}.properties.{key}.type)")
@@ -301,7 +336,7 @@ class Db:
             if options and kind in ("select", "status", "multi_select") and (self.db, key) not in OPEN_GROUPS:
                 have_options = {o["name"] for o in prop[kind]["options"]}
                 for canonical, option in self.groups.get(key, {}).items():
-                    if option not in have_options:
+                    if option not in have_options and (self.db, key, canonical) not in OPTIONAL_OPTIONS:
                         found.append(f"key '{key}': option '{option}' (for '{canonical}') is not among '{name}' "
                                      f"options ({', '.join(sorted(have_options))}); set names.{self.db}.options.{key}.{canonical}")
         if missing:

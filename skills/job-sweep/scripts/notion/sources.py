@@ -179,17 +179,18 @@ def pull(out_path):
         f"# {names.text('title')}",
         "",
         names.text("mirror_note").format(
-            date=today, activation=names.name("activation"), on=opt("activation", "on"),
-            frequency=names.name("frequency"), last_run=names.name("last_run"), status=names.name("status"),
-            notes=names.name("notes")),
+            date=today, activation=names.label("activation"), on=opt("activation", "on"),
+            frequency=names.label("frequency"), last_run=names.label("last_run"), status=names.label("status"),
+            notes=names.label("notes")),
         "",
         f"## {names.text('search')}",
         "",
         intro,
         "",
     ]
-    heads = [names.name(k) for k in ("name", "activation", "type", "access", "category", "region", "frequency",
-                                     "last_run", "how", "notes", "script")] + ["id"]
+    columns = [k for k in ("name", "activation", "type", "access", "category", "region", "frequency", "last_run",
+                           "how", "notes", "script") if names.name(k)]
+    heads = [names.name(k) for k in columns] + ["id"]
     for status in order + sorted({r["status"] for r in items} - set(order)):
         group = [r for r in items if r["status"] == status]
         if not group:
@@ -198,9 +199,9 @@ def pull(out_path):
                   "| " + " | ".join(heads) + " |",
                   "|" + "---|" * len(heads)]
         for r in group:
-            name = f"[{r['name']}]({r['url']})" if r["url"] else r["name"]
-            cells = [name, r["activation"], r["type"], r["access"], r["category"], r["region"], r["frequency"],
-                     r["last_run"], r["how"], r["notes"], names.text("script_yes") if r["script"] else "", r["id"]]
+            cell = dict(r, name=f"[{r['name']}]({r['url']})" if r["url"] else r["name"],
+                        script=names.text("script_yes") if r["script"] else "")
+            cells = [cell[k] for k in columns] + [r["id"]]
             lines.append("| " + " | ".join(c.replace("|", "\\|").replace("\n", " ") for c in cells) + " |")
         lines.append("")
 
@@ -358,7 +359,7 @@ def plain(prop):
     value = prop.get(kind)
     if kind in ("title", "rich_text"):
         return "".join(t.get("plain_text") or t.get("text", {}).get("content", "") for t in value)
-    if kind == "select":
+    if kind in ("select", "status"):
         return (value or {}).get("name", "")
     if kind == "multi_select":
         return sorted(o["name"] for o in value)
@@ -411,6 +412,8 @@ def push(file, dry=False):
     updates = json.load(open(file))
     by_name = None
     current = {p["id"]: p for p in rows()}
+    if current:
+        names.adapt(next(iter(current.values()))["properties"])
     edited = {k: p["last_edited_time"] for k, p in current.items()}
     jobs, unchanged = [], 0
     for u in map(localize, updates):

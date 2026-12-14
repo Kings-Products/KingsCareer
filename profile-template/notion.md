@@ -34,11 +34,16 @@ posting without an Application is one saved for someone else — that's how the 
 If you duplicated the plugin's Notion template, this is all you fill in. Copy each database's data source
 id (its `collection://` value) to the place in the last column, then check the link:
 
-| Database | Id goes in | Read by |
+| Database | Id goes in | What the id is for, and who reads it |
 |---|---|---|
-| Opportunities | `notion.json` → `data_sources.opportunities`, and the table above | the Notion scripts and the agents |
-| Sources | `notion.json` → `data_sources.sources`, and the table above | `sources.py` (only when sources live in Notion) |
-| Applications · Processes · Meetings · Contacts | the table above | the agents, through the Notion connector |
+| Opportunities | `notion.json` → `data_sources.opportunities`, and the table above | The sweep's scripts (index, dedupe, page creation) and the opportunity agents |
+| Sources | `notion.json` → `data_sources.sources`, and the table above | `sources.py` (pull, push, run), only when sources live in Notion |
+| Applications | the table above | `opportunity-writer`, `inbox-triage`, `reply-drafter` and `job-apply`, through the Notion connector |
+| Processes · Meetings · Contacts | the table above | `process-log` and its agents, through the Notion connector, when you track processes |
+
+`notion_check.py` checks the first two only: they are the ones the scripts read and write. The other four are
+used by agents through the connector, and nothing in the plugin reads their properties by name, so they are
+not checked; a wrong id shows up when an agent first opens the database.
 
 ```
 python3 <plugin>/skills/job-sweep/scripts/notion/notion_check.py
@@ -46,7 +51,8 @@ python3 <plugin>/skills/job-sweep/scripts/notion/notion_check.py
 
 It only reads: for each database with an id it compares the property names, types and options below with the
 live database and lists what is missing (exit 1), or prints `ok`. An empty or `<placeholder>` id is "not set",
-and that database is skipped. With the template as it is, nothing else needs configuring.
+and that database is skipped. With the template as it is, nothing else needs configuring. A `status`, `select` or
+`multi_select` column is accepted in whichever of the three it is in your database.
 
 ## Your own names (scripts)
 
@@ -192,7 +198,7 @@ evidence.
 | Property | Rule |
 |---|---|
 | Title | `<Company> → <Role as the posting writes it>`. A company name that is a domain is written without the TLD (Notion turns domains into links). Two postings with the same title keep the same title; the properties tell them apart |
-| Company | Company name; a staffing agency adds `(staffing; client not named)` or the client. A post that names no company → the author's current company when it can be read; otherwise `Not named` |
+| Company | Company name; a staffing agency adds `(staffing; client not named)` or the client. A post that names no company → the author's current company when it can be read; otherwise the Names table's `not recorded` value (the sweep's duplicate check reads it as "no company named") |
 | Link | The posting URL (ATS, careers page or `linkedin.com/jobs/view/<id>`). Empty when there's only a post |
 | Post | The LinkedIn post the role came from, when there is one |
 | E-mail | Contact e-mail for applying, published in the posting or the post. Not accessibility or support addresses |

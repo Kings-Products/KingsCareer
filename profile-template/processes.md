@@ -4,8 +4,7 @@
 <!-- With `Pipeline format: notion` the processes live in the Notion database instead (notion.md). -->
 
 A selection process is an application that moved past the first screen: a person talked to you, or a test
-was set. Each one has **one file** in the folder named by the index's **Processes folder** (default
-`processes/`), called `<company-slug>.md` (`<agency>-<client>.md` through an agency). The file must always
+was set. Each one has **one file** in the folder named by the index's **Processes folder** (the template's value is `processes/`), called `<company-slug>.md` (`<agency>-<client>.md` through an agency). The file must always
 tell the truth: what phase, what was said about money and contract, what you still owe, what happened when.
 
 Read by `process-log` and its agents (`process-analyst` decides and writes the file, `history-keeper` writes the

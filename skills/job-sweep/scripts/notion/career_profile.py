@@ -43,7 +43,15 @@ def data_source(name):
     return found
 
 
+_SCHEMAS = {}
+
+
 def schema(db):
-    """The names, types, options and texts of one database: the template's, with the profile's overrides."""
+    """The names, types, options and texts of one database: the template's, with the profile's overrides. One
+    object per profile and database, so a type learned from the live database (`adapt`) holds for the whole run."""
     from notion_schema import Db
-    return Db(db, notion_config().get("names"))
+    names = notion_config().get("names")
+    key = (db, profile_dir(), json.dumps(names, sort_keys=True))
+    if key not in _SCHEMAS:
+        _SCHEMAS[key] = Db(db, names)
+    return _SCHEMAS[key]

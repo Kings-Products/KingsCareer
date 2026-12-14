@@ -78,7 +78,7 @@ class DefaultsTest(ProfileCase):
         self.assertEqual(target_rule.load().country("USA"), "United States")
 
     def test_built_in_role_words(self):
-        target = Target()
+        target = Target({"dev_only": "yes"})
         self.assertFalse(target.is_target_role("QA Engineer"))
         self.assertFalse(target.is_target_role("Head of Sales"))
         self.assertTrue(target.is_target_role("Software Engineer"))

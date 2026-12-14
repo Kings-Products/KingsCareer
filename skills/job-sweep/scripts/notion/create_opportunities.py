@@ -33,6 +33,14 @@ from notion_schema import normalize_card  # noqa: E402
 import target_rule  # noqa: E402
 
 DRY = False
+LIVE = None   # the data source's properties, set by main: types of the select family are written as they are there
+
+
+def names_of_opportunities():
+    names = schema("opportunities")
+    if LIVE:
+        names.adapt(LIVE)
+    return names
 
 
 def countries_of(names):
@@ -75,7 +83,7 @@ def links_section(rows, texts):
 
 
 def properties(card):
-    names = schema("opportunities")
+    names = names_of_opportunities()
     today = datetime.date.today().isoformat()
     # Every title is "Company → Role": the duplicate check keys the company on that prefix.
     title = card["title"] if "→" in card["title"] or not card.get("empresa") else f"{card['empresa']} → {card['title']}"
@@ -130,7 +138,7 @@ def previous_line(card, texts):
 
 
 def create(card):
-    texts = schema("opportunities")
+    texts = names_of_opportunities()
     children = [heading(texts.text("overview")), paragraph(card.get("overview") or "")]
     if previous_line(card, texts):
         children.insert(0, previous_line(card, texts))
@@ -168,7 +176,7 @@ def create(card):
 
 
 def merge(card):
-    names = schema("opportunities")
+    names = names_of_opportunities()
     target = card["merge_into"]
     where = card.get("local") or ", ".join(card.get("pais") or []) or "-"
     if DRY:
@@ -186,7 +194,8 @@ def merge(card):
     props = names.payload("checked_on", datetime.date.today().isoformat())
     if new:
         props.update(names.payload("country", countries + new))
-    api(f"/v1/pages/{target}", "PATCH", {"properties": props})
+    if props:
+        api(f"/v1/pages/{target}", "PATCH", {"properties": props})
     return {"id": target, "url": page["url"], "merged": True}
 
 
@@ -222,7 +231,10 @@ def main():
     DRY = "--dry-run" in sys.argv
     run = sys.argv[1]
     if not DRY:
-        problems = schema("opportunities").problems(live_properties(), options=False)
+        live = live_properties()
+        global LIVE
+        LIVE = live["properties"]
+        problems = names_of_opportunities().problems(live, options=False)
         if problems:
             raise SystemExit("opportunities database does not match the configured names (run notion_check.py):\n  "
                              + "\n  ".join(problems))

@@ -28,13 +28,13 @@ class CheckTest(unittest.TestCase):
     def test_missing_wrong_type_and_missing_option_are_listed(self):
         source = matching("opportunities")
         del source["properties"]["Company"]
-        source["properties"]["Status"] = {"type": "status", "status": {"options": [{"name": "Active"}]}}
+        source["properties"]["Link"] = {"type": "rich_text", "rich_text": {}}
         source["properties"]["Model"]["select"]["options"] = [{"name": "Remote"}]
         lines, ok = notion_check.check({OPP_ID: source}.get, {"opportunities": OPP_ID}, only=["opportunities"])
         text = "\n".join(lines)
         self.assertFalse(ok)
         self.assertIn("key 'company': no property named 'Company'", text)
-        self.assertIn("key 'status': 'Status' is status in Notion, configured as select", text)
+        self.assertIn("key 'link': 'Link' is rich_text in Notion, configured as url", text)
         self.assertIn("option 'Hybrid' (for 'hybrid')", text)
         self.assertIn("the properties in Notion are:", text)
 

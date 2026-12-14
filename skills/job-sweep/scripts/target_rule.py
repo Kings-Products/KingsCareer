@@ -5,7 +5,7 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 | Other-stack terms   | `android`, `kotlin`         words of other stacks: a title with one and no target term is dropped |
 | Excluded terms      | `flutter`, `react native`   a title with one of these is dropped even with a target term |
 | Ambiguous terms     | `SWIFT: ios, mobile, app`   an upper-case term that only counts with one of these words |
-| Development roles only | `yes` / `no`              `no` skips the built-in role-word checks (a non-engineering target) |
+| Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks (default with target terms), `no` skips them |
 | Summary language    | `English`                   language of the cards' overview and restriction lines |
 | Country aliases     | `USA, US -> United States; UK -> United Kingdom`   spellings folded into one Country option |
 
@@ -76,7 +76,8 @@ class Target:
         self.include = _terms(rows.get("include"))
         self.other = _terms(rows.get("other"))
         self.exclude = _terms(rows.get("exclude"))
-        self.dev_only = rows.get("dev_only", "yes").lower() != "no"
+        # The role-word checks are for a stack target: with nothing configured nothing is dropped.
+        self.dev_only = rows["dev_only"].lower() == "yes" if "dev_only" in rows else bool(self.include)
         self.language = rows.get("language", "English")
         self.ambiguous = {}
         for part in re.split(r";", rows.get("ambiguous", "").replace("`", "")):
@@ -119,8 +120,19 @@ class Target:
         return self.aliases.get(name.strip(), name.strip())
 
 
+WARNED = set()
+
+
 def load():
-    return Target(read_rows(os.path.join(profile_dir(), "rules.md")))
+    path = os.path.join(profile_dir(), "rules.md")
+    rows = read_rows(path)
+    missing = [label.title() for label, key in (("target terms", "include"), ("other-stack terms", "other"),
+                                                  ("excluded terms", "exclude")) if key not in rows]
+    if "include" not in rows and path not in WARNED:
+        WARNED.add(path)
+        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). The scripts filter no "
+              "stack until Target terms is set; nothing else is stopped.", file=sys.stderr)
+    return Target(rows)
 
 
 def filter_results(results, target):
