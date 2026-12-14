@@ -30,6 +30,8 @@ jobs:
         evals/**
         .claude-plugin/**
       eval-max-cost-usd: '10'
+      # The default judge (the smallest model) failed correct answers; a wrong red blocks the merge.
+      eval-judge-model: sonnet
     secrets:
       private-names: ${{ secrets.PRIVATE_NAMES }}
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

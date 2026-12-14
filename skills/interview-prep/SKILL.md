@@ -1,6 +1,6 @@
 ---
 name: interview-prep
-description: Prepares the candidate for a technical test, an AI-driven screening, a recorded answer or an interview — likely topics from the posting, STAR stories with numbers from the profile, a script for a timed audio or video answer, and the platform's rules. Use when the user says "I have a test on <platform>", "prepare me for", "what will they ask", "write a script for this audio". ALWAYS use it before writing any answer to an interview, screening or test question, also when one is live and the user wants text to paste ("write my full answer", "answer this screening question"). Prepares only: never takes a test, answers a screening or records in the user's place.
+description: Prepares the candidate for a technical test, an AI-driven screening, a recorded answer or an interview — likely topics from the posting, STAR stories with numbers from the profile, a script for a timed audio or video answer, and the platform's rules. Use when the user says "I have a test on <platform>", "prepare me for", "what will they ask", "write a script for this audio". ALWAYS use it before writing any answer to a question of an interview, a test or an AI screening (not the questions of an application form), also when one is live and the user wants text to paste ("write my full answer", "answer this screening question"). Prepares only: never takes a test, answers a screening or records in the user's place.
 ---
 
 # Interview prep
