@@ -233,6 +233,26 @@ The skills hand the heavy work to agents with narrow tools:
 - Take a test or an interview in your place
 - Get around a site's login, paywall or bot challenge
 
+## Risks
+
+The plugin works through your logged-in browser and runs code on your machine. Know what that means:
+
+- **LinkedIn can restrict your account.** Automating invitations, messages or page reads goes against
+  LinkedIn's terms of use; it limits or restricts accounts that do it, and this plugin uses the web app
+  and an internal API with your session. Weekly caps and pauses reduce the chance, they don't remove it.
+- **Reading a profile counts as a visit.** The person sees it. `linkedin-outreach` avoids opening profiles;
+  `source-discovery` reads recruiters' profiles in batches, so it is off until your rules turn it on.
+- **Other sites have terms of use too.** Scraping, auto-filling forms or creating sign-ups can break
+  them. A site may block your IP or your account; you answer for what runs in your name.
+- **Source scripts run with your access.** A script written from a web page is code. The runner executes
+  it only after you approved its exact content (`sources_run.py pending`, `show`, `approve`), and a
+  changed script waits for you again. That protects against code nobody read; it is not a sandbox: an
+  approved script can read your files and use your network and your sessions. With a Notion sources
+  database, anyone who can edit it can write a script, so approve only what you read. Scheduled runs
+  never approve; their permission rules are in [`schedules/README.md`](schedules/README.md).
+- **Pre-filled forms and sent messages are real.** Read the rules that make the plugin ask first, and
+  keep them.
+
 ## CI and releases
 
 - One workflow, `pr.yml`, runs on a pull request: `Verify` (title check, `claude plugin validate --strict`, lint, unit tests, workflow audit), then `Eval`, then `Result`, the only required check. A draft PR runs nothing; marking it ready for review starts the run. The PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).

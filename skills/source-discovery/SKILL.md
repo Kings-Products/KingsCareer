@@ -20,6 +20,12 @@ recruiters (connections) ─► every employer ─► dedupe (profiles, log, sou
 | Dedupe and keep the log | `scripts/discovery_log.py` — never by hand | None |
 | Careers listing and access method | `source-check` → `source-validator` in batches | `curl` only |
 
+Reading profiles is how LinkedIn counts a visit, and automated reading can get the account
+restricted, so this skill reads them only when the profile's rules say so: `rules.md` → Discovery →
+*Read LinkedIn profiles to discover sources* must be `yes`. `no` → stop and say it is off. Empty or
+missing → ask the user once, say the risk in one sentence, and write the answer there; never start a
+batch before it is `yes`.
+
 ## 1. Load
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
@@ -54,13 +60,13 @@ search — ask for it when the profile points to one.
 python3 -I scripts/discovery_log.py people "$LOG" search-*.json --out pending.json
 ```
 
-`pending.json` holds everyone not read yet. A batch is **50 recruiters** unless the user says
-otherwise; prefer headlines about tech recruiting and the user's target regions, and vary the
+`pending.json` holds everyone not read yet. A batch is **20 recruiters** (`rules.md` → Discovery →
+*Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about tech recruiting and the user's target regions, and vary the
 employers (five people from the same company read the same companies).
 
 ## 3. Experience — every employer
 
-Groups of ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, in parallel. Each reader
+Groups of up to ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, in parallel. Each reader
 records **every** employer of the recruiter (not only the current one), with role, dates and
 whether the role was recruiting. Opens nothing but the experience pages.
 

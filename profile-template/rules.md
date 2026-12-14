@@ -47,6 +47,13 @@ What a posting must be, or must not be, for the plugin to act on it:
 | Invitation quota spent | e.g. `visit the person's profile and queue the invitation` / `just queue it` |
 | Withdraw pending invitations older than | e.g. `2 months` · visit the profile first: `yes` / `no` |
 
+## Discovery
+
+| Rule | Value |
+|---|---|
+| Read LinkedIn profiles to discover sources (`source-discovery`) | `no` (default) / `yes` — each profile read counts as a visit and automated reading can restrict the account; empty → the skill asks once and writes the answer here |
+| Recruiters per discovery batch | `20` (default; the skill reads at most this many when the rule above is `yes`) |
+
 ## Applications
 
 | Rule | Value |
