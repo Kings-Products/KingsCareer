@@ -70,7 +70,8 @@ what the runs do:
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py export *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py check *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py report *)",
-      "Bash(python3 -I <plugin>/lib/linkedin_pause.py *)",
+      "Bash(python3 -I <plugin>/lib/linkedin_pause.py status)",
+      "Bash(python3 -I <plugin>/lib/linkedin_pause.py write *)",
       "ClaudeInChromeDomain(www.linkedin.com)", "ClaudeInChromeDomain(boards.greenhouse.io)",
       "ClaudeInChromeDomain(jobs.lever.co)", "ClaudeInChromeDomain(jobs.ashbyhq.com)"
     ]
@@ -90,7 +91,13 @@ what the runs do:
     changed script waits for you: `python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending
     --scripts <folder>`, then `show` and `approve` in your own terminal or session. Until then an agent
     reads that source.
+  - **`linkedin_pause.py` has two rules, `status` and `write *`**, and nothing wider: the file it writes is the
+    index's **LinkedIn pause file** (read from the profile, never passed on the command line), and `write`
+    refuses to replace a file that does not start with a date. A rule with `*` after the script would also
+    allow `--file <any path> write <text>`.
   - With script approval on `automatic` (`rules.md` → Discovery), add the `check` and `approve` rules too.
+    `automatic` approves **every** script in the scripts folder, including the ones a pull brings from a Notion
+    database someone else can edit: use it only when you are the only one who edits that database.
   - **`check` is not in the list**, because it runs a script nobody approved. A scheduled run stores a
     script untested and leaves it pending.
   - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session

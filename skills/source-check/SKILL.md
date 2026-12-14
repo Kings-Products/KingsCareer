@@ -81,25 +81,29 @@ leads went to the queue.
 
 ## 3c. Run the queue
 
-When asked to process the queue, or as a scheduled job:
+When asked to process the queue, or as a scheduled job (which never asks a question):
 
 1. List the queue folder (not `failed/`). Files in `<queue>/results/` are a run that stopped before
-   recording: record them first (step 4). No lead files → say so in one line and stop.
-2. Open the **anchor tab** (above) and launch one `source-validator` per lead, as a `SOURCE` (name,
-   `careers_url` or website, `tried` as what the caller already knows), **up to 4 at a time**, each
-   in its own tab; launch the next as one returns.
-3. As each returns, write its entry (§4) to `<queue>/results/<lead file name>` — one file per lead,
-   so the run's progress is a count of files, the same way a sweep's is. Besides the entry's keys it
-   carries `wants_script` (true when the source goes **on** through an API, a feed or a page, §4b).
-   A validator that errored or wrote nothing leaves no file and its lead gets `attempts` + 1; at 3
-   attempts the lead moves to `<queue>/failed/` and the report names it.
-4. Record the entries once, at the end (§4: the command and the pull), then set `"recorded": true`
-   in each file, **with the script of every source recorded on (§4b), in this same run** — a queue
-   run that records sources and leaves their scripts "for a next run" leaves them to the agents in
-   every sweep. After the script set `"script": true` in the file of each source that got one.
-   Only when all of it is done delete the lead files and `results/` — a stop before this point loses
-   nothing. A scheduled run stores the scripts and leaves them **pending approval** (§4b): it never
-   approves one and never `check`s one, and the report names them for the user.
+   recording: record them first (step 3). No lead files and no results → say so in one line and stop.
+2. **Validate.** Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
+   validators in batches of ~20 leads each (`LEADS`), then the browser pass only for the leads that pass
+   left as `needs-browser`, one `SOURCE` per validator, **up to 4 at a time**, each in its own tab.
+   With ~20 or fewer, one validator per lead as a `SOURCE`, the same 4 at a time. The prompt names the
+   results folder: **the validator writes `<queue>/results/<lead file name>` itself, as soon as each lead
+   ends**, with the entry (§4) and `wants_script` (true when the source goes **on** through an API, a feed
+   or a page, §4b). When a validator returns, check that the files exist; its message is never the
+   record. A lead with no file gets `attempts` + 1, and at 3 attempts it moves to `<queue>/failed/` and
+   the report names it.
+3. **Record after each batch, not once at the end**: the entries of the files that batch wrote, through §4
+   (the command and the pull), each with **its script (§4b) in this same run** — a source recorded on
+   and left without its script is read by an agent in every sweep. Set `"recorded": true` and then
+   `"script": true` in its result file as each step is done, and delete **its lead file** right after
+   (a lead that arrived during the run has no result and stays for the next one). The result files stay
+   until the end of the run, so the progress counts below stay true; delete `results/` only when every
+   result is recorded. A scheduled run stores the scripts and leaves them **pending approval** (§4b): it
+   never approves one and never `check`s one, and the report names them for the user.
+4. A run never ends with validated leads unrecorded, unless it is out of time: then `results/` stays as
+   it is and the next run starts by recording it (step 1), and the report says how many wait.
 
 **Progress.** A profile that shows the run's progress (the sweep's phases in a Notion page) counts
 these files: leads in `<queue>/*.json`, results in `<queue>/results/`, `wants_script`, `script` and
@@ -210,7 +214,7 @@ Cases met, so they aren't repeated:
 
 | What happened | What it cost | Right move |
 |---|---|---|
-| A queue run recorded 19 API and page sources and wrote "the scripts can be written in a next run" | Each one read by an agent on every sweep | Scripts in the same run (§3c step 4) |
+| A queue run recorded 19 API and page sources and wrote "the scripts can be written in a next run" | Each one read by an agent on every sweep | Scripts in the same run (§3c step 3) |
 | With approval on `ask`, an unattended run approved the script it had just written | Code from a web page ran in every sweep with the user's access, nobody having read it | Store it pending; only the user approves |
 | Sources recorded before scripts existed were never revisited | 10 sources on agents for weeks | A revalidation lists every on source without a script and writes them |
 | A source recorded as browser whose `how` already described a Workday or Greenhouse API call | Browser agent for a one-line `ats_list` | Access follows the method that works, and the method gets its script |

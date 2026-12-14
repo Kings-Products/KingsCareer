@@ -107,6 +107,27 @@ class Commands(QueueCase):
         self.assertIn("skipped", err)
         self.assertEqual(len(self.fake.pages), 1)
 
+    def test_with_a_page_the_duplicate_check_compares_the_page_not_the_title(self):
+        self.add(ROLE)
+        again = self.add({**ROLE, "page": OPP_B, "link": "https://careers.example.com/jobs/2"})
+        self.assertEqual(len(again), 1)
+        self.assertEqual(len(self.fake.pages), 2)
+
+    def test_without_a_page_a_closed_application_with_the_same_title_does_not_block(self):
+        nopage = {k: v for k, v in ROLE.items() if k != "page"}
+        (pid,) = self.add(nopage)
+        self.assertIn("skipped", self.run_cmd("add", json.dumps(nopage))[1])
+        self.run_cmd("set", pid, "Closed")
+        self.assertEqual(len(self.add(nopage)), 1)
+        self.assertEqual(len(self.fake.pages), 2)
+
+    def test_a_role_without_a_link_stops_with_a_clear_message_before_writing(self):
+        bad = {k: v for k, v in ROLE.items() if k != "link"}
+        with self.assertRaises(SystemExit) as stop:
+            self.run_cmd("add", json.dumps([{**ROLE, "title": "Other"}, bad]))
+        self.assertIn("has no link", str(stop.exception))
+        self.assertEqual(self.fake.pages, {})
+
     def test_add_takes_inline_json_a_file_and_a_run_file(self):
         self.run_cmd("add", json.dumps({"title": "A → B", "link": "https://x.example.com/1", "channel": "email"}))
         path = os.path.join(self.tmp, "run.json")

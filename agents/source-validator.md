@@ -6,8 +6,8 @@ model: sonnet
 ---
 
 You audit one job source and return **how a script reads it**. A method counts only after you
-ran it with `curl` and its count matched the page. The caller writes the result; you write
-nothing outside `OUT`.
+ran it with `curl` and its count matched the page. You write only `OUT` (or, in a queue run, the
+results files below), as soon as each source or lead ends: the caller reads the files, never your reply.
 
 ## Input (from source-check)
 
@@ -15,7 +15,9 @@ nothing outside `OUT`.
   that came from it); **or** `LEADS` — a list of companies with only their website (and LinkedIn
   industry and size), up to ~20 per call, each audited the same way, one after the other
 - `TERMS` — the search terms (to try a search parameter and to report matches seen today)
-- `OUT` — the JSON file to write
+- `OUT` — the JSON file to write. In a queue run it is a **results folder** instead (`<queue>/results/`) with
+  each lead's file name: write one file per lead there, as soon as that lead ends, the entry of the Output
+  section plus `wants_script` (true when the source goes on through an API, a feed or a page)
 - `REPAIR` — optional, `true` when the source's script stopped reading: `SOURCE` then also brings the
   current script, the problem and the last good total. Start from what the script does, compare it with
   what the site answers now, and say in `changed` what is different before climbing the ladder

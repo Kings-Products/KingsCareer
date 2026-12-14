@@ -106,6 +106,36 @@ class ScriptApprovalSetting(unittest.TestCase):
         for rel in ("schedules/source-repair.md", "schedules/source-queue.md", "schedules/README.md"):
             self.assertIn("`automatic`", (ROOT / rel).read_text(), rel)
 
+    def test_automatic_says_it_approves_every_script_including_a_shared_database(self):
+        for rel in ("profile-template/rules.md", "skills/job-sweep/script-contract.md", "schedules/README.md", "README.md"):
+            text = " ".join(read(rel).split())
+            with self.subTest(file=rel):
+                self.assertIn("someone else can edit", text)
+                self.assertIn("only one who edits", text)
+        self.assertIn("`ask` (default", read("profile-template/rules.md"))
+
+
+class UpgradeFrom130(unittest.TestCase):
+    def test_a_row_of_a_removed_catalog_method_goes_to_source_check_and_the_report_says_so(self):
+        sweep = " ".join(read("skills/job-sweep/SKILL.md").split())
+        self.assertIn("catalog method that no longer exists", sweep)
+        self.assertIn("source-check", sweep[sweep.index("catalog method that no longer exists"):][:500])
+        self.assertIn("the report says", sweep)
+        self.assertIn("Upgrading from 1.3.0", read("README.md"))
+
+
+class QueueRun(unittest.TestCase):
+    def test_validators_write_their_results_and_the_run_records_after_each_batch(self):
+        skill = " ".join(read("skills/source-check/SKILL.md").split())
+        part = skill[skill.index("## 3c. Run the queue"):skill.index("## 4. Record")]
+        for text in ("writes `<queue>/results/<lead file name>` itself", "never the record",
+                     "Record after each batch, not once at the end", "delete **its lead file**",
+                     "never ends with validated leads unrecorded", "`wants_script`", "`recorded`"):
+            self.assertIn(text, part)
+        self.assertNotIn("Record the entries once, at the end", part)
+        self.assertIn("results folder", read("agents/source-validator.md"))
+        self.assertIn("Write", read("agents/source-validator.md").split("---")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

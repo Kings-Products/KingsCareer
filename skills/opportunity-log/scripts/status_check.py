@@ -12,8 +12,9 @@
            record is never exported, so it is never touched.
   check    One verdict per record, written as it is decided (a second run skips the records already in the file):
              open        the posting answers with its content, or the ATS's API lists it
-             closed      positive evidence only: an HTTP 404/410 from the posting or its ATS API, a "no longer
-                         accepting applications" phrase in its text, a redirect from a deep link to a list page
+             closed      positive evidence only: an HTTP 404/410 from the posting or its ATS API, a full sentence about the job ("this job
+                         is no longer accepting applications") in its text, a redirect from a deep link to a list page
+                         that no longer shows the role
              expired     a record that is only a LinkedIn post (no posting link), 21+ days after it was posted
              unverified  anything else: a login wall, a challenge page, a 403/429, an empty shell. Never a
                          reason to close, and never worked around
@@ -24,8 +25,8 @@
   report   The markdown summary, its first line `Summary: <n> checked · <x> closed · <y> unconfirmed`.
 
 Notion names (properties, options) come from `notion_schema.py`, so a profile with its own names works.
-LinkedIn: with the pause file set for today (`lib/linkedin_pause.py`) its links are left unverified; after
-three refusals in a row the script stops asking LinkedIn and writes the pause.
+LinkedIn: with the pause file set for today (`lib/linkedin_pause.py`) its links are left unverified; the first
+refusal (429, 401/403/999 or a login wall, even one answered with 200) writes the pause and stops asking.
 Python 3.9+, standard library only (`curl` for the requests, `ntn` for Notion).
 """
 import argparse
@@ -51,16 +52,26 @@ import linkedin_pause  # noqa: E402
 from career_profile_path import profile_dir  # noqa: E402
 
 UA = "Mozilla/5.0 (compatible; kings-career-status-check)"
-CLOSED_PHRASES = [
-    "no longer accepting", "position has been filled", "job has expired", "this job has expired",
-    "posting has expired", "listing has expired", "has expired", "no longer available", "no longer open",
-    "this job is no longer", "job posting is no longer", "position is no longer", "role is no longer",
-    "has been closed", "this job is closed", "job is closed", "applications closed", "applications are closed",
-    "not accepting applications", "no longer active", "job not found", "position not found",
-    "posting not found", "no longer hiring", "this position has been", "job listing is no longer",
-    "job has been removed", "posting has been removed", "no longer posted", "page you are looking for"]
-# Too general to close a record on their own (a cookie notice, a related job): they count only when the page no
-# longer shows the role's title.
+# Full sentences about this job: they close a record even when the role's title is still on the page.
+STRONG_PHRASES = [
+    "this job is no longer accepting applications", "this position is no longer accepting applications",
+    "this role is no longer accepting applications", "this position has been filled", "this job has been filled", "this vacancy has been filled",
+    "this job has expired", "this job posting has expired", "this posting has expired", "this listing has expired",
+    "this job is no longer available", "this position is no longer available", "this role is no longer available",
+    "this job posting is no longer available", "this job listing is no longer available", "this position is no longer open",
+    "this job is closed", "this job has been closed", "this position has been closed", "this job has been removed"]
+# Loose fragments also occur in ordinary text ("no longer accepting applications by e-mail", a cookie notice, a
+# related job): they close a record only when the page no longer shows the role's title; with the title there they
+# leave it unverified.
+LOOSE_PHRASES = [
+    "no longer accepting", "position has been filled", "job has expired", "posting has expired", "listing has expired",
+    "has expired", "no longer available", "no longer open", "this job is no longer", "job posting is no longer",
+    "position is no longer", "role is no longer", "has been closed", "job is closed", "applications closed",
+    "applications are closed", "no longer active", "job not found", "position not found", "posting not found",
+    "no longer hiring", "job listing is no longer", "job has been removed", "posting has been removed",
+    "no longer posted", "page you are looking for"]
+CLOSED_PHRASES = STRONG_PHRASES + LOOSE_PHRASES
+# The loosest of all (a session notice, a related job): with the title on the page they count for nothing.
 GENERIC_PHRASES = {"has expired", "no longer available", "no longer open", "no longer active", "page you are looking for"}
 CHALLENGE = ["just a moment", "cf-chl", "attention required", "enable javascript and cookies", "captcha",
              "access denied", "verify you are human", "checking your browser"]
@@ -69,7 +80,10 @@ STOP_WORDS = set("the and for with senior sr jr lead staff principal engineer de
 POST_ONLY = re.compile(r"linkedin\.com/(?:posts/|feed/update/|pulse/)", re.I)
 THROTTLE = {"linkedin": 2.0}
 _next, _lock = {}, threading.Lock()
-linkedin_refusals = [0]
+# A job board's JSON API (Ashby lists every posting in one answer) can be several MB; a page never needs that much.
+PAGE_LIMIT, JSON_LIMIT = 2_500_000, 20_000_000
+linkedin_refused = [False]  # kept in memory too: a pause file that can't be written must not mean asking again
+WALL = ("authwall", "uas/login", "checkpoint/challenge")
 
 
 # ---------------------------------------------------------------- network
@@ -97,12 +111,14 @@ def fetch(url, host=None, tries=2, headers=()):
         if (status in (0, 429) or status >= 500) and attempt == 0:
             time.sleep(5)
             continue
-        return status, final or url, body[:2_500_000]
+        return status, final or url, body[:JSON_LIMIT if body.lstrip()[:1] in ("{", "[") else PAGE_LIMIT]
     return 0, url, ""
 
 
 def text_of(html_text):
     html_text = re.sub(r"(?is)<(script|style|noscript|svg)\b.*?</\1>", "", html_text)
+    # A block boundary becomes a "|", so a sentence's end is still visible once the tags are gone.
+    html_text = re.sub(r"(?i)</?(?:p|div|h[1-6]|li|ul|ol|br|section|article|header|footer|td|tr|title|button)\b[^>]*>", " | ", html_text)
     html_text = re.sub(r"(?s)<[^>]+>", " ", html_text)
     import html as html_lib
     return re.sub(r"\s+", " ", html_lib.unescape(html_text)).lower()
@@ -114,12 +130,29 @@ def role_of(title):
     return title.split("→", 1)[1].strip() if "→" in title else title
 
 
-def title_in(title, text):
+def has_word(text, word):
+    return re.search(r"(?<![a-z0-9+#.])" + re.escape(word) + r"(?![a-z0-9+#])", text) is not None
+
+
+CONDITION = re.compile(r"\b(?:until|once|if|when|after|unless)\b")
+
+
+def whole_sentence(text, at, phrase):
+    """Whether the phrase at `at` is a statement of its own: no until/once/if... before it in its sentence, and the
+    sentence ends right after it ("until this position has been filled", "...is no longer open to agencies" are not)."""
+    start = max(text.rfind(c, 0, at) for c in ".!?|") + 1
+    return not CONDITION.search(text[start:at]) and re.match(r"\s*(?:[.!?|]|$)", text[at + len(phrase):]) is not None
+
+
+def title_in(title, text, strict=False):
+    """The role's whole title on the page, as words; unless `strict`, 70% of its significant words is enough."""
     role = role_of(title).lower()
-    if role in text:
+    if has_word(text, role):
         return True
+    if strict:
+        return False
     words = [w for w in re.findall(r"[a-z0-9+#.]{3,}", role) if w not in STOP_WORDS] or re.findall(r"[a-z0-9]{3,}", role)
-    return bool(words) and sum(w in text for w in words) / len(words) >= 0.7
+    return bool(words) and sum(has_word(text, w) for w in words) / len(words) >= 0.7
 
 
 def api_verdict(status, name):
@@ -162,7 +195,8 @@ def by_api(host, segs, query, get):
         wanted = segs[1].lower()
         for job in jobs:
             if str(job.get("id", "")).lower() == wanted or wanted in str(job.get("jobUrl", "")).lower():
-                return ("open", "Ashby board lists it") if job.get("isListed", True) else ("closed", "Ashby: isListed false")
+                # isListed false only hides the posting from the public list; its direct link still works.
+                return ("open", "Ashby board lists it") if job.get("isListed", True) else ("open", "Ashby has it (isListed false: reachable by direct link only)")
         return "closed", f"Ashby board has {len(jobs)} postings, this one is absent"
     if host.endswith("myworkdaysite.com") and "recruiting" in segs and "job" in segs:
         i = segs.index("recruiting")
@@ -230,21 +264,34 @@ def by_page(record, url, get, phrases):
     text = text_of(body)
     if any(c in text[:3000] for c in CHALLENGE) and len(text) < 4000:
         return "unverified", "challenge page"
-    title_there = title_in(record["title"], text)
+    title_there, loose = title_in(record["title"], text), None
     for phrase in phrases:
-        at = text.find(phrase)
-        if at >= 0 and not (phrase in GENERIC_PHRASES and title_there):
-            return "closed", f"closed phrase '{phrase}': ...{text[max(0, at - 60):at + 80]}..."
+        hits = [m.start() for m in re.finditer(re.escape(phrase), text)]
+        if not hits:
+            continue
+        at = next((h for h in hits if whole_sentence(text, h, phrase)), None) if phrase in STRONG_PHRASES else hits[0]
+        if at is None or (phrase in LOOSE_PHRASES and title_there):
+            if title_there:
+                loose = loose or (phrase if phrase not in GENERIC_PHRASES else None)
+                continue
+            at = hits[0]
+        return "closed", f"closed phrase '{phrase}': ...{text[max(0, at - 60):at + 80]}..."
     old, new = urllib.parse.urlparse(url), urllib.parse.urlparse(final)
     if any(w in new.path.lower() for w in ("login", "signin", "authwall")):
         return "unverified", "login wall"
     old_parts, new_parts = [p for p in old.path.split("/") if p], [p for p in new.path.split("/") if p]
     ids = re.findall(r"[0-9a-f]{8}-[0-9a-f-]{27}|\d{5,}|[A-Za-z0-9]{8,}", old.path)
     if (final.rstrip("/") != url.rstrip("/") and len(old_parts) >= 2 and len(new_parts) <= 1
-            and not any(i in final for i in ids[-1:]) and "linkedin" not in new.netloc):
+            and not any(i in final for i in ids[-1:]) and "linkedin" not in new.netloc
+            and not title_in(record["title"], text, strict=True)):
+        # A list page names roles of its own: a few shared words are no proof that this one is still there.
+        if title_there:
+            return "unverified", f"redirected to a list page that shares words with the title: {final}"
         return "closed", f"redirected to a list page: {final}"
     if "linkedin.com" in new.netloc and re.search(r"/(?:posts|feed|in)/", final):
         return "unverified", "redirects to a LinkedIn post or profile"
+    if title_there and loose:
+        return "unverified", f"title found, but only the loose phrase '{loose}' (not a sentence about this job)"
     if title_there:
         return "open", f"HTTP {status}, title found in the page"
     return "unverified", f"HTTP {status}, title not in the page text (a script-rendered page, or other content)"
@@ -254,29 +301,30 @@ def linkedin_verdict(link):
     found = re.search(r"/jobs/view/(?:[^/]*-)?(\d+)", urllib.parse.urlparse(link).path)
     if not found:
         return "unverified", "a LinkedIn link that is not a job view"
-    if linkedin_pause.read(linkedin_pause.pause_path()):
+    if linkedin_refused[0] or linkedin_pause.read(linkedin_pause.pause_path()):
         return "unverified", "LinkedIn is paused today (pause file)"
-    if linkedin_refusals[0] >= 3:
-        return "unverified", "LinkedIn refused three times: stopped asking"
-    status, _, body = fetch("https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/" + found.group(1), host="linkedin", tries=1)
-    if status in (401, 403, 429, 999):
-        linkedin_refusals[0] += 1
-        if linkedin_refusals[0] >= 3:
-            linkedin_pause.write(linkedin_pause.pause_path(), f"The guest job API refused three times (HTTP {status}) during a status check")
-        return "unverified", f"LinkedIn HTTP {status}"
-    linkedin_refusals[0] = 0
+    status, final, body = fetch("https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/" + found.group(1), host="linkedin", tries=1)
+    low = body.lower()
+    has_title = "top-card-layout__title" in low or "topcard__title" in low
+    # A login wall can come with a 200: it counts as a refusal like a 429 does. The first one stops every later check.
+    if status in (401, 403, 429, 999) or any(w in final for w in WALL) or (not has_title and any(w in low[:2000] for w in WALL)):
+        linkedin_refused[0] = True
+        try:
+            linkedin_pause.write(linkedin_pause.pause_path(), f"The guest job API refused (HTTP {status}) during a status check")
+        except (linkedin_pause.PauseFileError, OSError):
+            pass  # the flag above still stops this run
+        return "unverified", f"LinkedIn refused (HTTP {status}): paused for today"
     if status in (404, 410):
         return "closed", f"LinkedIn guest API HTTP {status}"
     if status != 200:
         return "unverified", f"LinkedIn HTTP {status}"
-    low = body.lower()
     for marker in ("no longer accepting applications", "closed-job"):
         if marker in low:
             return "closed", f"LinkedIn page marker '{marker}'"
-    has_title = "top-card-layout__title" in low or "topcard__title" in low
     if has_title and "apply-button" in low:
         return "open", "LinkedIn page with title and Apply button, no closed marker"
-    return ("closed", "LinkedIn page with a title but no Apply button") if has_title else ("unverified", "LinkedIn page without title markers")
+    return ("unverified", "LinkedIn page with a title but no Apply button (not evidence of a closed job)") if has_title \
+        else ("unverified", "LinkedIn page without title markers")
 
 
 def verdict(record, phrases=CLOSED_PHRASES, get=None, today=None, expire_after=21):

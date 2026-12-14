@@ -29,6 +29,10 @@ From the sources page take:
   plugin's own.
 - **Frequency** and each source's **last run** — or an **activation** column (on / off per source):
   when the page has one, it replaces both (see step 2).
+- A row that points to a **catalog method that no longer exists** (a profile made with 1.3.0 lists catalog sources,
+  such as Himalayas, under "Catalog sources in use"; the catalog now holds only LinkedIn and how to read a board):
+  it is neither swept by guess nor dropped. It goes to [`source-check`](../source-check/SKILL.md) to get a method of
+  its own, as a row of the user's own sources, and the report says which rows were handed over.
 - The sources **on**, the ones **off**, and the user's own (company boards, recruiters' lists, any site
   added with `source-check`).
 
@@ -94,7 +98,7 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 the user approved its exact content (the contract's Approval section); the approvals file is
 `script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
-Seconds to a couple of minutes, no model. Its `script-results.json` holds, per source, the board's
+No model: seconds to a couple of minutes, but a `linkedin_jobs` source can take up to 10 minutes per line (the reader waits between pages), so with one on, run the command in the background and go on with the other steps until it ends. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
@@ -117,6 +121,10 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
 - A source marked `incomplete` answered but could not list the whole board (a very large Workday tenant,
   a failed page): its listed jobs are cards, and the source also goes to a sweeper, which searches it by
   the terms.
+- A source marked `paused` is the exception to all of the above: the LinkedIn reader was refused (or the pause
+  file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
+  repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:
+  the jobs it read before the refusal are cards, and the report lists the source as *LinkedIn paused*.
 - A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
   browser sweepers, as a source without a script. It is not a problem and isn't reported as one.
 

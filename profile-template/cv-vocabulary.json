@@ -2,9 +2,9 @@
   "_comment": "Your CV vocabulary for cv_match.py. Replace the example (a backend engineer) with the terms of your own field. Keep it in your profile folder.",
   "terms": {
     "Python": ["python", "re:py(?:thon)?3"],
-    "Go": ["re:\\bgo(?:lang)?\\b"],
+    "Go": ["golang", "re:(?-i:\\bGo\\b)"],
     "SQL": ["sql", "postgresql", "mysql"],
-    "REST APIs": ["rest", "restful", "rest api"],
+    "REST APIs": ["restful", "rest api", "re:(?-i:\\bREST\\b)"],
     "gRPC": ["grpc"],
     "Docker": ["docker", "containers"],
     "Kubernetes": ["kubernetes", "k8s"],

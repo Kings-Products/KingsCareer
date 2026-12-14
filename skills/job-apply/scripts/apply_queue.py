@@ -5,8 +5,10 @@ and `job-apply` §2 (`add`, `list`, `count`, `set`). With no Notion, the queue f
   apply_queue.py add <file.json | - | JSON>  one role or a list ({"title", "link", "channel", "page", "status"}), or the
                                          run file {"roles": [...]}. `page` = the Opportunities page id; `status` =
                                          Queued (default) or To decide. A role whose opportunity already has an
-                                         application record, or whose title is already there, is skipped and
-                                         named on stderr. Prints the new record ids
+                                         application record is skipped and named on stderr; a role with no `page`
+                                         is skipped when an application with its title is still open (a Closed
+                                         or Rejected one doesn't block it). A role with no `title` or `link` stops
+                                         the command before anything is written. Prints the new record ids
   apply_queue.py list [--status S]       JSON array of {"id", "record_url", "title", "channel", "link", "page", "url"}
                                          for the records in S (Queued, To decide or Blocked; default Queued);
                                          `page` / `url` point to the role's opportunity page
@@ -32,6 +34,7 @@ from notion_blocks import paragraph  # noqa: E402
 
 QUEUE = ("queued", "to-decide", "blocked")
 SETTABLE = QUEUE + ("applied", "confirmed", "closed")
+OVER = ("closed", "rejected")  # an application in one of these doesn't block a new one with the same title
 CHANNELS = {"form": "ats", "site": "site", "email": "email", "easy-apply": "easy-apply", "dm": "dm"}
 
 
@@ -83,13 +86,19 @@ def add(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     roles = data if isinstance(data, list) else data.get("roles", [data])
+    for number, role in enumerate(roles, 1):
+        for field in ("title", "link"):
+            if not str(role.get(field) or "").strip():
+                raise SystemExit(f"apply_queue.py: role {number} ({role.get('title') or 'no title'}) has no {field}")
     existing = query()
     known_pages = {p.replace("-", "") for page in existing for p in table.get(page["properties"], "opportunity", False)}
-    known_titles = {table.get(page["properties"], "title").strip().lower() for page in existing}
+    known_titles = {table.get(page["properties"], "title").strip().lower() for page in existing
+                    if str(table.option_key("status", table.get(page["properties"], "status", False))).strip().lower() not in OVER}
     for role in roles:
         title, page_id = role["title"].strip(), (role.get("page") or "").replace("-", "")
         status = canonical(role.get("status") or "Queued", ("queued", "to-decide"))
-        if (page_id and page_id in known_pages) or title.lower() in known_titles:
+        # With a page, the page alone says whether the role has a record: two roles can share a title.
+        if (page_id in known_pages) if page_id else (title.lower() in known_titles):
             print(f"skipped (already has a record): {title}", file=sys.stderr)
             continue
         props = {**table.payload("title", title), **table.payload("status", table.option("status", status)),

@@ -14,12 +14,15 @@ Prints one JSON object, as the sources runner's contract asks: {"total", "jobs":
 - 10 postings per page; the guest search stops answering past offset 990, so a term holds at most 100 pages. Results
   come by relevance: a term ends at the first empty page, or after two pages in a row with no title that holds a word
   of the terms (past that point the search only returns unrelated roles).
-- Resume: KINGS_RESUME holds `{term: next offset or null}`; after every page the jobs and each term's next offset are
-  appended to KINGS_PROGRESS, so a run cut short continues where it stopped.
+- Resume: KINGS_RESUME holds `{"<location>|<mode>|<term>": next offset or null}`; after every page the jobs and each
+  term's next offset are appended to KINGS_PROGRESS, so a run cut short continues where it stopped. Two lines of
+  one script (another location or mode) never share a resume point.
 - Polite: one request at a time, `--pace` seconds apart (default 2). One 429 waits 30 seconds; a second 429, a
   login wall (`authwall`, 401, 403, 999) or a redirect to a login page **stops the read**: the LinkedIn pause file is
-  written (lib/linkedin_pause.py), the jobs read so far are returned with "incomplete", and nothing retries around it.
-- It does not start at all while the pause file holds today's date.
+  written (lib/linkedin_pause.py), the jobs read so far are returned with "paused" (the reason) and "incomplete",
+  and nothing retries around it. A connection failure or a 5xx that lasts after one retry also stops the read with
+  "incomplete", but writes no pause: it says nothing about the account.
+- It does not start at all while the pause file holds today's date ("paused" again).
 
 Python 3.9+, standard library only (`curl` for the requests).
 """
@@ -50,6 +53,10 @@ class Stop(Exception):
     """LinkedIn refused: the read ends here and the pause is written."""
 
 
+class Failed(Exception):
+    """LinkedIn could not be reached: the read ends here, and no pause is written."""
+
+
 def fetch(url):
     """(HTTP status or 0, final URL, body)."""
     run = subprocess.run(["curl", "-sL", "--compressed", "-m", "25", "-A", UA, "-H", "Accept-Language: en",
@@ -60,7 +67,8 @@ def fetch(url):
 
 
 def get(url, sleep=None):
-    """The page's HTML, or "" past the last result. Raises Stop on a refusal; waits once on a first 429."""
+    """The page's HTML, or "" past the last result. Raises Stop on a refusal, Failed when it can't be reached; waits
+    once on a first 429."""
     sleep = sleep or time.sleep
     for attempt in range(2):
         status, final, body = fetch(url)
@@ -77,7 +85,7 @@ def get(url, sleep=None):
             if attempt == 0:
                 sleep(5)
                 continue
-            raise Stop("LinkedIn kept failing (HTTP %s)" % status)
+            raise Failed("LinkedIn kept failing (HTTP %s)" % status)
         return body
     return ""
 
@@ -120,24 +128,32 @@ def window_seconds(since, today=None):
     return max(1, min(days, 90)) * 86400
 
 
+def resume_key(location, mode, term):
+    return "%s|%s|%s" % (location, mode, term)
+
+
 def read(terms, since, mode, location, pace, resume, progress, getter=get, sleep=None):
-    """Reads every term. Returns (jobs by link, why it stopped or None)."""
+    """Reads every term. Returns (jobs by link, why it stopped or None, whether LinkedIn refused)."""
     sleep = sleep or time.sleep
     seconds, relevant = window_seconds(since), relevance(terms)
-    starts = {t: resume.get(t, 0) for t in terms}
-    out, why = {}, None
+    # The other lines of the script keep their points in the same dict, so each line carries them forward.
+    starts = dict(resume)
+    for t in terms:
+        starts.setdefault(resume_key(location, mode, t), 0)
+    out, why, refused = {}, None, False
     for term in terms:
-        start, misses = starts[term], 0
+        key = resume_key(location, mode, term)
+        start, misses = starts[key], 0
         while start is not None and start <= MAX_START:
             url = URL % (urllib.parse.quote(term), seconds, MODES[mode], urllib.parse.quote(location), start)
             try:
                 jobs = parse(getter(url, sleep), term, mode == "remote")
-            except Stop as stop:
-                why = str(stop)
+            except (Stop, Failed) as stop:
+                why, refused = str(stop), isinstance(stop, Stop)
                 break
             misses = 0 if any(relevant(j["title"]) for j in jobs) else misses + 1
             start = None if not jobs or misses == 2 else start + 10
-            starts[term] = start
+            starts[key] = start
             for j in jobs:
                 if j["link"] in out:
                     if term not in out[j["link"]]["term"].split(", "):
@@ -151,7 +167,7 @@ def read(terms, since, mode, location, pace, resume, progress, getter=get, sleep
                 sleep(pace)
         if why:
             break
-    return out, why
+    return out, why, refused
 
 
 def main(argv=None):
@@ -168,14 +184,22 @@ def main(argv=None):
         return 1
     pause = linkedin_pause.read(linkedin_pause.pause_path())
     if pause:
-        print(json.dumps({"total": 0, "jobs": [], "incomplete": "LinkedIn is paused today: " + pause[1]}))
+        why = "LinkedIn is paused today: " + pause[1]
+        print(json.dumps({"total": 0, "jobs": [], "incomplete": why, "paused": why}))
         return 0
     resume = json.loads(os.environ.get("KINGS_RESUME") or "null") or {}
-    jobs, why = read(terms, args.since, args.mode, args.location, args.pace, resume, os.environ.get("KINGS_PROGRESS"))
+    jobs, why, refused = read(terms, args.since, args.mode, args.location, args.pace, resume, os.environ.get("KINGS_PROGRESS"))
     result = {"total": len(jobs), "jobs": list(jobs.values())}
-    if why:
-        linkedin_pause.write(linkedin_pause.pause_path(), why)
-        result["incomplete"] = "LinkedIn refused, paused for today (%s); read %d postings" % (why, len(jobs))
+    if why and refused:
+        note = ""
+        try:
+            linkedin_pause.write(linkedin_pause.pause_path(), why)
+        except linkedin_pause.PauseFileError as e:
+            note = "; the pause was NOT written: %s" % e
+        result["paused"] = why
+        result["incomplete"] = "LinkedIn refused, paused for today (%s); read %d postings%s" % (why, len(jobs), note)
+    elif why:
+        result["incomplete"] = "%s; read %d postings, no pause written" % (why, len(jobs))
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

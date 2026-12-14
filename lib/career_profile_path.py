@@ -43,7 +43,8 @@ def _folder(path):
     return os.path.dirname(path) if path.endswith(".md") else path
 
 
-def profile_dir():
+def profile_value():
+    """What the resolver found, or the default: the folder or its index file."""
     value = os.environ.get("CAREER_PROFILE", "").strip()
     if not value:
         project = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
@@ -52,4 +53,14 @@ def profile_dir():
             value = _line_value(claude_md)
             if value:
                 break
-    return _folder(value or DEFAULT)
+    return value or DEFAULT
+
+
+def profile_dir():
+    return _folder(profile_value())
+
+
+def profile_index():
+    """The index file: the one the setting names when it is a .md file, else README.md of the folder."""
+    value = os.path.expanduser(profile_value())
+    return value if value.endswith(".md") else os.path.join(value, "README.md")

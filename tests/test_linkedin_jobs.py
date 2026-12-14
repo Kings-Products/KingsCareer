@@ -61,10 +61,10 @@ class Tmp(unittest.TestCase):
         for key in ("KINGS_RESUME", "KINGS_PROGRESS", "KINGS_SINCE"):
             os.environ.pop(key, None)
 
-    def read(self, fake, terms, resume=None, progress=None, mode="remote", since="2026-12-14"):
+    def read(self, fake, terms, resume=None, progress=None, mode="remote", since="2026-12-14", location="Worldwide"):
         slept = []
         with mock.patch.object(lj, "fetch", fake):
-            jobs, why = lj.read(terms, since, mode, "Worldwide", 0, resume or {}, progress, sleep=slept.append)
+            jobs, why, _ = lj.read(terms, since, mode, location, 0, resume or {}, progress, sleep=slept.append)
         return jobs, why, slept
 
 
@@ -151,23 +151,40 @@ class Pagination(Tmp):
         self.assertEqual(slept, [0])                    # one pause, after page one, before the empty page
 
 
+W = "Worldwide|remote|"
+
+
 class Resume(Tmp):
     def test_a_finished_term_is_skipped_and_an_unfinished_one_continues_at_its_offset(self):
         fake = Fake({("welder", 20): page(card(9, "Welder"))})
         progress = os.path.join(self.tmp, "progress.jsonl")
-        jobs, _, _ = self.read(fake, ["welder", "nurse"], resume={"welder": 20, "nurse": None}, progress=progress)
+        jobs, _, _ = self.read(fake, ["welder", "nurse"], resume={W + "welder": 20, W + "nurse": None},
+                                progress=progress)
         self.assertTrue(all("keywords=welder" in u for u in fake.urls))
         self.assertIn("start=20", fake.urls[0])
         lines = [json.loads(l) for l in open(progress)]
-        self.assertEqual(lines[-1]["resume"], {"welder": None, "nurse": None})
+        self.assertEqual(lines[-1]["resume"], {W + "welder": None, W + "nurse": None})
         self.assertEqual(lines[0]["jobs"][0]["title"], "Welder")
 
     def test_the_progress_after_each_page_says_where_each_term_goes_next(self):
         fake = Fake({("welder", 0): page(card(1, "Welder")), ("welder", 10): page(card(2, "Welder"))})
         progress = os.path.join(self.tmp, "progress.jsonl")
         self.read(fake, ["welder"], progress=progress)
-        steps = [json.loads(l)["resume"]["welder"] for l in open(progress)]
+        steps = [json.loads(l)["resume"][W + "welder"] for l in open(progress)]
         self.assertEqual(steps, [10, 20, None])
+
+
+    def test_two_lines_of_one_script_never_share_a_resume_point(self):
+        fake = Fake({("welder", 30): page(card(9, "Welder"))})
+        progress = os.path.join(self.tmp, "progress.jsonl")
+        resume = {"Spain|remote|welder": None, "Germany|hybrid|welder": 30}
+        self.read(fake, ["welder"], resume=resume, progress=progress, location="Germany", mode="hybrid")
+        self.assertIn("start=30", fake.urls[0])
+        self.assertEqual(json.loads(open(progress).readlines()[-1])["resume"],
+                         {"Spain|remote|welder": None, "Germany|hybrid|welder": None})
+        fake = Fake({})
+        self.read(fake, ["welder"], resume=resume, location="Spain")
+        self.assertEqual(fake.urls, [])                 # Spain's own point says the term is finished
 
 
 class Refusals(Tmp):
@@ -197,6 +214,19 @@ class Refusals(Tmp):
                 self.assertIn("login wall", why)
                 self.assertEqual(len(fake.urls), 1)
 
+    def test_a_connection_failure_or_a_5xx_is_incomplete_and_writes_no_pause(self):
+        for status in (0, 503):
+            with self.subTest(status=status):
+                out = io.StringIO()
+                fake = Fake({}, status=lambda n, s=status: (s, "u", ""))
+                with mock.patch.object(lj, "fetch", fake), mock.patch.object(lj.time, "sleep", lambda s: None), \
+                        contextlib.redirect_stdout(out):
+                    lj.main(["--terms", "welder", "--pace", "0"])
+                result = json.loads(out.getvalue())
+                self.assertIn("kept failing", result["incomplete"])
+                self.assertNotIn("paused", result)
+                self.assertFalse(os.path.exists(self.pause))
+
     def test_main_writes_the_pause_and_reports_incomplete(self):
         out = io.StringIO()
         fake = Fake({}, status=lambda n: (429, "u", ""))
@@ -206,6 +236,7 @@ class Refusals(Tmp):
         result = json.loads(out.getvalue())
         self.assertEqual(code, 0)
         self.assertIn("paused for today", result["incomplete"])
+        self.assertIn("429", result["paused"])
         self.assertTrue(lj.linkedin_pause.read(self.pause))
         self.assertEqual(result["total"], 0)
 
@@ -216,7 +247,9 @@ class Refusals(Tmp):
         with mock.patch.object(lj, "fetch", fake), contextlib.redirect_stdout(out):
             lj.main(["--terms", "welder"])
         self.assertEqual(fake.urls, [])
-        self.assertIn("paused today: searches limited", json.loads(out.getvalue())["incomplete"])
+        result = json.loads(out.getvalue())
+        self.assertIn("paused today: searches limited", result["incomplete"])
+        self.assertIn("searches limited", result["paused"])
 
     def test_a_clean_read_prints_the_contract_shape_and_writes_no_pause(self):
         fake = Fake({("welder", 0): page(card(1, "MIG Welder"))})
@@ -269,7 +302,7 @@ class RunnerLine(unittest.TestCase):
         fake = os.path.join(tmp, "fake_reader.py")
         Path(fake).write_text('import json, sys\nprint(json.dumps({"total": 1, "jobs": [{"title": "t", "link": "l", "argv": sys.argv[1:]}]}))\n')
         with mock.patch.object(sr, "LINKEDIN_JOBS", fake):
-            total, jobs, incomplete = sr.run_code("linkedin_jobs location=Spain mode=hybrid\n", tmp, terms="welder,nurse")
+            total, jobs, incomplete, paused = sr.run_code("linkedin_jobs location=Spain mode=hybrid\n", tmp, terms="welder,nurse")
         self.assertEqual(jobs[0]["argv"], ["--terms", "welder,nurse", "--location=Spain", "--mode", "hybrid"])
         self.assertIsNone(incomplete)
 
@@ -277,9 +310,9 @@ class RunnerLine(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         fake = os.path.join(tmp, "fake_reader.py")
-        Path(fake).write_text('import json\nprint(json.dumps({"total": 0, "jobs": [], "incomplete": "paused"}))\n')
+        Path(fake).write_text('import json\nprint(json.dumps({"total": 0, "jobs": [], "incomplete": "cut short"}))\n')
         with mock.patch.object(sr, "LINKEDIN_JOBS", fake):
-            self.assertEqual(sr.run_code("linkedin_jobs\n", tmp, terms="x")[2], "paused")
+            self.assertEqual(sr.run_code("linkedin_jobs\n", tmp, terms="x")[2:], ("cut short", None))
 
 
 class NoNamedSourcesBesidesLinkedIn(unittest.TestCase):

@@ -103,6 +103,36 @@ class Vocabulary(Tmp):
         self.assertTrue(plain["Go"].search("Golang services"))
         self.assertFalse(plain["Go"].search("going home"))
 
+    def test_the_term_c_does_not_match_c_plus_plus_or_c_sharp(self):
+        vocab = cv_match.compile_vocab({"C": ["c"], "C++": ["c++"], "C#": ["c#"]})
+        self.assertFalse(vocab["C"].search("We use C++ and C# daily"))
+        self.assertTrue(vocab["C"].search("Embedded work in C and Rust"))
+        self.assertTrue(vocab["C++"].search("We use C++ daily"))
+        self.assertTrue(vocab["C#"].search("We use C# daily"))
+
+    def test_a_single_plus_after_a_term_still_matches(self):
+        vocab = cv_match.compile_vocab({"Swift": ["swift"], "HTML": ["html"]})
+        self.assertTrue(vocab["Swift"].search("Swift+UIKit apps"))
+        self.assertTrue(vocab["HTML"].search("HTML+CSS"))
+
+    def test_the_templates_go_and_rest_do_not_match_ordinary_words(self):
+        vocab = cv_match.compile_vocab(cv_match.load_vocabulary(str(ROOT / "profile-template" / "cv-vocabulary.json"))["terms"])
+        for text in ("you will go to the office", "the rest of the team", "we go there and rest"):
+            for term in ("Go", "REST APIs"):
+                with self.subTest(text=text, term=term):
+                    self.assertFalse(vocab[term].search(text))
+        for text, term in (("Go developer", "Go"), ("Golang services", "Go"), ("REST API design", "REST APIs"),
+                           ("RESTful services", "REST APIs"), ("build REST services", "REST APIs")):
+            with self.subTest(text=text):
+                self.assertTrue(vocab[term].search(text))
+
+    def test_an_invalid_regex_alias_names_the_term_and_the_alias(self):
+        for alias in ("re:(unclosed", "re:*star", "re:[a-"):
+            with self.subTest(alias=alias), self.assertRaises(cv_match.VocabularyError) as stop:
+                cv_match.load_vocabulary(self.file("v.json", json.dumps({"terms": {"Broken": [alias]}})))
+            self.assertIn("Broken", str(stop.exception))
+            self.assertIn(alias, str(stop.exception))
+
 
 class Contract(Tmp):
     def test_the_markdown_report_has_exactly_the_contract_sections(self):

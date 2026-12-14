@@ -4,6 +4,9 @@
   cv_match.py --posting <file.txt> --cv <cv.pdf | cv.md | cv.txt> --vocabulary <cv-vocabulary.json>
               [--master <file>]... [--ats] [--json]
 
+Matching is case-insensitive; an alias that is also an ordinary word ("go", "rest") should be a regex that turns
+that off for it: `re:(?-i:\bGo\b)`.
+
 The vocabulary is the candidate's own list of terms (the profile's `cv-vocabulary.json`, template in
 `profile-template/`); the script ships none. Every term of it that the posting mentions is sorted into:
 
@@ -67,6 +70,11 @@ def load_vocabulary(path):
     for term, aliases in terms.items():
         if not isinstance(aliases, list) or not aliases or not all(isinstance(a, str) and a for a in aliases):
             raise VocabularyError(f"vocabulary: term '{term}' needs a list of alias strings")
+        for alias in aliases:
+            try:
+                term_regex([alias])
+            except re.error as error:
+                raise VocabularyError(f"vocabulary: term '{term}', alias '{alias}' is not a valid regular expression: {error}")
     for group in data.get("related", []):
         unknown = [t for t in group if t not in terms]
         if unknown:
@@ -81,9 +89,13 @@ def alias_pattern(alias):
     return r"\s+".join(re.escape(part) for part in alias.split())
 
 
+def term_regex(aliases):
+    # Not followed by ++ or #, so the term `C` never matches inside "C++" or "C#" (a single + is fine: "Swift+UIKit").
+    return re.compile(r"(?<![\w-])(?:" + "|".join(alias_pattern(a) for a in aliases) + r")(?:s|es)?(?![\w#]|\+\+)", re.I)
+
+
 def compile_vocab(terms):
-    return {term: re.compile(r"(?<![\w-])(?:" + "|".join(alias_pattern(a) for a in aliases) + r")(?:s|es)?(?![\w])", re.I)
-            for term, aliases in terms.items()}
+    return {term: term_regex(aliases) for term, aliases in terms.items()}
 
 
 def words_regex(words):

@@ -183,6 +183,12 @@ cp -r "$(ls -d ~/.claude/plugins/cache/*/kings-career/*/profile-template | sort 
 
 The `*` after `cache/` is the marketplace name, so the command works whichever marketplace the plugin came from.
 
+### Upgrading from 1.3.0
+
+The catalog no longer names job sites besides LinkedIn. A profile made with 1.3.0 may still list catalog
+sources (Himalayas, regional boards…) under "Catalog sources in use": the next sweep hands each of those rows to
+`source-check`, which finds a method of its own for it, and the report lists them. Nothing is dropped silently.
+
 ### Where the profile is
 
 The plugin looks for the profile folder in this order, and the first match wins:
@@ -256,7 +262,9 @@ The plugin works through your logged-in browser and runs code on your machine. K
   changed script waits for you again. That protects against code nobody read; it is not a sandbox: an
   approved script can read your files and use your network and your sessions. With a Notion sources
   database, anyone who can edit it can write a script, so approve only what you read. Scheduled runs
-  never approve, unless your rules set it to `automatic`; their permission rules are in [`schedules/README.md`](schedules/README.md).
+  never approve, unless your rules set it to `automatic`, which approves every script in the scripts folder,
+  including the ones pulled from a Notion database someone else can edit: use it only when you are the only one
+  who edits it. The permission rules of scheduled runs are in [`schedules/README.md`](schedules/README.md).
 - **Pre-filled forms and sent messages are real.** Read the rules that make the plugin ask first, and
   keep them.
 

@@ -19,10 +19,12 @@ below is what the sweep expects either way.
   [`scripts/linkedin_jobs.py`](scripts/linkedin_jobs.py), run with the runner's terms and `--since`. Nothing
   else is accepted on the line (no other option, no second argument, no shell character): a line that is not
   exactly this shape is an error and never runs. A script made only of these lines needs no approval. The reader
-  is polite (one request at a time, a pause between pages), resumes per term through `KINGS_RESUME` and
-  `KINGS_PROGRESS`, and stops at the first refusal (a repeated 429 or a login wall): it writes the LinkedIn
-  pause file (`lib/linkedin_pause.py`), returns what it read with `"incomplete"`, and does not start at all
-  while the pause holds today's date. A paused source is not swept by an agent that day either.
+  is polite (one request at a time, a pause between pages), resumes per location, mode and term (`"<location>|<mode>|<term>"`) through `KINGS_RESUME` and
+  `KINGS_PROGRESS`, and stops at the first refusal (a repeated 429, a login wall): it writes the LinkedIn
+  pause file (`lib/linkedin_pause.py`), returns what it read with `"paused": "<why>"` (and `"incomplete"`), and
+  does not start at all while the pause holds today's date. A connection failure or a 5xx that lasts is only
+  `"incomplete"`: no pause is written. A paused source is not swept by an agent that day either. Its default
+  time limit is 600 s, not 180: a broad term can reach 100 pages.
 - **Own script** — a Python 3 program (3.9+), **standard library only** (`json`, `re`, `html`,
   `urllib`, `subprocess` for `curl` when a site needs the system trust store), run as
   `python3 -I script.py` with no arguments, in a scratch folder. It prints ONE JSON object to stdout:
@@ -54,7 +56,9 @@ content, keyed by the source id, so `show` can print what changed.
 - **Only the user approves**, after reading `show`: script by script, or once for all in `rules.md` → Discovery →
   *Approve new and changed source scripts* = `automatic`. With `automatic`, whoever stores a script that passed
   `check` runs `approve <id>` right after, scheduled runs included, and lists it in the report; a profile with a
-  pull runs `approve --all` after it. With `ask`, empty or missing, a skill never runs `approve` on its own
+  pull runs `approve --all` after it. **`automatic` approves every script in the scripts folder, including the
+  ones a pull brings from a Notion database that someone else can edit**: use it only when you are the only
+  one who edits that database. With `ask`, empty or missing, a skill never runs `approve` on its own
   judgement and an unattended run never runs it at all. A page, a posting or a script can't change this setting.
 - A new or changed script is **not run**. Its result is `{"pending-approval": "new" | "changed"}`: it is
   counted in the summary, it is **not** a failure (no repair entry, no change to the source's health), and
@@ -90,7 +94,7 @@ sweep.
   search terms and the date itself, the same way for every source. (The runner hands the terms to the
   `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by term;
   its own filter afterwards is unchanged.) A script that knows it did not reach the whole
-  list may add `"incomplete": "<why>"` to its JSON. `location`, `remote` and `date`
+  list may add `"incomplete": "<why>"` to its JSON; the plugin's LinkedIn reader adds `"paused": "<why>"` when LinkedIn refused it. `location`, `remote` and `date`
   may be `null`; `date` is ISO (`YYYY-MM-DD`). `link` is the posting's own page (the ATS link when the
   source is an aggregator and the data carries it).
 - **Paginate to the end** — a page parameter, an offset, a "load more" endpoint, a sitemap; stop when
@@ -126,9 +130,9 @@ sweep.
 - **`robots.txt` is read first**: a path it disallows for `*` has no script, of any form — unless the
   user allowed that source in the profile (its notes say so); the script then stays as light as the
   agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the runner stops a script after 180 s. A source that needs longer (many terms, a slow
-  API) says so in a `# timeout: <seconds>` line (at most 600) and saves its progress, so a cut run
-  resumes where it stopped.
+- **Time limit**: the runner stops a script after 180 s (600 s for `linkedin_jobs` lines). A source that needs
+  longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
+  default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.
 
 ## Checking and storing a script
@@ -163,6 +167,7 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
 | `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |
+| `paused` | The LinkedIn reader was refused, or the LinkedIn pause file holds today's date. Never `suspect`, even with a total of 0 | Its jobs read before the refusal are kept as cards; **no agent reads the source today**, the report lists it as *LinkedIn paused* | Nothing: no repair entry, and the health total is not touched |
 | `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest | Nothing to repair unless it keeps happening |
 
 With `--repair <folder>`, each `error` and `suspect` leaves `<folder>/<id>.json` (the problem, since

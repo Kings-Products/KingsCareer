@@ -13,7 +13,8 @@ profile index names it):
                         page has no call to replay)
 
 A script that is only `ats_list <URL>` lines, or only `linkedin_jobs [location=<text>] [mode=<remote|hybrid|on-site|any>]`
-lines (the plugin's LinkedIn reader, linkedin_jobs.py), runs the plugin's own reader and needs no approval. Any other
+lines (the plugin's LinkedIn reader, linkedin_jobs.py), runs the plugin's own reader and needs no approval (`set`,
+`check`, `show` and `approve` all use the same test, `own_reader`; `approve` never records such a script). Any other
 script is code, and `run` executes it only when its exact content (SHA-256) was approved by the user:
 approvals live in a file OUTSIDE the scripts folder (--approvals FILE, default script-approvals.json beside
 the scripts folder), because a pull rewrites that folder. A new or changed script is reported as
@@ -37,7 +38,10 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          answered, but far below its usual total), "skipped" (a Playwright script where Playwright is
          not installed or is turned off: expected, never an alert), "pending-approval" ("new" or "changed":
          the script was not run; no repair, no health change) or "incomplete" (it answered, but could not
-         list the whole board, e.g. a very large Workday board: the jobs it did list are kept).
+         list the whole board, e.g. a very large Workday board: the jobs it did list are kept) or "paused"
+         (the LinkedIn reader was refused, or the LinkedIn pause file holds today's date: the jobs it read
+         are kept as cards, and the source is never read by an agent today; it is no failure, no repair
+         entry, no health change, and not "suspect" with its total of 0).
          The search terms are passed to the `ats_list` reader, which searches by term on boards too big to list.
          A script that fails partway hands over what it read: entries with "error" may carry
          "partial": {"read": [...jobs...], "resume": <the script's own resume point>}; their "jobs" are the
@@ -54,7 +58,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
          approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
   check  <file> [--terms "ios,swift"]
-         Runs one script file alone, as `run` would, and prints what the contract asks to compare:
+         Runs one script file alone, as `run` would (terms included), and prints what the contract asks to compare:
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
          against the page before it is stored. It RUNS the code once without approval (and says so).
   pending  --scripts DIR [--approvals FILE]
@@ -89,6 +93,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 SCRIPT_TIMEOUT = 180
+LINKEDIN_TIMEOUT = 600  # a broad term can reach 100 pages (one every ~3 s), which is more than 180 s
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
 RETRY_PAUSE = 20
 # The second try runs few requests per site at a time (most first failures are a site refusing the crowd),
@@ -180,9 +185,14 @@ def read_progress(scratch):
 
 
 def time_limit(code):
-    """The script's own "# timeout: <seconds>" line, capped; otherwise the default."""
+    """The script's own "# timeout: <seconds>" line, capped; otherwise the default (longer for linkedin_jobs lines)."""
     m = re.search(r"^#\s*timeout:\s*(\d+)\s*$", code, re.M)
-    return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT) if m else SCRIPT_TIMEOUT
+    if m:
+        return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT)
+    try:
+        return LINKEDIN_TIMEOUT if linkedin_reads(code) is not None else SCRIPT_TIMEOUT
+    except ValueError:
+        return SCRIPT_TIMEOUT
 
 
 BOARD_URL = re.compile(r"https?://[^\s\x00-\x1f\x7f]+")
@@ -221,6 +231,12 @@ def linkedin_reads(code):
             raise ValueError("linkedin_jobs takes only location=<text> and mode=<remote|hybrid|on-site|any>, got: %s" % l[:80])
         reads.append((found.group("location") or "Worldwide", found.group("mode") or "remote"))
     return reads
+
+
+def own_reader(code):
+    """True when the script is only `ats_list` lines or only `linkedin_jobs` lines (the plugin's own readers, which
+    need no approval); False for any other code. Raises ValueError for an invalid line of either form."""
+    return ats_boards(code) is not None or linkedin_reads(code) is not None
 
 
 def digest(code):
@@ -278,7 +294,7 @@ def read_script(scripts, source_id):
 def approval_state(code, entry):
     """'trusted' (the plugin's reader, or the approved content), 'new' (never approved) or 'changed'."""
     try:
-        if ats_boards(code) is not None or linkedin_reads(code) is not None:
+        if own_reader(code):
             return "trusted"
     except ValueError:
         pass  # run_code reports it as an error; it never executes
@@ -288,15 +304,22 @@ def approval_state(code, entry):
 
 
 def run_code(code, scratch, env=None, terms=""):
-    """Runs one script's code (ats_list or linkedin_jobs lines, or a Python program); returns (total, jobs, incomplete) or raises.
-    The caller has already checked that the code may run. `incomplete` says why the list is not the whole board."""
+    """Runs one script's code (ats_list or linkedin_jobs lines, or a Python program); returns (total, jobs, incomplete,
+    paused) or raises. The caller has already checked that the code may run. `incomplete` says why the list is not
+    the whole board; `paused` says that LinkedIn refused or is paused today: nothing else of the source is read."""
     limit = time_limit(code)
     boards, reads = ats_boards(code), linkedin_reads(code)
-    incomplete = []
+    incomplete, paused = [], []
     if reads is not None:
-        outputs = [subprocess.run([sys.executable, "-I", LINKEDIN_JOBS, "--terms", terms, "--location=" + place, "--mode", mode],
-                                  capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
-                   for place, mode in reads]
+        outputs = []
+        for place, mode in reads:
+            outputs.append(subprocess.run([sys.executable, "-I", LINKEDIN_JOBS, "--terms", terms, "--location=" + place,
+                                           "--mode", mode], capture_output=True, text=True, cwd=scratch, timeout=limit,
+                                          env=env).stdout)
+            # The next line carries on from the points this one saved, so none starts again from its old ones.
+            saved = read_progress(scratch)[1] if env and env.get("KINGS_PROGRESS") else None
+            if saved is not None:
+                env = dict(env, KINGS_RESUME=json.dumps(saved))
     elif boards is not None:
         extra = ["--terms", terms] if terms else []
         outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, url, *extra],
@@ -315,11 +338,13 @@ def run_code(code, scratch, env=None, terms=""):
             raise ValueError(data["error"])
         total += int(data["total"])
         jobs += list(data["jobs"])
-        if data.get("incomplete"):
+        if data.get("paused"):
+            paused.append(str(data["paused"]))
+        elif data.get("incomplete"):
             incomplete.append(str(data["incomplete"]))
     # Fewer jobs than the total is not enough to call an own script's list incomplete: an aggregator may
     # count the whole site and list only what it searched. `check` warns about it; here the script says it.
-    return total, jobs, "; ".join(incomplete) or None
+    return total, jobs, "; ".join(incomplete) or None, "; ".join(dict.fromkeys(paused)) or None
 
 
 def term_filter(terms):
@@ -340,10 +365,12 @@ def run_one(source, code, terms, since, known, earlier=None):
     before = (earlier or {}).get("read", [])
     with tempfile.TemporaryDirectory() as scratch:
         try:
-            total, jobs, incomplete = run_code(code, scratch, script_env(scratch, since, (earlier or {}).get("resume")),
-                                               terms)
+            total, jobs, incomplete, paused = run_code(
+                code, scratch, script_env(scratch, since, (earlier or {}).get("resume")), terms)
             if incomplete:
                 result["incomplete"] = incomplete
+            if paused:
+                result["paused"] = paused
         except subprocess.TimeoutExpired:
             result["error"] = "timed out after %ss" % time_limit(code)
         except (ValueError, KeyError, TypeError) as e:
@@ -420,7 +447,7 @@ def update_health(results, opts):
     today = datetime.date.today().isoformat()
     health = load_json(opts.health, {})
     for r in results:
-        if "skipped" in r or "pending-approval" in r:
+        if "skipped" in r or "pending-approval" in r or "paused" in r:
             continue
         last = health.get(r["id"], {})
         if "error" not in r:
@@ -518,14 +545,15 @@ def run(opts):
     suspect = [r for r in results if "suspect" in r]
     pending = [r for r in results if "pending-approval" in r]
     incomplete = [r for r in results if "incomplete" in r]
+    paused = [r for r in results if "paused" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
-    empty = [r for r in results if "total" in r and not r["total"] and "suspect" not in r]
-    not_ok = {r["id"] for r in failed + suspect + skipped + pending + incomplete}
+    empty = [r for r in results if "total" in r and not r["total"] and "suspect" not in r and "paused" not in r]
+    not_ok = {r["id"] for r in failed + suspect + skipped + pending + incomplete + paused}
     print("%d sources by script: %d ok (%d on the second try), %d failed, %d suspect, %d skipped (no Playwright), "
-          "%d pending approval, %d incomplete, %d with an empty board; %d matching jobs (%d more already in the "
+          "%d pending approval, %d incomplete, %d paused (LinkedIn), %d with an empty board; %d matching jobs (%d more already in the "
           "pipeline) -> %s"
           % (len(results), len(results) - len(not_ok), len(recovered), len(failed), len(suspect), len(skipped),
-             len(pending), len(incomplete), len(empty), sum(len(r.get("jobs", [])) for r in results),
+             len(pending), len(incomplete), len(paused), len(empty), sum(len(r.get("jobs", [])) for r in results),
              sum(r.get("known", 0) for r in results), os.path.join(opts.out, "script-results.json")))
     if partial:
         print("%d failed sources read partway: their jobs so far are kept, an agent continues from where each stopped"
@@ -536,6 +564,9 @@ def run(opts):
         print("  PENDING APPROVAL: %s — script %s, not run (an agent reads the source)" % (r["name"], r["pending-approval"]))
     for r in incomplete:
         print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)" % (r["name"], r["incomplete"]))
+    for r in paused:
+        print("  PAUSED: %s — %s (the %d jobs read are kept; no agent reads this source today)"
+              % (r["name"], r["paused"], len(r.get("jobs", []))))
     for r in failed + suspect:
         part = r.get("partial")
         print("  %s: %s — %s%s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"],
@@ -559,7 +590,7 @@ def set_script(opts):
     save_index(opts.scripts, index)
     print("%s: script set (%s)" % (opts.id, "off" if opts.off else "active"))
     try:
-        needs_approval = ats_boards(read_script(opts.scripts, opts.id)) is None
+        needs_approval = not own_reader(read_script(opts.scripts, opts.id))
     except ValueError as e:
         print("WARNING: %s" % e)
         return
@@ -571,7 +602,7 @@ def check(opts):
     with open(opts.file, "rb") as f:
         code = f.read().decode("utf-8")
     try:
-        own_code = ats_boards(code) is None
+        own_code = not own_reader(code)
     except ValueError as e:
         print("FAIL: %s" % e)
         sys.exit(1)
@@ -582,7 +613,7 @@ def check(opts):
     started = time.time()
     try:
         with tempfile.TemporaryDirectory() as scratch:
-            total, jobs, incomplete = run_code(code, scratch)
+            total, jobs, incomplete, paused = run_code(code, scratch, terms=opts.terms if linkedin_reads(code) is not None else "")
     except subprocess.TimeoutExpired:
         print("FAIL: timed out after %ss" % time_limit(code))
         sys.exit(1)
@@ -600,6 +631,8 @@ def check(opts):
         print("WARNING: %d jobs listed for a total of %d — did the script reach the last page?" % (len(jobs), total))
     if incomplete:
         print("WARNING: incomplete list — %s" % incomplete)
+    if paused:
+        print("WARNING: LinkedIn paused — %s" % paused)
     for j in (matched or jobs)[:5]:
         print("  - %s | %s | %s | %s" % (j.get("title"), j.get("location"), j.get("date"), j.get("link")))
 
@@ -661,7 +694,7 @@ def approve(opts):
     for source_id in wanted:
         code = read_script(opts.scripts, source_id)
         try:
-            if ats_boards(code) is not None:
+            if own_reader(code):
                 continue  # the plugin's own reader: nothing to approve
         except ValueError as e:
             print("%s: not approved, %s" % (source_id, e), file=sys.stderr)

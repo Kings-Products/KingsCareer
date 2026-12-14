@@ -100,6 +100,115 @@ class Verdicts(unittest.TestCase):
         self.assertIn("paused", got[1])
 
 
+class LooseEvidence(unittest.TestCase):
+    LINK = {**REC, "link": "https://careers.example.com/jobs/1"}
+
+    def page(self, sentence):
+        return f"<h1>Backend Engineer</h1><p>{sentence}</p><a class='apply'>Apply</a>"
+
+    def test_ordinary_sentences_never_close_a_page_that_shows_the_role(self):
+        for sentence in ("We are not accepting applications from recruitment agencies.",
+                         "This position has been designated as fully remote.",
+                         "This posting stays up until applications are closed.",
+                         "We are no longer accepting applications by e-mail, use the button."):
+            with self.subTest(sentence=sentence):
+                got = verdict(self.LINK, {"https://careers.example.com": (200, self.page(sentence))})
+                self.assertIn(got[0], ("open", "unverified"))
+
+    def test_a_loose_phrase_with_the_title_on_the_page_is_unverified(self):
+        got = verdict(self.LINK, {"https://careers.example.com": (200, self.page("We are no longer accepting applications by e-mail."))})
+        self.assertEqual(got[0], "unverified")
+
+    def test_a_full_sentence_about_this_job_closes_even_with_the_title_on_the_page(self):
+        for sentence in ("This job is no longer accepting applications.", "This position has been filled.",
+                         "This job has expired."):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(verdict(self.LINK, {"https://careers.example.com": (200, self.page(sentence))})[0], "closed")
+
+    def test_a_redirect_that_still_shows_the_role_is_not_closed(self):
+        link = {**REC, "link": "https://careers.example.com/jobs/senior/98765"}
+        got = verdict(link, {"https://careers.example.com": (200, PAGE, "https://careers.example.com/jobs")})
+        self.assertEqual(got[0], "open")
+
+    def test_conditional_or_longer_sentences_do_not_close_a_page_that_shows_the_role(self):
+        for sentence in ("We accept applications until this position has been filled.",
+                         "If this job has expired, please check our site.",
+                         "This position is no longer open to agency submissions."):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(verdict(self.LINK, {"https://careers.example.com": (200, self.page(sentence))})[0], "unverified")
+
+    def test_a_vacancy_filled_sentence_closes(self):
+        got = verdict(self.LINK, {"https://careers.example.com": (200, self.page("This vacancy has been filled"))})
+        self.assertEqual(got[0], "closed")
+
+    def test_a_title_is_matched_as_whole_words_not_inside_other_words(self):
+        self.assertFalse(status_check.title_in("Acme → Senior iOS Engineer", "our curiosity drives us"))
+        self.assertFalse(status_check.title_in("Acme → Senior Data Engineer", "metadata and databases"))
+        self.assertTrue(status_check.title_in("Acme → Senior iOS Engineer", "we hire ios developers"))
+
+    def test_a_dead_link_redirected_to_a_list_page_with_a_weak_title_match_is_never_open(self):
+        link = {**REC, "title": "Acme → Senior iOS Engineer", "link": "https://careers.example.com/jobs/senior/98765"}
+        weak = "<p>Our careers: iOS, Android and web. We value curiosity.</p>"
+        got = verdict(link, {"https://careers.example.com": (200, weak, "https://careers.example.com/careers")})
+        self.assertEqual(got[0], "unverified")
+        gone = "<p>Our careers: Android and web. We value curiosity.</p>"
+        self.assertEqual(verdict(link, {"https://careers.example.com": (200, gone, "https://careers.example.com/careers")})[0], "closed")
+
+    def test_an_ashby_job_hidden_from_the_list_is_open_by_its_direct_link(self):
+        link = "https://jobs.ashbyhq.com/acme/0b1c2d3e-0000-0000-0000-000000000001"
+        board = json.dumps({"jobs": [{"id": "0b1c2d3e-0000-0000-0000-000000000001", "isListed": False}]})
+        self.assertEqual(verdict({**REC, "link": link}, {"https://api.ashbyhq.com/": (200, board)})[0], "open")
+
+    def test_a_json_answer_of_several_megabytes_is_not_cut(self):
+        big = json.dumps({"jobs": [{"id": str(i), "jobUrl": "x" * 100} for i in range(30000)]})
+        self.assertGreater(len(big), 3_000_000)
+        run = mock.Mock(stdout=(big + "\n200 https://api.ashbyhq.com/x").encode())
+        with mock.patch.object(status_check.subprocess, "run", return_value=run), mock.patch.object(status_check, "throttle"):
+            self.assertEqual(len(status_check.fetch("https://api.ashbyhq.com/x")[2]), len(big))
+
+
+class LinkedinVerdicts(unittest.TestCase):
+    LINK = {**REC, "link": "https://www.linkedin.com/jobs/view/4400000001/"}
+    CARD = "<h2 class='top-card-layout__title'>Backend Engineer</h2>"
+
+    def setUp(self):
+        status_check.linkedin_refused[0] = False
+        self.addCleanup(status_check.linkedin_refused.__setitem__, 0, False)
+
+    def test_when_the_pause_cannot_be_written_linkedin_is_still_not_asked_again(self):
+        asked = []
+        with mock.patch.object(status_check.linkedin_pause, "read", return_value=None), \
+                mock.patch.object(status_check.linkedin_pause, "write", side_effect=OSError("read-only")), \
+                mock.patch.object(status_check, "fetch", side_effect=lambda *a, **k: asked.append(1) or (429, "u", "")):
+            first = status_check.verdict(self.LINK, today=TODAY)
+            second = status_check.verdict(self.LINK, today=TODAY)
+        self.assertEqual((first[0], second[0], len(asked)), ("unverified", "unverified", 1))
+
+    def run_with(self, reply):
+        with mock.patch.object(status_check.linkedin_pause, "read", return_value=None), \
+                mock.patch.object(status_check.linkedin_pause, "write") as write, \
+                mock.patch.object(status_check, "fetch", return_value=reply):
+            return status_check.verdict(self.LINK, today=TODAY), write
+
+    def test_a_title_without_the_apply_button_is_unverified_never_closed(self):
+        got, _ = self.run_with((200, "u", self.CARD))
+        self.assertEqual(got[0], "unverified")
+
+    def test_a_title_with_the_apply_button_is_open(self):
+        got, _ = self.run_with((200, "u", self.CARD + "<button class='apply-button'>"))
+        self.assertEqual(got[0], "open")
+
+    def test_the_first_refusal_writes_the_pause(self):
+        got, write = self.run_with((429, "u", ""))
+        self.assertEqual(got[0], "unverified")
+        write.assert_called_once()
+
+    def test_a_login_wall_answered_with_200_is_a_refusal_too(self):
+        got, write = self.run_with((200, "https://www.linkedin.com/authwall?x=1", ""))
+        self.assertEqual(got[0], "unverified")
+        write.assert_called_once()
+
+
 class Transitions(unittest.TestCase):
     def test_only_open_records_move_and_a_closed_one_never_returns_to_active(self):
         self.assertEqual(status_check.transition({"status": "active", "verdict": "closed"}), "closed")

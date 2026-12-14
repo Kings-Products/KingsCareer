@@ -96,8 +96,9 @@ A role recorded as open can close without anyone telling the pipeline. The perio
 [`scripts/status_check.py`](scripts/status_check.py) over every open record: `export`, `check`, `apply`,
 `report`. It reads the posting (an ATS's public API first, then the page), and the rules are fixed:
 
-- **Close only with evidence**: a 404 or 410, a "no longer accepting applications" phrase, a redirect from a
-  deep link to a list page, an ATS API that no longer lists the role. A login wall, a challenge, a 403 or a
+- **Close only with evidence**: a 404 or 410, a full sentence about the job ("this job is no longer accepting
+  applications"; a loose fragment with the role's title still on the page is `unverified`), a redirect from a
+  deep link to a list page that no longer shows the role, an ATS API that no longer lists the role. A login wall, a challenge, a 403 or a
   429 is `unverified`, and the record keeps its status; nothing is worked around.
 - A record that is only a LinkedIn post (no link) expires 21 days after it was posted.
 - **Never reopen.** Only records that are open (Notion: Active or Not checked) are exported, and `apply` re-reads a
