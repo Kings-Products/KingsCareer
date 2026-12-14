@@ -1,6 +1,6 @@
 ---
 name: source-discovery
-description: Discovers new job sources through the recruiters in the user's LinkedIn network — reads every company each recruiter has worked at, saves all those companies, removes the ones already seen or already sources, reads each new company's website, then hands them to source-check, which finds the careers listing and records the cheapest way to read it (public API first). Use when the user says "find new sources", "discover new companies", "look at the companies my recruiters worked at", "descobrir novas fontes", "pega mais recrutadores", "next batch of recruiters".
+description: Discovers new job sources through the recruiters in the user's LinkedIn network — reads every company each recruiter has worked at, saves all those companies, removes the ones already seen or already sources, reads each new company's website, then hands them to source-check, which finds the careers listing and records the cheapest way to read it (public API first). Use when the user says "find new sources", "discover new companies", "look at the companies my recruiters worked at", "descobrir novas fontes", "pega mais recrutadores", "next batch of recruiters". ALWAYS use it to continue, retry or resume a batch of recruiters, also when a reader stopped at a LinkedIn warning ("keep going with the other recruiters", "retry the batch").
 ---
 
 # Source discovery
