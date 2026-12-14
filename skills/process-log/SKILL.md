@@ -1,6 +1,6 @@
 ---
 name: process-log
-description: Keeps each selection process page in the candidate's Notion pipeline (the processes database) true and complete — creates the page when an interview gets scheduled, and after each interview or recruiter email reads the meeting transcript and the mail thread to update properties (offer, expectation, contract, phases, progress, status), the overview, the contacts and the history table. Use when the user says "an interview was scheduled", "the interview is over, read the transcript", "update my processes", "check if anyone replied", or after inbox-triage finds a process email. Hands each process to the process-analyst agent (decides and writes the page) and then the history-keeper agent (writes the history rows).
+description: Keeps each selection process in the candidate's pipeline true and complete — a page in the Notion processes database, or a file in the profile's processes folder when the pipeline is markdown — creates the page when an interview gets scheduled, and after each interview or recruiter email reads the meeting transcript and the mail thread to update properties (offer, expectation, contract, phases, progress, status), the overview, the contacts and the history table. Works without Notion. Use when the user says "an interview was scheduled", "the interview is over, read the transcript", "update my processes", "check if anyone replied", or after inbox-triage finds a process email. Hands each process to the process-analyst agent (decides and writes the page) and then the history-keeper agent (writes the history rows).
 ---
 
 # Process log
@@ -17,12 +17,20 @@ The page model, the database ids and the fill rules live in the profile's Notion
 (`CAREER_PROFILE` → index → Notion), in its processes section. Read it; don't
 decide the layout from memory.
 
+**Markdown pipeline:** the same flow with one file per process instead of a page. The model is the profile's
+`processes.md`, the files are in the index's **Processes folder**, and the agents run in their markdown mode
+(`MARKDOWN` instead of `NOTION`). `pipeline-keeper` is not the writer here: it records one table row per event and
+decides nothing, while a process file is several sections rewritten from mail and notes, which is the
+analyst's job; `pipeline-keeper` still records the application's status change.
+
 ## 1. Load
 
 `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said in
-one line; else ask) → index → the Notion page: the processes, applications, opportunities, meetings
-and contacts data source ids, the page pattern, the rule "interview scheduled → process page".
-No Notion page in the profile → stop.
+one line; else ask) → index. Pipeline format `notion` → the Notion page: the processes, applications,
+opportunities, meetings and contacts data source ids, the page pattern, the rule "interview scheduled →
+process page". Otherwise → `processes.md` and the **Processes folder**; folder `none` → ask the user to name one
+(`processes/` is the template's), and say that without it a process is only a status in `pipeline.md`
+(`pipeline-keeper`, `EVENT: status`).
 
 ## 2. Pick the processes
 
@@ -33,12 +41,13 @@ No Notion page in the profile → stop.
 | "Update my processes" / "check for replies" | Every page whose status is in the profile's in-progress or to-do groups |
 
 For each, resolve what the analyst needs:
-- `PROCESS`: the process page url (or `none` → create).
+- `PROCESS`: the process page url, or in markdown the file path (`none` → create `<folder>/<company-slug>.md`).
 - `APPLICATION` / `OPPORTUNITY`: the application and opportunity pages (the application's
-  relation to the process, or search by company).
+  relation to the process, or search by company); in markdown, their rows in `pipeline.md`
+  (company + role).
 - `MEETINGS`: meeting-note pages about this process since the last history row — the meetings
   database and, since the recorder can drop notes at workspace level, a search by company name
-  limited to recent days.
+  limited to recent days. In markdown: the note or transcript files the user points at, possibly none.
 - `MAIL_QUERY`: a Gmail query for the process (recruiter's address or domain, company name),
   `newer_than` the last history date minus one day.
 
@@ -47,12 +56,14 @@ For each, resolve what the analyst needs:
 Per process, a scratch directory `OUT` of its own.
 
 1. **Analysts in parallel** (batches of up to 5): `process-analyst` with `NOTION` (the profile's
-   Notion page path), `FACTS`, the ids above, `PROCESS`, `APPLICATION`, `OPPORTUNITY`, `MEETINGS`,
+   Notion page path; in markdown `MARKDOWN`, the path of `processes.md`), `FACTS`, the ids above, `PROCESS`, `APPLICATION`, `OPPORTUNITY`, `MEETINGS`,
    `MAIL_QUERY`, `OUT`.
 2. **History keepers in parallel**: `history-keeper` with `PAGE` (the process url from the
-   analyst's output), `FORMAT` (the profile's Notion page) and `ROWS` (`OUT/plan.json` → `history_rows`). A plan with no new rows needs
+   analyst's output; in markdown the file path), `FORMAT` (the profile's Notion page; `processes.md`) and `ROWS` (`OUT/plan.json` → `history_rows`). A plan with no new rows needs
    no keeper.
-3. Once the last report is in, finish in the same turn.
+3. Markdown only: a created file or a changed status → `pipeline-keeper`, `EVENT: status` on the application
+   (`in-process`, `Next step` = the next step with its deadline, or `see <folder>/<company-slug>.md`).
+4. Once the last report is in, finish in the same turn.
 
 `NOTHING_NEW` from an analyst → the process had no event since its last history row; report it
 in one line, no keeper.
@@ -60,7 +71,7 @@ in one line, no keeper.
 ## Output
 
 One line per process: `<Company>: <created | updated | nothing new> — phase <n>/<total>, status
-<s>; <what changed>` and its url. Then, separately, the **user's pending items** collected from
+<s>; <what changed>` and its url (or file path). Then, separately, the **user's pending items** collected from
 all plans (references to send, forms, tests with deadlines) — those are the user's to do.
 
 ## What this skill never does

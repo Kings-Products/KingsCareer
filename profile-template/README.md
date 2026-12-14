@@ -23,6 +23,7 @@ repo's global instructions) maps the name to this index; when nothing maps it, t
 | [pipeline.md](pipeline.md) | Opportunities (roles found and kept as a record), outreach and queue, one row each — and the applications too, unless the pipeline format is `notion` | `job-intake`, `job-sweep`, `job-apply`, `ats-apply`, `application-email`, `inbox-triage`, `linkedin-outreach`, `pipeline-keeper` |
 | [sources.md](sources.md) | The job sources you sweep: search terms, frequency, the catalog sources you use, your own sources (company boards, people's lists) with their tested access, and companies to watch | `job-sweep`, `source-check`, `source-discovery` |
 | [sites.md](sites.md) | Site notes: selectors, traps and quirks of specific job sites, careers pages and talent platforms, learned form by form | `ats-apply`, `platform-profile` |
+| [processes.md](processes.md) | Only with a markdown pipeline: how each selection process is kept as a file in the Processes folder (status, phase, offer, history, pending items, contacts) | `process-log`, `process-analyst`, `history-keeper`, `inbox-triage` |
 | [notion.md](notion.md) | Only with `Pipeline format: notion`: the databases (ids, a creation checklist), property and mapping rules, page model, status updates, the options in use, the plan-file shape | `opportunity-log`, `opportunity-analyst`, `opportunity-writer`, `process-log`, `inbox-triage`, `reply-drafter` |
 
 ## Settings
@@ -63,7 +64,8 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Playwright (optional third-party tool: reads, with no model, the sources that need a rendered page; `auto` uses it when it is installed, `off` never; without it those sources are read by the browser agent) | `auto` |
 | Script health (file where the runner keeps each source's last good total, to notice a script that reads less than usual) | `none` (e.g. `sources/script-health.json`) |
 | Repair queue (folder where the runner leaves the scripts that stopped reading, for `source-check` → Repair the scripts) | `none` (e.g. `sources/repair/`) |
-| Known-link command (answers `KNOWN` / `NEW` per posting link against your pipeline; `none` → the sweep dedupes from the Opportunities table) | `none` |
+| Known-link command (answers `KNOWN` / `NEW` per posting link against your pipeline; `none` → the sweep dedupes from the Opportunities table) | `none`; for a markdown pipeline use `python3 <plugin>/skills/job-sweep/scripts/known_links.py` (reads `pipeline.md`; `--file` adds a log you already had), with a Notion one `python3 <plugin>/skills/job-sweep/scripts/notion/vagas_index.py --known` |
+| Processes folder (markdown pipeline: one file per selection process, see `processes.md`; `none` → processes are only a status in `pipeline.md`; with `notion` they live in the Notion database) | `processes/` |
 | Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | e.g. `discovery/` |
 | Site notes (selectors, traps and quirks of specific job sites and company careers pages) | `sites.md` (or any notes file) |
 | Application queue (folder where `job-sweep` leaves the roles that fit and `job-apply` takes them; `none` → the sweep only reports) | `none` (e.g. `queue/`) |

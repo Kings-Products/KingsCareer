@@ -9,8 +9,8 @@ posting's literal text from fetch_posting.py. A company board names the company;
 (an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
 leaves it to the verifier, and marks the card "aggregator",
 as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
-is listed in <run>/scripts/no-text.tsv. A title that is only another stack (React Native, Flutter,
-Android, Kotlin, Xamarin, Ionic with no iOS or Swift in it) is dropped here, as a sweeper would.
+is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
+target_rule.py) is dropped here, as a sweeper would.
 Prints the counts.
 """
 import concurrent.futures
@@ -25,6 +25,9 @@ import unicodedata
 from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import target_rule  # noqa: E402
+from career_profile import schema  # noqa: E402
 FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetch_posting.py")
 
 
@@ -40,7 +43,7 @@ def known(links):
 
 
 # Many sites side by side, but only a couple of requests per site at a time: a site hit by eight at once
-# (LinkedIn, mobile.career) refuses most of them and they ended up read in the browser.
+# (big job sites) refuses most of them and they ended up read in the browser.
 WORKERS = 16
 PER_SITE = 2
 RETRY_PAUSE = 15
@@ -83,15 +86,13 @@ def fetch(link):
         return None
 
 
-OTHER_STACK = re.compile(r"react[ -]?native|flutter|android|kotlin|xamarin|ionic", re.I)
-IOS = re.compile(r"\bios\b|swift", re.I)
-
-
 def main():
     run = sys.argv[1]
+    names = schema("sources")
     results = json.load(open(os.path.join(run, "scripts", "script-results.json")))
     jobs = [(r, j) for r in results for j in r.get("jobs", [])]
-    other = [(r, j) for r, j in jobs if OTHER_STACK.search(j["title"]) and not IOS.search(j["title"])]
+    target = target_rule.load()
+    other = [(r, j) for r, j in jobs if target.other_stack_only(j["title"])]
     jobs = [(r, j) for r, j in jobs if (r, j) not in other]
     seen = known([j["link"] for _, j in jobs]) if jobs else set()
     os.makedirs(os.path.join(run, "cards"), exist_ok=True)
@@ -110,7 +111,7 @@ def main():
                 no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
                 counts["no_text"] += 1
                 continue
-            board = source.get("type") == "Board de empresa"
+            board = source.get("type") == names.option("type", "board")
             # A job board that lists many employers names each one in the job's own "company" field.
             company = source["name"] if board else (job.get("company") or "").strip() or None
             card = {"slug": slug(f"{company or source['name']} {job['title']} {job['link'][-12:]}"),

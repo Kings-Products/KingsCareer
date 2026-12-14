@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-"""Creates the Oportunidades pages from verified sweep cards, through the Notion API (no AI, no MCP).
+"""Creates the Opportunities pages from verified sweep cards, through the Notion API (no AI, no MCP).
 
 Usage: create_opportunities.py <run dir> [--dry-run]
 
 For each card in <run dir>/cards/*.json (format: card-format.md):
-  verdict "new"   → one page: properties, Overview, Obrigatório, Contato, "Descrição da vaga" (a synced
-                    block with the literal text) and, when the card has copies, "Links por país".
-  verdict "merge" → no page: its link and country become a row of the "Links por país" table of the page
-                    in `merge_into`, and the country joins that page's País. Roles are grouped by day: only a
+  verdict "new"   → one page: properties, Overview, must-haves, Contact, the job description (a synced
+                    block with the literal text) and, when the card has copies, the links-by-country table.
+                    Property names, options and page texts are the template's, or `notion.json` → `names`.
+  verdict "merge" → no page: its link and country become a row of the links-by-country table of the page
+                    in `merge_into`, and the country joins that page's Country. Roles are grouped by day: only a
                     page created on the run's date takes a merge; a `merge_into` page from an earlier date
                     (a repost, a closed or expired page included) is never reopened, the card becomes a new
                     page instead, with that page as its `previous`.
   `previous`        (a page id, or a list) an earlier page of the same role: the new page's body opens with
-                    "Republicação de: <mention of that page>".
+                    "Republished from: <mention of that page>".
 Cards already carrying `created` are skipped, so a second run never duplicates. A "new" card is held
 back, never created, when it has no company (`held: "no company"`: back to the verifier, which names it)
 or when its link, which enrichment may have swapped for the employer's original, is already a page
 (`held: "known link <page id>"`); both are printed as HOLD and listed in <run>/held.tsv. Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.
 """
-import datetime, glob, json, os, re, subprocess, sys, time
+import datetime, glob, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import index_items, link_key, local_date, run_date  # noqa: E402
@@ -27,16 +28,25 @@ import notion_blocks  # noqa: E402  (the shared Markdown to Notion converter)
 from notion_blocks import bullet, paragraph, rich  # noqa: E402,F401  (other scripts import them from here)
 
 from notion_api import api  # noqa: E402
-from career_profile import data_source  # noqa: E402
+from career_profile import data_source, schema  # noqa: E402
+from notion_schema import normalize_card  # noqa: E402
+import target_rule  # noqa: E402
 
-DATA_SOURCE = data_source("opportunities")
-DRY = "--dry-run" in sys.argv
-# Synonyms an agent may write for a country that already has an option; the select would get a duplicate.
-COUNTRY_ALIASES = {"Estados Unidos": "EUA", "United States": "EUA", "USA": "EUA", "US": "EUA"}
+DRY = False
+LIVE = None   # the data source's properties, set by main: types of the select family are written as they are there
+
+
+def names_of_opportunities():
+    names = schema("opportunities")
+    if LIVE:
+        names.adapt(LIVE)
+    return names
 
 
 def countries_of(names):
-    return list(dict.fromkeys(COUNTRY_ALIASES.get(n.strip(), n.strip()) for n in names if n and n.strip()))
+    """Country names with the profile's aliases folded: a synonym an agent writes would get an option of its own."""
+    target = target_rule.load()
+    return list(dict.fromkeys(target.country(n) for n in names if n and n.strip()))
 
 
 def heading(text):
@@ -63,83 +73,63 @@ def cell(text, url=None):
     return [{"type": "text", "text": {"content": text[:1900], "link": {"url": url} if url else None}}]
 
 
-def links_section(rows):
-    table_rows = [{"type": "table_row", "table_row": {"cells": [cell("País / local"), cell("Link")]}}]
+def links_section(rows, texts):
+    table_rows = [{"type": "table_row", "table_row": {"cells": [cell(texts.text("links_place")), cell(texts.text("links_link"))]}}]
     table_rows += [{"type": "table_row", "table_row": {"cells": [cell(where), cell(link[-60:], link)]}}
                    for where, link in rows if link]
-    return [heading("Links por país"),
-            paragraph("Mesmo anúncio publicado uma vez por país ou cidade (texto idêntico). Uma página só; cada linha é o link daquele país."),
+    return [heading(texts.text("links")),
+            paragraph(texts.text("links_note")),
             {"type": "table", "table": {"table_width": 2, "has_column_header": True, "children": table_rows}}]
 
 
 def properties(card):
+    names = names_of_opportunities()
     today = datetime.date.today().isoformat()
-    # Every title is "Empresa → Vaga": the duplicate check keys the company on that prefix.
+    # Every title is "Company → Role": the duplicate check keys the company on that prefix.
     title = card["title"] if "→" in card["title"] or not card.get("empresa") else f"{card['empresa']} → {card['title']}"
-    props = {"Vaga": {"title": rich(title)}}
+    props = {}
 
-    def text_prop(name, value):
-        if value:
-            props[name] = {"rich_text": rich(value)}
+    def put(key, value, group=None):
+        if group and isinstance(value, str):
+            value = names.option(group, value)
+        elif group and isinstance(value, list):
+            value = [names.option(group, v) for v in value]
+        props.update(names.payload(key, value))
 
-    def select(name, value):
-        if value:
-            props[name] = {"select": {"name": value}}
-
-    def multi(name, values):
-        if values:
-            props[name] = {"multi_select": [{"name": v} for v in values]}
-
-    text_prop("Empresa", card.get("empresa"))
-    text_prop("Local", card.get("local"))
-    text_prop("Valor aprox.", card.get("valor"))
-    for name, key in (("Link", "link"), ("Post", "post")):
-        if card.get(key):
-            props[name] = {"url": card[key]}
-    if card.get("email"):
-        props["E-mail"] = {"email": card["email"]}
-    if card.get("criacao"):
-        props["Criação da vaga"] = {"date": {"start": card["criacao"]}}
+    put("title", title)
+    put("company", card.get("empresa"))
+    put("location", card.get("local"))
+    put("pay", card.get("valor"))
+    put("link", card.get("link"))
+    put("post", card.get("post"))
+    put("email", card.get("email"))
+    put("posted_on", card.get("criacao"))
     countries = countries_of((card.get("pais") or []) + [c["pais"] for c in card.get("copies") or [] if c.get("pais")])
-    multi("País", countries)
-    multi("Contrato", [card["contrato"]] if isinstance(card.get("contrato"), str) else card.get("contrato"))
-    select("Modelo", card.get("modelo"))
-    select("Moeda", card.get("moeda"))
-    select("Senioridade", card.get("senioridade"))
-    multi("Tecnologias", card.get("tecnologias"))
-    multi("Setor", [card["setor"]] if isinstance(card.get("setor"), str) else card.get("setor"))
-    # A card holds the posting's text fetched in this run, so the posting answered open: Ative unless closed.
-    props["Status"] = {"status": {"name": "Closed" if card.get("status") == "Closed" else "Ative"}}
-    props["Verificada em"] = {"date": {"start": today}}
+    put("country", countries)
+    put("contract", card.get("contrato"))
+    put("model", card.get("modelo"), "model")
+    put("currency", card.get("moeda"))
+    put("seniority", card.get("senioridade"), "seniority")
+    put("technologies", card.get("tecnologias"))
+    put("sector", card.get("setor"))
+    # A card holds the posting's text fetched in this run, so the posting answered open: Active unless closed.
+    closed = names.option("status", "closed")
+    put("status", closed if str(card.get("status")).lower() in ("closed", closed.lower()) else names.option("status", "active"))
+    put("checked_on", today)
     return props
 
 
-def schema_types():
-    """The data source's property types, so a select/multi_select mismatch is fixed before writing."""
-    data = api(f"/v1/data_sources/{DATA_SOURCE}")
-    return {name: prop["type"] for name, prop in data["properties"].items()}
+def live_properties():
+    return api(f"/v1/data_sources/{data_source('opportunities')}")
 
 
-def fit_types(props, types):
-    for name in list(props):
-        kind = types.get(name)
-        if kind is None:
-            props.pop(name)
-        elif kind == "select" and "multi_select" in props[name]:
-            values = props[name]["multi_select"]
-            props[name] = {"select": values[0]} if values else props.pop(name)
-        elif kind == "multi_select" and "select" in props[name]:
-            props[name] = {"multi_select": [props[name]["select"]]}
-    return props
-
-
-def previous_line(card):
-    """"Republicação de: <page>, <page>" for the earlier pages of the same role, or None."""
+def previous_line(card, texts):
+    """"Republished from: <page>, <page>" for the earlier pages of the same role, or None."""
     ids = card.get("previous") or []
     ids = [ids] if isinstance(ids, str) else ids
     if not ids:
         return None
-    text = [{"type": "text", "text": {"content": "Republicação de: "}, "annotations": {"bold": True}}]
+    text = [{"type": "text", "text": {"content": texts.text("republished")}, "annotations": {"bold": True}}]
     for i, page_id in enumerate(ids):
         if i:
             text.append({"type": "text", "text": {"content": ", "}})
@@ -147,35 +137,36 @@ def previous_line(card):
     return {"type": "paragraph", "paragraph": {"rich_text": text}}
 
 
-def create(card, types):
-    children = [heading("Overview"), paragraph(card.get("overview") or "")]
-    if previous_line(card):
-        children.insert(0, previous_line(card))
+def create(card):
+    texts = names_of_opportunities()
+    children = [heading(texts.text("overview")), paragraph(card.get("overview") or "")]
+    if previous_line(card, texts):
+        children.insert(0, previous_line(card, texts))
     if card.get("restricao") and card["restricao"] != "-":
-        children.append(paragraph(f"**Restrição:** {card['restricao']}"))
+        children.append(paragraph(f"**{texts.text('restriction')}:** {card['restricao']}"))
     if card.get("obrigatorio"):
-        children.append(paragraph("Obrigatório", bold=True))
+        children.append(paragraph(texts.text("must_haves"), bold=True))
         children += [bullet(item) for item in card["obrigatorio"]]
     children.append(empty())
     contact = card.get("contato")
     if contact and contact.get("nome"):
-        line = f"{contact['nome']} — {contact.get('papel') or 'contato'}"
+        line = f"{contact['nome']} — {contact.get('papel') or texts.text('contact_role')}"
         if contact.get("linkedin"):
             line += f" — [LinkedIn]({contact['linkedin']})"
         if contact.get("email"):
             line += f" · {contact['email']}"
-        children += [heading("Contato"), bullet(line), empty()]
+        children += [heading(texts.text("contact")), bullet(line), empty()]
     description = description_blocks(card)
-    children.append(heading("Descrição da vaga"))
+    children.append(heading(texts.text("description")))
     children.append({"type": "synced_block", "synced_block": {"synced_from": None, "children": description[:90]}})
     if card.get("copies"):
         rows = [((", ".join(card.get("pais") or []) or card.get("local") or "-"), card.get("link"))]
         rows += [(c.get("local") or c.get("pais") or "-", c.get("link")) for c in card["copies"]]
-        children += links_section(rows)
+        children += links_section(rows, texts)
     if DRY:
         return {"id": "dry-run", "url": "", "blocks": len(children) + len(description)}
-    page = api("/v1/pages", "POST", {"parent": {"type": "data_source_id", "data_source_id": DATA_SOURCE},
-                                     "properties": fit_types(properties(card), types), "children": children})
+    page = api("/v1/pages", "POST", {"parent": {"type": "data_source_id", "data_source_id": data_source("opportunities")},
+                                     "properties": properties(card), "children": children})
     rest = description[90:]
     if rest:
         synced = next(b for b in api(f"/v1/blocks/{page['id']}/children?page_size=100")["results"] if b["type"] == "synced_block")
@@ -185,6 +176,7 @@ def create(card, types):
 
 
 def merge(card):
+    names = names_of_opportunities()
     target = card["merge_into"]
     where = card.get("local") or ", ".join(card.get("pais") or []) or "-"
     if DRY:
@@ -195,14 +187,15 @@ def merge(card):
         api(f"/v1/blocks/{table['id']}/children", "PATCH",
             {"children": [{"type": "table_row", "table_row": {"cells": [cell(where), cell(card['link'][-60:], card['link'])]}}]})
     else:
-        api(f"/v1/blocks/{target}/children", "PATCH", {"children": links_section([(where, card["link"])])})
+        api(f"/v1/blocks/{target}/children", "PATCH", {"children": links_section([(where, card["link"])], names)})
     page = api(f"/v1/pages/{target}")
-    countries = [o["name"] for o in page["properties"]["País"]["multi_select"]]
+    countries = names.get(page["properties"], "country")
     new = [c for c in countries_of(card.get("pais") or []) if c not in countries]
-    props = {"Verificada em": {"date": {"start": datetime.date.today().isoformat()}}}
+    props = names.payload("checked_on", datetime.date.today().isoformat())
     if new:
-        props["País"] = {"multi_select": [{"name": c} for c in countries + new]}
-    api(f"/v1/pages/{target}", "PATCH", {"properties": props})
+        props.update(names.payload("country", countries + new))
+    if props:
+        api(f"/v1/pages/{target}", "PATCH", {"properties": props})
     return {"id": target, "url": page["url"], "merged": True}
 
 
@@ -234,8 +227,17 @@ def as_lists(card):
 
 
 def main():
+    global DRY
+    DRY = "--dry-run" in sys.argv
     run = sys.argv[1]
-    types = schema_types() if not DRY else {}
+    if not DRY:
+        live = live_properties()
+        global LIVE
+        LIVE = live["properties"]
+        problems = names_of_opportunities().problems(live, options=False)
+        if problems:
+            raise SystemExit("opportunities database does not match the configured names (run notion_check.py):\n  "
+                             + "\n  ".join(problems))
     page_by_link = {}
     items = index_items()
     for item in items:
@@ -247,7 +249,7 @@ def main():
     done = failed = held = 0
     held_log = open(os.path.join(run, "held.tsv"), "a", encoding="utf-8")
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
-        card = json.load(open(path, encoding="utf-8"))
+        card = normalize_card(json.load(open(path, encoding="utf-8")))
         as_lists(card)
         if card.get("created") or card.get("verdict") not in ("new", "merge"):
             continue
@@ -267,7 +269,7 @@ def main():
         else:
             card.pop("held", None)
             try:
-                card["created"] = merge(card) if card["verdict"] == "merge" else create(card, types)
+                card["created"] = merge(card) if card["verdict"] == "merge" else create(card)
                 done += 1
                 print(f"{card['verdict']:5} {card['title']} → {card['created'].get('url') or card['created']}")
             except Exception as error:

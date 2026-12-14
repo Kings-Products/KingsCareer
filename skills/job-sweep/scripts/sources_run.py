@@ -103,7 +103,7 @@ EMPTY_AFTER = 5
 DROP_AFTER, DROP_TO = 20, 0.3
 # Query parameters that identify the posting itself; everything else (tracking, source tags) is dropped
 # when two links are compared.
-ID_PARAMS = {"gh_jid", "jobid", "job_id", "id", "job", "currentjobid", "jobreqid", "req", "p", "pid", "jobseqno"}
+ID_PARAMS = {"gh_jid", "jobid", "job_id", "id", "job", "currentjobid", "jobreqid", "req", "p", "pid", "jobseqno", "jk"}
 
 
 def normalize(link):

@@ -2,6 +2,14 @@
 
 <!-- Only when the index says "Pipeline format: notion". Fill the ids and the Names table, keep the rules you want, delete the rest. -->
 
+Three ways to use the plugin; pick one:
+
+| You use | You fill in | Script settings |
+|---|---|---|
+| **The plugin's Notion template** (template link: coming soon) | Duplicate it, then only the database ids: `notion.json` → `data_sources`, and the table below. Run `notion_check.py` | none |
+| **Your own Notion** | The ids, plus `notion.json` → `names` with the names of your properties, options and page texts that differ (see "Your own names") | `names` |
+| **No Notion** | Nothing here: set `Pipeline format: markdown table` in the index and delete this page. `pipeline.md`, `sources.md` and `processes.md` cover everything | none |
+
 Where the applications pipeline lives: two databases, one shareable, one private, linked to each
 other — plus, optionally, a processes database for the applications that move forward. Read by the
 `opportunity-log` skill and its agents (`opportunity-analyst`, `opportunity-writer`), by
@@ -20,6 +28,53 @@ page; everything else in Notion stays read-only unless the index says otherwise.
 
 Two databases are required; the other four are optional and each unlocks one skill or setting. A
 posting without an Application is one saved for someone else — that's how the two kinds are told apart.
+
+## Where each id goes
+
+If you duplicated the plugin's Notion template, this is all you fill in. Copy each database's data source
+id (its `collection://` value) to the place in the last column, then check the link:
+
+| Database | Id goes in | What the id is for, and who reads it |
+|---|---|---|
+| Opportunities | `notion.json` → `data_sources.opportunities`, and the table above | The sweep's scripts (index, dedupe, page creation) and the opportunity agents |
+| Sources | `notion.json` → `data_sources.sources`, and the table above | `sources.py` (pull, push, run), only when sources live in Notion |
+| Applications | the table above | `opportunity-writer`, `inbox-triage`, `reply-drafter` and `job-apply`, through the Notion connector |
+| Processes · Meetings · Contacts | the table above | `process-log` and its agents, through the Notion connector, when you track processes |
+
+`notion_check.py` checks the first two only: they are the ones the scripts read and write. The other four are
+read and written by agents through the connector, with the names of the Names table, so they are
+not checked; a wrong id shows up when an agent first opens the database.
+
+```
+python3 <plugin>/skills/job-sweep/scripts/notion/notion_check.py
+```
+
+It only reads: for each database with an id it compares the property names, types and options below with the
+live database and lists what is missing (exit 1), or prints `ok`. An empty or `<placeholder>` id is "not set",
+and that database is skipped. With the template as it is, nothing else needs configuring. A `status`, `select` or
+`multi_select` column is accepted in whichever of the three it is in your database.
+
+## Your own names (scripts)
+
+If your databases are not the template's, keep their names and tell the scripts in `notion.json` → `names`.
+List only what differs: a property name, or a name with its type, `null` for a column you don't have, the
+options your database uses for the values the scripts write, and the texts written into pages.
+
+```json
+"names": {
+  "opportunities": {
+    "properties": {"title": "Vaga", "status": {"name": "Status", "type": "status"}, "pay": null},
+    "options": {"status": {"active": "Ative"}, "model": {"remote": "Remoto"}},
+    "texts": {"description": "Descrição da vaga"}
+  },
+  "sources": {"properties": {"name": "Fonte"}, "options": {"activation": {"on": "Ativado", "off": "Desativado"}}}
+}
+```
+
+`python3 <plugin>/skills/job-sweep/scripts/notion/notion_schema.py` prints every key with its default (the
+names of this page). An unknown key, or a property missing in Notion, stops the script with a message naming
+the database, the key and the expected name; `notion_check.py` lists them all at once. Which titles the
+scripts keep (target terms, other stacks, country aliases) is in `rules.md` → Targeting, not here.
 
 ## Create the databases
 
@@ -143,7 +198,7 @@ evidence.
 | Property | Rule |
 |---|---|
 | Title | `<Company> → <Role as the posting writes it>`. A company name that is a domain is written without the TLD (Notion turns domains into links). Two postings with the same title keep the same title; the properties tell them apart |
-| Company | Company name; a staffing agency adds `(staffing; client not named)` or the client. A post that names no company → the author's current company when it can be read; otherwise `Not named` |
+| Company | Company name; a staffing agency adds `(staffing; client not named)` or the client. A post that names no company → the author's current company when it can be read; otherwise the Names table's `not recorded` value (the sweep's duplicate check reads it as "no company named") |
 | Link | The posting URL (ATS, careers page or `linkedin.com/jobs/view/<id>`). Empty when there's only a post |
 | Post | The LinkedIn post the role came from, when there is one |
 | E-mail | Contact e-mail for applying, published in the posting or the post. Not accessibility or support addresses |

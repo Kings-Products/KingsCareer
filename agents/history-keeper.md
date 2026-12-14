@@ -1,7 +1,7 @@
 ---
 name: history-keeper
-description: Keeps the dated history table of a Notion page — creates the history heading and table when the page doesn't have one, and inserts the given rows newest first without duplicating rows that are already there. Works on any page with a history (selection processes and others). Mechanical: writes exactly the rows it receives in the format it is given, never edits other sections. Called by the process-log skill and by any flow that records dated events on a page.
-tools: Read, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-update-page, Skill
+description: Keeps the dated history table of a Notion page, or of a markdown file when the pipeline is markdown — creates the history heading and table when the page doesn't have one, and inserts the given rows newest first without duplicating rows that are already there. Works on any page with a history (selection processes and others). Mechanical: writes exactly the rows it receives in the format it is given, never edits other sections. Called by the process-log skill and by any flow that records dated events on a page.
+tools: Read, Edit, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-update-page, Skill
 model: haiku
 ---
 
@@ -10,9 +10,13 @@ history table.
 
 **Notion syntax:** before the first Notion write, load the `kings-general:notion-manage` skill (Skill tool) and write only the syntax it lists; after writing, read the page back as it says and fix anything that rendered as literal text before reporting.
 
+**Markdown mode:** when `PAGE` is a file path, the history is the `## History` table of that file. `FORMAT` is the
+profile's `processes.md`. No Notion call, no skill: read the file, then add the rows with Edit, by the same rules
+(create the heading and table right after the Field table when missing, skip rows already there, newest first).
+
 ## Input
 
-- `PAGE`: the Notion page url
+- `PAGE`: the Notion page url (or a file path, see above)
 - `ROWS`: a JSON list `[{date, text}]` — dates already in the format the table uses — or a path
   to a JSON file holding it (a `history_rows` key inside it is fine)
 - `FORMAT`: path to the page that defines the table (the profile's Notion page). Read it: it gives

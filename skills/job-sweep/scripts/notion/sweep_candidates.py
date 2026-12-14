@@ -3,13 +3,13 @@
 
 Usage: sweep_candidates.py <run dir>      (the folder holding cards/*.json; see card-format.md)
 
-Reads every card and the whole Oportunidades table once. A card whose link (or post) is already the Link or
+Reads every card and the whole Opportunities table once. A card whose link (or post) is already the Link or
 Post of a page is the same posting for sure: its file is deleted here and listed in <run>/known-by-link.tsv,
 with no agent involved; so is a second card with the same link inside the run (the first one stays). Every
 other card gets a `candidates` list:
 an existing page or another card of the same run with the same link key, the same company + role, the
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
-a level word or a place: "[CIS] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
+a level word or a place: "[Platform] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
 or any other page of the same named company. A card with an empty list is new for sure; the verifier agent only compares
 the cards that have candidates. Each page candidate carries its `created` date: roles are grouped by day, so a page
 created on the run's date can absorb the card (a country copy to merge), and an earlier one only becomes the card's
@@ -18,15 +18,24 @@ created on the run's date can absorb the card (a country copy to merge), and an 
 The posting texts of existing pages are fetched once, in parallel, before the comparison (a first pass only
 collects which pages it will need), and cached in <run>/bodies/.
 """
-import collections, glob, json, os, re, subprocess, sys
+import collections, glob, json, os, re, subprocess, sys, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, link_key, role_key  # noqa: E402
+from career_profile import schema  # noqa: E402
+from notion_schema import normalize_card  # noqa: E402
 
 
-# What company_key gives for a staffing post that names no client.
-UNNAMED = ("nao informada", "n o informada", "")
+def unnamed_keys():
+    """What company_key gives for a staffing post that names no client: the template's "value not in the record"
+    text, folded to ASCII or with each other character turned into a space, as the sources spell it."""
+    text = schema("opportunities").text("not_recorded").lower()
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return {re.sub(r"[\W_]+", " ", folded).strip(), re.sub(r"[^a-z0-9]+", " ", text).strip(), ""}
+
+
+UNNAMED = unnamed_keys()
 # A role + country key with at most this many matches is specific enough to need no text check.
 RARE_MATCHES = 3
 
@@ -79,7 +88,7 @@ WANTED = None
 
 
 def page_text(run, page_id):
-    """The "Descrição da vaga" of an existing page, read once per run and cached next to the cards."""
+    """The job-description section of an existing page, read once per run and cached next to the cards."""
     cache = os.path.join(run, "bodies", page_id + ".md")
     if WANTED is not None:
         if not os.path.exists(cache):
@@ -90,14 +99,15 @@ def page_text(run, page_id):
         out = subprocess.run(["perl", "-e", "alarm 60; exec @ARGV", "ntn", "pages", "get", page_id],
                              stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
         with open(cache, "w", encoding="utf-8") as f:
-            f.write(out[out.find("Descrição da vaga"):] if "Descrição da vaga" in out else "")
+            heading = schema("opportunities").text("description")
+            f.write(out[out.find(heading):] if heading in out else "")
     return open(cache, encoding="utf-8").read()
 
 
 def main():
     run = sys.argv[1]
     paths = sorted(glob.glob(os.path.join(run, "cards", "*.json")))
-    cards = {p: json.load(open(p, encoding="utf-8")) for p in paths}
+    cards = {p: normalize_card(json.load(open(p, encoding="utf-8"))) for p in paths}
 
     known = collections.defaultdict(list)
     by_company = collections.defaultdict(list)

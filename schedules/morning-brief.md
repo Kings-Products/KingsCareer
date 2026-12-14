@@ -9,7 +9,7 @@ Invoke the `kings-career:inbox-triage` skill for the application mailbox (accoun
 ## 2. Gather what is in play
 
 - **Calendar** (when a read-only calendar tool is available): today's events and the next 3 days; mark the job-process ones (interviews, screenings, tests).
-- **Processes:** every application whose status is `in-process` (the Applications table, or the processes database with a Notion pipeline): the next step and any deadline recorded. A record in `rejected`, `closed` or `discarded` is not open, whatever an earlier brief said — query on every run, never carry a process over.
+- **Processes:** every application whose status is `in-process` (the Applications table, the processes database with a Notion pipeline, or the Processes folder files in a markdown one): the next step and any deadline recorded. A record in `rejected`, `closed` or `discarded` is not open, whatever an earlier brief said — query on every run, never carry a process over.
 - **Follow-ups:** applications `sent` or `confirmed` for 7+ days with no news; a follow-up the record already shows in the last 3 days means "waiting for their reply", never something for the user to do again.
 - **Outreach queue:** the Queue table's open rows (invitations waiting for the user's go, accounts to create, tests to take).
 - **Latest sweep:** the newest report in the sweep reports folder, when the index names one: how many new roles, and anything left for the user's decision.

@@ -1,9 +1,19 @@
 ---
 name: process-analyst
 description: Brings one selection process page in the processes database up to date — reads the application and opportunity pages, the process page, the meeting notes with their transcript and the recruiter's mail threads, then decides and writes the properties (status, phase, total phases, progress, expectation/offer, contract type, currency, gross), the overview section, the contact pages and the meeting's database fields; leaves the new history rows to the history-keeper agent through a plan file. Creates the page from the profile's pattern when it doesn't exist. Called by the process-log skill, one process per call.
-tools: Read, Write, mcp__claude_ai_Notion__notion-search, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-create-pages, mcp__claude_ai_Notion__notion-update-page, mcp__claude_ai_Notion__notion-move-pages, mcp__claude_ai_Gmail__search_threads, mcp__claude_ai_Gmail__get_thread, Skill
+tools: Read, Write, Edit, mcp__claude_ai_Notion__notion-search, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-create-pages, mcp__claude_ai_Notion__notion-update-page, mcp__claude_ai_Notion__notion-move-pages, mcp__claude_ai_Gmail__search_threads, mcp__claude_ai_Gmail__get_thread, Skill
 model: sonnet
 ---
+
+**Markdown mode** (`MARKDOWN` given instead of `NOTION`): no Notion at all. The process is one file; the
+steps below apply with these changes. `MARKDOWN` is the profile's `processes.md` (the file pattern, the status
+words, the rules): read it first, it wins. `PROCESS` is the file path or `none` (create it from the pattern, in the
+Processes folder, named `<company-slug>.md`). `APPLICATION` and `OPPORTUNITY` are the rows of `pipeline.md`.
+`MEETINGS` are note or transcript files (read them with Read), possibly none. Write the Field table, the
+Overview, the Pending items and the Contacts table with Edit, section by section; never touch the History table
+(the history-keeper's) or a section the user added; create the file with History left as an empty table. Contacts
+are rows of the file's table, not pages. Mail stays read-only through the Gmail tools. `plan.json` and the
+output are the same, with the file path in `process`.
 
 Writing to the processes, meetings and contacts databases is authorized by the profile's Notion
 page (and whatever write permission its index grants). A general "Notion is read-only"
@@ -14,7 +24,7 @@ send, draft, label or archive anything.
 
 ## Input
 
-- `NOTION`: path to the profile's Notion page — the process page pattern, the property names
+- `NOTION` (or `MARKDOWN`, above): path to the profile's Notion page — the process page pattern, the property names
   and rules, the database ids. Read it first; it wins over anything below. Property and section
   names below are generic: use the profile's actual names.
 - `FACTS`: the profile's `facts.md` (to tell what the candidate said from what the company said)

@@ -1,0 +1,100 @@
+import unittest
+
+from notion_support import ProfileCase
+
+import target_rule
+from target_rule import Target, read_rows
+
+ANDROID_RULES = """# Rules
+
+## Targeting
+
+| Criterion | Rule |
+|---|---|
+| Role focus | native Android |
+
+| Script setting | Value |
+|---|---|
+| Target terms (words that make a title your target) | `android`, `kotlin`, jetpack compose |
+| Other-stack terms (a title with one and no target term is dropped) | `swift`, `ios`, `flutter` |
+| Excluded terms (dropped even with a target term) | `unity` |
+| Ambiguous terms | KOTLIN: android, mobile |
+| Development roles only | e.g. `yes` |
+| Summary language | `Portuguese` |
+| Country aliases | `USA, US -> United States; Brasil -> Brazil` |
+"""
+
+
+class TargetFromProfileTest(ProfileCase):
+    rules = ANDROID_RULES
+
+    def test_rows_are_read_by_label_and_examples_are_ignored(self):
+        rows = read_rows(self.profile + "/rules.md")
+        self.assertEqual(rows["include"], "`android`, `kotlin`, jetpack compose")
+        self.assertEqual(rows["language"], "Portuguese")
+        self.assertNotIn("dev_only", rows)
+
+    def test_a_non_ios_target(self):
+        target = target_rule.load()
+        self.assertEqual(target.include, ["android", "kotlin", "jetpack compose"])
+        self.assertTrue(target.is_target_role("Senior Android Engineer"))
+        self.assertTrue(target.is_target_role("Kotlin Developer (Remote)"))
+        self.assertTrue(target.is_target_role("Android & iOS Developer"))
+        self.assertFalse(target.is_target_role("iOS Developer"))
+        self.assertFalse(target.is_target_role("Android QA Engineer"))
+        self.assertFalse(target.is_target_role("Android Unity Developer"))
+        self.assertFalse(target.is_target_role("Android Sales Manager"))
+
+    def test_other_stack_only_drops_a_title_with_no_target_term(self):
+        target = target_rule.load()
+        self.assertTrue(target.other_stack_only("Senior iOS Engineer"))
+        self.assertTrue(target.other_stack_only("Flutter Developer"))
+        self.assertFalse(target.other_stack_only("iOS and Android Developer"))
+        self.assertFalse(target.other_stack_only("Backend Engineer"))
+
+    def test_ambiguous_term_needs_a_companion_word(self):
+        target = target_rule.load()
+        self.assertFalse(target.is_target_role("KOTLIN Payments Engineer") and not target.include)
+        self.assertTrue(target.is_target_role("Kotlin Developer"))
+        self.assertTrue(target.is_target_role("KOTLIN Mobile Developer"))
+        self.assertFalse(target.is_target_role("KOTLIN Engineer"))
+
+    def test_language_and_country_aliases_replace_the_defaults(self):
+        target = target_rule.load()
+        self.assertEqual(target.language, "Portuguese")
+        self.assertEqual(target.country("Brasil"), "Brazil")
+        self.assertEqual(target.country("US"), "United States")
+        self.assertEqual(target.country("UK"), "UK")
+
+
+class DefaultsTest(ProfileCase):
+    def test_no_rules_means_no_stack_filter(self):
+        target = target_rule.load()
+        self.assertTrue(target.is_target_role("Senior Rust Engineer"))
+        self.assertFalse(target.other_stack_only("Android Developer"))
+        self.assertEqual(target.language, "English")
+
+    def test_default_aliases(self):
+        self.assertEqual(target_rule.load().country("USA"), "United States")
+
+    def test_built_in_role_words(self):
+        target = Target({"dev_only": "yes"})
+        self.assertFalse(target.is_target_role("QA Engineer"))
+        self.assertFalse(target.is_target_role("Head of Sales"))
+        self.assertTrue(target.is_target_role("Software Engineer"))
+        self.assertFalse(target.is_target_role("Chief Wizard of the Northern Plains"))
+
+    def test_development_roles_only_off_keeps_a_designer(self):
+        target = Target({"dev_only": "no"})
+        self.assertTrue(target.is_target_role("Senior Product Designer"))
+
+    def test_terms_match_whole_words_with_flexible_separators(self):
+        target = Target({"include": "objective-c, .net maui, ios"})
+        self.assertTrue(target.has_target_term("Objective C developer"))
+        self.assertTrue(target.has_target_term("Senior .NET MAUI Engineer"))
+        self.assertTrue(target.has_target_term("iOS"))
+        self.assertFalse(target.has_target_term("Biosphere engineer"))
+
+
+if __name__ == "__main__":
+    unittest.main()

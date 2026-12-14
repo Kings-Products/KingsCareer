@@ -16,6 +16,9 @@ the years asked (5+ `senior`, 3–4 `mid`, up to 2 `junior`); "Engineer I / II /
 
 A job that already has `mode` or `level` keeps it. Writes in place; --dry-run only prints the counts.
 Python 3.9+, standard library only.
+
+The same code serves the Notion pipeline's cards (notion/mode_level.py): there the fields and the words written
+are the database's own (`Format`).
 """
 import glob
 import json
@@ -46,8 +49,29 @@ def snippets(rx, text, limit=3):
     return [text[max(0, m.start() - 40):m.end() + 40].replace("\n", " ") for m in list(rx.finditer(text))[:limit]]
 
 
-def mode(job):
-    head = " ".join(str(job.get(k) or "") for k in ("title", "header", "location"))
+# Canonical vocabulary of the results; a caller that writes a database's own option names passes a map.
+MODES = {"hybrid": "hybrid", "on-site": "on-site", "remote": "remote"}
+LEVEL_NAMES = {"staff-lead": "staff-lead", "senior": "senior", "mid": "mid", "junior": "junior"}
+
+
+class Format:
+    """Which fields of a job or card are read and written, and the words written.
+    `head` fields and `description` are read; `mode`/`level` are the keys written, with the words from `modes`
+    and `levels` (canonical value -> written value); `remote_flag` trusts a board's own remote boolean."""
+
+    def __init__(self, head=("title", "header", "location"), mode="mode", level="level", hint=None,
+                 modes=None, levels=None, remote_flag=True):
+        self.head, self.mode_key, self.level_key = head, mode, level
+        self.hint_key = hint or mode
+        self.modes = {**MODES, **(modes or {})}
+        self.levels = {**LEVEL_NAMES, **(levels or {})}
+        self.remote_flag = remote_flag
+
+
+def mode(job, fmt=None):
+    """Canonical mode and the snippets when the wording is mixed: (value | None, hint | None)."""
+    fmt = fmt or Format()
+    head = " ".join(str(job.get(k) or "") for k in fmt.head)
     text = head + "\n" + str(job.get("description") or "")
     if HYBRID.search(text):
         return "hybrid", None
@@ -62,6 +86,7 @@ def mode(job):
 
 
 def level(job):
+    """Canonical level: from the title, else from the years asked."""
     title = str(job.get("title") or "")
     if SENIOR_RANGE.search(title):
         return "senior"
@@ -75,28 +100,41 @@ def level(job):
     return None
 
 
-def enrich(job, counts):
+def enrich(job, counts, fmt=None):
     """Fills mode and level on one job in place; returns whether anything changed."""
+    fmt = fmt or Format()
     changed = False
-    if job.get("remote") is True and not job.get("mode") and not job.get("description"):
+    if fmt.remote_flag and job.get("remote") is True and not job.get(fmt.mode_key) and not job.get("description"):
         # A board's own remote flag, with no text to contradict it, is the stated mode.
-        job["mode"], changed = "remote", True
-        counts["mode"] += 1
-    if not job.get("mode"):
-        found, hint = mode(job)
+        job[fmt.mode_key], changed = fmt.modes["remote"], True
+        counts[fmt.mode_key] += 1
+    if not job.get(fmt.mode_key):
+        found, hint = mode(job, fmt)
         if found:
-            job["mode"], changed = found, True
-            counts["mode"] += 1
+            job[fmt.mode_key], changed = fmt.modes[found], True
+            counts[fmt.mode_key] += 1
         elif hint:
-            job.setdefault("hint", {})["mode"] = hint
+            job.setdefault("hint", {})[fmt.hint_key] = hint
             changed = True
             counts["hint"] += 1
-    if not job.get("level"):
+    if not job.get(fmt.level_key):
         found = level(job)
         if found:
-            job["level"], changed = found, True
-            counts["level"] += 1
+            job[fmt.level_key], changed = fmt.levels[found], True
+            counts[fmt.level_key] += 1
     return changed
+
+
+def enrich_folder(folder, dry, fmt, counts, prepare=None):
+    """Every card file (`*.json`, one object each) of a folder."""
+    for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+        with open(path, encoding="utf-8") as f:
+            card = json.load(f)
+        card = prepare(card) if prepare else card
+        counts["jobs"] += 1
+        if enrich(card, counts, fmt) and not dry:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(card, f, ensure_ascii=False, indent=1)
 
 
 def main():
@@ -106,13 +144,7 @@ def main():
     target, dry = sys.argv[1], "--dry-run" in sys.argv
     counts = {"jobs": 0, "mode": 0, "level": 0, "hint": 0}
     if os.path.isdir(target):
-        for path in sorted(glob.glob(os.path.join(target, "*.json"))):
-            with open(path, encoding="utf-8") as f:
-                card = json.load(f)
-            counts["jobs"] += 1
-            if enrich(card, counts) and not dry:
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump(card, f, ensure_ascii=False, indent=1)
+        enrich_folder(target, dry, Format(), counts)
     else:
         with open(target, encoding="utf-8") as f:
             results = json.load(f)
