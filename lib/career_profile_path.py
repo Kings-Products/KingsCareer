@@ -1,0 +1,55 @@
+"""Where the candidate's profile folder is. One resolver for the hook and for anything that needs the folder.
+
+Order, first match wins:
+  1. the CAREER_PROFILE environment variable
+  2. a `CAREER_PROFILE: <path>` line (or a `| CAREER_PROFILE | <path> |` table row) in the project's CLAUDE.md (./CLAUDE.md or ./.claude/CLAUDE.md), then in
+     ~/.claude/CLAUDE.md
+  3. the default, ~/.kings-ai/career
+
+The value is the profile folder or its index (README.md, or any .md file inside the folder). Relative paths
+in a CLAUDE.md line are read from that file's folder. Never raises, never prints.
+"""
+import os, re
+
+DEFAULT = "~/.kings-ai/career"
+_LINE = re.compile(r"^\s*(?:[-*]\s*)?`?CAREER_PROFILE(?:`:|:`|:)\s*(.+?)\s*$")
+_ROW = re.compile(r"^\s*\|\s*`?CAREER_PROFILE`?\s*\|\s*(.+?)\s*\|?\s*$")  # a row of a named-paths table
+
+
+def _clean(value):
+    value = value.strip()
+    if value.startswith("`") and value.count("`") >= 2:
+        value = value.split("`")[1]
+    return value.strip().strip("`\"'").strip()
+
+
+def _line_value(claude_md):
+    try:
+        with open(claude_md, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except (OSError, ValueError):
+        return None
+    for line in lines:
+        found = _LINE.match(line) or _ROW.match(line)
+        if found:
+            value = _clean(found.group(1))
+            if value and not value.startswith("<"):  # "<path>/README.md" is an example, not a setting
+                return os.path.normpath(os.path.join(os.path.dirname(claude_md), os.path.expanduser(value)))
+    return None
+
+
+def _folder(path):
+    path = os.path.expanduser(path)
+    return os.path.dirname(path) if path.endswith(".md") else path
+
+
+def profile_dir():
+    value = os.environ.get("CAREER_PROFILE", "").strip()
+    if not value:
+        project = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+        for claude_md in (os.path.join(project, "CLAUDE.md"), os.path.join(project, ".claude", "CLAUDE.md"),
+                          os.path.expanduser("~/.claude/CLAUDE.md")):
+            value = _line_value(claude_md)
+            if value:
+                break
+    return _folder(value or DEFAULT)

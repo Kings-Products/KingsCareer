@@ -11,7 +11,7 @@
 | Full name (as in documents) | |
 | Name for forms: first / last | ` ` / ` ` — some forms want only one surname; say which |
 | Name you go by in messages | |
-| Headline (one line, what you are) | `iOS Developer · 7+ years · …` |
+| Headline (one line, what you are) | `Backend Engineer · 7+ years · …` |
 | Phone for applications (with country code) | |
 | Email for applications | |
 | LinkedIn | `https://www.linkedin.com/in/…` |
@@ -25,7 +25,7 @@
 
 **en:**
 
-**pt:**
+**de:**
 
 ## Experience (external version)
 
@@ -65,7 +65,7 @@ Things worth a line in a form ("exceptional performance", "notable projects"):
 | Tooling / CI | |
 | Testing | |
 | AI tooling | |
-| Languages spoken | `pt: native · en: C1` |
+| Languages spoken | `de: native · en: C1` |
 
 ## Stories (for interviews, screenings and "tell me about…" questions)
 

@@ -33,7 +33,7 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 
 ## The big picture
 
-The sweep feeds the applications, and every application finds new sources for the next sweep:
+The sweep feeds the applications; source discovery adds new sources for the next sweep:
 
 ```mermaid
 flowchart TB
@@ -70,7 +70,6 @@ flowchart TB
     end
 
     SWEEP -- "queued roles" --> APPLY
-    APPLY -- "recruiters found" --> SOURCES
 ```
 
 ## What it can do
@@ -159,12 +158,13 @@ skip it and the plugin keeps working; only that part changes.
 | Your profile folder (`CAREER_PROFILE`) | **Core** | Your facts, rules, texts, sources and pipeline | Only `blind-review` runs, with everything given in the chat |
 | `python3` 3.9+ and `curl` | Optional | Postings and sources read by script — fast, no model | The browser reads instead; sweeps cost more |
 | Notion connector + `kings-general` ([`KingsAI`](https://github.com/Kings-Platform/KingsAI)) | Optional | The Notion pipeline and run reports | Markdown pipeline and a markdown report |
+| Notion CLI (`ntn`), logged in | Optional | The Notion scripts of a sweep, and the hook's copy of texts and rules kept in Notion | Only the Notion pipeline with scripts; markdown profiles never call it |
 | Gmail connector (read) | Optional | Inbox triage, recruiter threads | You tell Claude what arrived |
 | A send command that attaches a file (e.g. `kings mail send`) | Optional | Email applications sent with the CV | The message is handed to you, ready to send |
 | The `kings` CLI ([`KingsScript`](https://github.com/Kings-Platform/KingsScript)) | Optional | Scheduled runs; a line per skill and script run in its daily log | Nothing changes: no log is written |
 | Playwright | Optional | Sources only a rendered page shows, read by script | A browser agent reads them |
 
-The scripts are standard library only, run with `python3 -I`; nothing else to install.
+The scripts are standard library only and run with `python3 -I`. The one exception is the optional Notion scripts, which call `ntn`.
 
 ## Install
 
@@ -174,11 +174,22 @@ claude plugin marketplace add Kings-Products/KingsCareer
 claude plugin install kings-career@kings-career
 
 # Copy the profile template to the default location, then fill it
-cp -r "$(ls -d ~/.claude/plugins/cache/kings-career/kings-career/*/profile-template | tail -1)" ~/.kings-ai/career
+mkdir -p ~/.kings-ai
+cp -r "$(ls -d ~/.claude/plugins/cache/*/kings-career/*/profile-template | sort -V | tail -1)" ~/.kings-ai/career
 ```
 
-A profile elsewhere needs one line in your `CLAUDE.md`: `CAREER_PROFILE: <path>/README.md`. A
-skill that finds an empty setting asks once and writes the answer back. The full path, with a
+The `*` after `cache/` is the marketplace name, so the command works whichever marketplace the plugin came from.
+
+### Where the profile is
+
+The plugin looks for the profile folder in this order, and the first match wins:
+
+1. The `CAREER_PROFILE` environment variable. Export it for anything that runs outside a session, such as a cron job.
+2. A line `CAREER_PROFILE: <path>` in the project's `CLAUDE.md`, then in `~/.claude/CLAUDE.md`.
+3. The default, `~/.kings-ai/career`.
+
+The value is the profile folder or its index, `<path>/README.md`; both mean the same folder. A skill
+that finds an empty setting asks once and writes the answer back. The full path, with a
 typical day, scheduling and permissions: [Getting started](https://github.com/Kings-Products/KingsCareer/wiki/Getting-started).
 
 ## How it works
@@ -186,7 +197,7 @@ typical day, scheduling and permissions: [Getting started](https://github.com/Ki
 | Piece | What it does |
 |---|---|
 | [`profile-template/`](profile-template/README.md) | The contract every skill reads: settings, rules, facts, answers, texts, sources, pipeline |
-| Pre-setup ([`hooks/pre_setup.py`](hooks/pre_setup.py)) | Before any skill starts: with texts and rules in Notion, copies them to `<profile>/.cache/` so a flow reads one file; without them, nothing — the flows read the profile's markdown |
+| Pre-setup ([`hooks/pre_setup.py`](hooks/pre_setup.py)) | Before any skill starts: with texts and rules in Notion (needs `ntn`), copies them to `<profile>/.cache/` so a flow reads one file; without them, nothing — the flows read the profile's markdown. A failed copy is not retried for a few minutes |
 | Reports | A sweep opens its report before reading anything and updates it after each step — in the profile's tool (a Notion page) or in markdown, never both |
 | Scripted sources ([contract](skills/job-sweep/script-contract.md)) | Sources with a script are read first by [`sources_run.py`](skills/job-sweep/scripts/sources_run.py), with no model; a script that only works on the second try is reported with its first error |
 | [Sources catalog](skills/job-sweep/sources-catalog.md) | Public sources anyone can start from |
@@ -224,7 +235,7 @@ The skills hand the heavy work to agents with narrow tools:
 
 ## CI and releases
 
-- Every PR runs `claude plugin validate --strict`, the KingsActions `plugin-lint` and a workflow audit; the PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).
+- One workflow, `pr.yml`, runs on a pull request: `Verify` (title check, `claude plugin validate --strict`, lint, unit tests, workflow audit), then `Eval`, then `Result`, the only required check. A draft PR runs nothing; marking it ready for review starts the run. The PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).
 - On merge to `main`, the plugin gets a release, tagged `x.y.z-<suffix>` (e.g. `1.0.1-career`); one bot commit writes the `plugin.json` versions and `RELEASES.md`.
-- The plugin eval (`eval.yml`) runs only by hand: it spends Claude subscription quota.
+- The plugin eval runs inside `pr.yml` when the PR changes the plugin's files (skills, agents, hooks, lib, the profile template, schedules, evals, the manifest). It spends Claude subscription quota. `eval.yml` runs it by hand, on its own.
 - Wiki changes ship with the PR: commit them to the wiki branch `pr-<PR number>` (`KingsCareer.wiki.git`), never straight to `master`; `wiki-sync` merges it into the wiki and deletes it when the PR merges.

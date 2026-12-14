@@ -3,7 +3,7 @@
 A **source script** reads one job source's list of openings and prints it in one fixed shape, so a sweep
 can read hundreds of sources in seconds, with no model involved, before any agent is launched. This is
 the plugin's default contract: `source-check` writes scripts to it (§4b) and `job-sweep` runs them
-(step 0) through [`scripts/sources_run.py`](scripts/sources_run.py). A profile may keep its own
+(step 2b) through [`scripts/sources_run.py`](scripts/sources_run.py). A profile may keep its own
 contract and runner instead — the index's **Scripted sources** setting says which; the output shape
 below is what the sweep expects either way.
 

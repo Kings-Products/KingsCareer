@@ -1,10 +1,10 @@
 {
   "pages": {
-    "texts": "<optional: id of your texts page, read instead of templates/ and answers.md>",
-    "rules": "<optional: id of your application rules page>"
+    "texts": "",
+    "rules": ""
   },
   "data_sources": {
-    "opportunities": "<id of your Opportunities data source, made from the plugin's Notion template>",
-    "sources": "<id of your Sources data source>"
+    "opportunities": "",
+    "sources": ""
   }
 }

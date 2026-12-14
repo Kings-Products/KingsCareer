@@ -66,7 +66,7 @@ conversation, this skill writes it: find the role file, move `result` and `detai
   `linkedin-outreach`, and write its `result` in the entry. The application is not touched.
 - `user_note` is the user's own words: an answer for the form goes in as written; an instruction
   is followed. **A note that drops the role** ("pular", "skip this one", "não quero essa vaga") ends it as
-  `skipped` with the detail `desistência do usuário`, and the record says so: the application, when one
+  `skipped` with the detail `user opted out`, and the record says so: the application, when one
   exists, gets the profile's withdrawn/discarded status; otherwise the opportunity page records that the
   user chose not to apply. It never comes back in a later list.
 

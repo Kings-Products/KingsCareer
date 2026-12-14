@@ -18,6 +18,9 @@ caller decides; you report.
 - `KNOWN` (optional) — a command that answers `KNOWN` or `NEW` for each link (the caller's
   pipeline check). Not given → every link is `NEW`; the caller dedupes
 - `SINCE` — only roles posted or updated after this date matter
+- `RESUME` (optional, per source) — `RESUME: <partial.resume>` for a source whose script stopped midway
+  after reading part of it. Continue from that point and never read the earlier part again; the roles
+  the script already read are cards the caller has. Not given → read the source from the start
 - `ATS_LIST` (API groups) — the path to `job-sweep/scripts/ats_list.py`, used by the API procedure below
 - `CARDS_DIR`, `CARD_FORMAT` and `FETCH` (optional, together) — when given, you also write one JSON
   file per role kept into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields),

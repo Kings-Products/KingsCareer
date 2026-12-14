@@ -32,18 +32,18 @@ means "I don't have this", and the skill takes the path the row describes for it
 
 | Setting | Value |
 |---|---|
-| Languages you apply in, in order of preference | e.g. `en, pt` |
+| Languages you apply in, in order of preference | e.g. `en, de` |
 | Default language when the posting doesn't say | e.g. `en` |
-| Target roles (what a posting must be about to be worth screening) | e.g. `native iOS (Swift) engineer, senior` — empty → `job-intake` and `job-sweep` ask you first |
+| Target roles (what a posting must be about to be worth screening) | e.g. `backend engineer (Python, Go), senior` — empty → `job-intake` and `job-sweep` ask you first |
 | Where you live, as written in forms | `City, Country` |
-| Time zone | e.g. `UTC-3` |
+| Time zone | e.g. `UTC+1` |
 | Email account used for applications | `you@example.com` |
 | How to send an application email with an attachment (a command that sends with the PDF attached; `none` → `application-email` hands you the ready message to send yourself) | `none` (e.g. `~/path/to/send-email --to <addr> --subject <s> --body <html> --attach <pdf>`) |
 | Email reading tool (connector or client), read-only | e.g. `Gmail connector` (another provider → paste the email into the chat) |
-| CV files, one per language | e.g. `en: ~/Documents/CV/CV-en.pdf` · `pt: ~/Documents/CV/CV-pt.pdf` |
+| CV files, one per language | e.g. `en: ~/Documents/CV/CV-en.pdf` · `de: ~/Documents/CV/CV-de.pdf` |
 | LinkedIn profile URL (public link, for the blind review) | `https://www.linkedin.com/in/<slug>/` |
 | Blind reviews folder (where blind-review saves its reports) | e.g. `~/Documents/career/reviews/` |
-| Blind review target (the job the reviewer hires for, when the user names none) | e.g. `Senior iOS engineer, remote` |
+| Blind review target (the job the reviewer hires for, when the user names none) | e.g. `Senior backend engineer, remote` |
 | CV match command (keyword report of a CV against a posting; used for tailored CVs) | `none` (e.g. `python3 cv/match.py --posting <posting> --cv <cv> --master <master>`) |
 | Tailored CV build (master CV source and the command that prints a PDF from a copy of it) | `none` (e.g. `source: cv/master.md` · `build: python3 cv/build.py --from <md> --out <out>`) |
 | Cover letter files, one per language | e.g. `en: ~/Documents/CV/CoverLetter-en.pdf` |
@@ -67,7 +67,7 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Discovery log (folder where `source-discovery` keeps the recruiters read and the companies seen, between rounds) | e.g. `discovery/` |
 | Site notes (selectors, traps and quirks of specific job sites and company careers pages) | `sites.md` (or any notes file) |
 | Application queue (folder where `job-sweep` leaves the roles that fit and `job-apply` takes them; `none` → the sweep only reports) | `none` (e.g. `queue/`) |
-| Application queue command (instead of the folder: a command with `add`, `list`, `count`, `set`; each role is a record with a status — `Queued`, `To decide`, `Applied`, `Confirmed`, `Blocked`; takes precedence over the folder; `none` → the folder) | `none` |
+| Application queue command (instead of the folder: a command with `add`, `list`, `count`, `set`; each role is a record with a status — `Queued`, `To decide`, `Applied`, `Confirmed`, `Blocked`, `trash` (closed or no longer fitting); takes precedence over the folder; `none` → the folder) | `none` |
 | Source queue (folder where `source-check` leaves the company leads that still need the browser; a scheduled `source-check` run in queue mode validates them; `none` → validated in the same run) | `none` (e.g. `sources/queue/`) |
 | Sweep reports folder (where a scheduled `job-sweep` writes its report; `none` → the report is only printed) | `none` (e.g. `sweeps/`) |
 | Notion text pages (only when your texts and rules live in Notion: their ids in `notion.json` → `pages` → `texts`, `rules`; the plugin's hook copies them to `.cache/` before each flow; without them the flows read this folder's markdown files) | `none` |

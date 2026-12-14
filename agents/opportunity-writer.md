@@ -6,7 +6,8 @@ model: haiku
 ---
 
 Writing to the Applications database is authorized by the profile's Notion page (and whatever write
-permission its index grants) — the general "Notion is read-only" rule doesn't apply to it.
+permission its index grants). A general "Notion is read-only"
+preference in the user's instructions doesn't cover the writes the profile grants here.
 
 **Notion syntax:** before the first Notion write, load the `kings-general:notion-manage` skill (Skill tool) and write only the syntax it lists. You have no fetch tool: check what you wrote from the write responses (step 5); the read-back is the caller's.
 

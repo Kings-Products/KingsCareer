@@ -1,6 +1,6 @@
 ---
 name: reply-drafter
-description: Drafts a reply to a recruiter or hiring manager — a LinkedIn message, an email, a WhatsApp text — in the candidate's tone, from the profile's rules and facts. Use when the user says "X replied, prepare an answer", "how do I respond to this", or pastes a recruiter's message. Always shows the draft and sends only after the user approves; then records the exchange in the pipeline.
+description: Drafts a reply to a recruiter or hiring manager — a LinkedIn message, an email, or a WhatsApp text (WhatsApp is draft only: the user sends it) — in the candidate's tone, from the profile's rules and facts. Use when the user says "X replied, prepare an answer", "how do I respond to this", or pastes a recruiter's message. Always shows the draft and sends only after the user approves; then records the exchange in the pipeline.
 ---
 
 # Reply drafter
@@ -28,7 +28,8 @@ what must not leak), `answers.md` (if they ask salary, availability, authorizati
   it.
 - Honest about constraints that affect them **now** (location, visa, availability) — better
   said here than discovered by the recruiter later.
-- Never: the Never-say list; a claim the facts don't support; "I saw your post".
+- Never: the Never-say list; a claim the facts don't support; "I saw your post" when `rules.md` →
+  Outreach → "Mention the posting in the note or email?" says no (empty → no).
 - **No CV attached** to a reply or a follow-up (they have it) unless the recruiter asked for it or
   the user says so — the profile's `rules.md` → Autonomy may set `always`. Say "without the CV" when
   showing the draft; when the thread suggests it would help, ask together with the send question.
@@ -49,7 +50,7 @@ Show the draft. The user may rewrite it entirely — send **their** text, verbat
 
 ## 5. Send and record
 
-LinkedIn: the DM procedure in `linkedin-outreach/scripts/dm.md`, in the existing thread. Email:
+WhatsApp: the draft is the result — the user sends it; nothing here sends it. LinkedIn: the DM procedure in `linkedin-outreach/scripts/dm.md`, in the existing thread. Email:
 the profile's send command (or a reply through the connector **only** when no attachment is
 needed and the profile allows it). Read the sent message back and quote its time.
 
