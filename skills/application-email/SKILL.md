@@ -19,8 +19,9 @@ so; never write the email from memory.
 **Pre-setup.** When the profile keeps its texts and rules in Notion (`notion.json` → `pages`), the plugin's hook copies them to `<profile>/.cache/` (`texts.md`, `application-rules.md`) before any skill starts: read the copy (`grep` the question's title in it). No such pages → read the profile's own markdown files, as always. A page in `notion.json` but no copy → run `python3 -I <plugin>/hooks/pre_setup.py` once. 
 
 **Language:** the posting's language; when the recruiter and the posting differ, the rule in
-`rules.md` → Presentation decides. A recruiter in the candidate's own language with an
-international project → attach **both** CVs.
+`rules.md` → Presentation decides. The CVs to attach in that case (both, or the posting's language
+only) come from `rules.md` → Applications → "CVs to attach when the recruiter writes in a different
+language from the posting"; empty → the posting's language only.
 
 **Tailored CV:** when the profile's rules ask for a CV tailored to the posting, build it first the way
 `ats-apply` → "2b. Tailored CV" says, and attach that PDF.
@@ -40,8 +41,8 @@ also what an automated approval step is most likely to block as a real-world tra
 - Fill the placeholders: `{first_name}` (the recruiter's, capitalized; "Hi," with no name when
   the posting gives only an address), `{relocation}` (only when the posting is in another
   country and the rule is `conditional`), `{role}` in the subject.
-- **The body never mentions the post** ("I saw your post…"): the role goes in the subject; the
-  body is the presentation. This is a rule of the profile, not a style choice.
+- **Mentioning the post** ("I saw your post…") follows `rules.md` → Outreach → "Mention the posting
+  in the note or email?"; empty → no: the role goes in the subject and the body is the presentation.
 - When the posting asks for specifics (location, visa status, rate, availability), add **one
   short block** with those answers, taken from `answers.md`. A requirement the candidate lacks
   and the posting marks as mandatory: name it honestly in one sentence, or leave it out — never

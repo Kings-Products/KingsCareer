@@ -87,7 +87,7 @@ an empty list — an empty answer is only "no openings" when the page agrees.
 
 Every method states how its list pages, tested, never guessed:
 
-- **No pages** → `Paginação: nenhuma` (in `LANG`) with the proof: the page holds every opening the
+- **No pages** → `Pagination: none` (translated to `LANG`) with the proof: the page holds every opening the
   site counts, or a second page returns the same list.
 - **Pages** → the parameter (`page`, `offset`, `skip`, a cursor, a sitemap index), the page size,
   where the total lives (a field, a last-page link, a count on another page), the stop condition,

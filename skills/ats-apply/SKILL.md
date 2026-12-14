@@ -142,13 +142,17 @@ Where the application goes depends on the profile's pipeline format:
   Opportunities row (when `job-intake` or `job-sweep` wrote one) gets status `applied`
   (`EVENT: status`, `TABLE: opportunities`)
 
-The agent's `notes` are kept so the next application is cheaper. Where they go:
+The agent's `notes` are kept so the next application is cheaper. They always go to the profile's
+**site notes**, because the plugin folder is replaced on every update and a note written there is lost.
 
-- **A reusable mechanic of an ATS family** (Greenhouse, Lever, Keka, Easy Apply…: a selector, a
-  widget, a trap every tenant shares) → the plugin playbook.
 - **Anything specific to one site or tenant** (a company's own careers page, a job board, a
-  question only that employer asks) → the profile's **site notes**. A new site never needs a
-  plugin change.
+  question only that employer asks) → the site notes, under that site.
+- **A reusable mechanic of an ATS family** (Greenhouse, Lever, Keka, Easy Apply…: a selector, a
+  widget, a trap every tenant shares) → the site notes too, under the platform's heading, and then
+  offer the user ready text for an issue or a pull request to the plugin's repository
+  (`Kings-Products/KingsCareer`) so every user gets the fix: a title, the platform, what the form
+  did, and the lines to add to `skills/ats-apply/playbooks/<platform>.md`. Offer it; never open it
+  without the user's yes.
 
 ## Output
 

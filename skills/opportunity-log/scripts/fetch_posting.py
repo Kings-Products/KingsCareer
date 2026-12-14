@@ -81,7 +81,7 @@ def to_markdown(markup):
 def iso_from_ms(value):
     if not value:
         return None
-    return datetime.datetime.fromtimestamp(value / 1000, datetime.UTC).date().isoformat()
+    return datetime.datetime.fromtimestamp(value / 1000, datetime.timezone.utc).date().isoformat()
 
 
 def greenhouse_boards(url):
@@ -429,7 +429,7 @@ def eightfold(url):
         "source": "eightfold",
         "title": data.get("name"),
         "location": data.get("location"),
-        "posted_at": datetime.datetime.fromtimestamp(created, datetime.UTC).date().isoformat() if created else None,
+        "posted_at": datetime.datetime.fromtimestamp(created, datetime.timezone.utc).date().isoformat() if created else None,
         "poster": None,
         "emails": sorted(set(EMAIL.findall(text))),
         "text": text,
@@ -474,7 +474,7 @@ def himalayas(url):
                 "source": "himalayas",
                 "title": job.get("title"),
                 "location": ", ".join(job.get("locationRestrictions") or []) or None,
-                "posted_at": datetime.datetime.fromtimestamp(job["pubDate"], datetime.UTC).date().isoformat() if job.get("pubDate") else None,
+                "posted_at": datetime.datetime.fromtimestamp(job["pubDate"], datetime.timezone.utc).date().isoformat() if job.get("pubDate") else None,
                 "poster": None,
                 "emails": sorted(set(EMAIL.findall(text))),
                 "text": text,
@@ -562,7 +562,7 @@ def hacker_news(url):
         "source": "hacker-news",
         "title": first[:120],
         "location": None,
-        "posted_at": datetime.datetime.fromtimestamp(data["time"], datetime.UTC).date().isoformat(),
+        "posted_at": datetime.datetime.fromtimestamp(data["time"], datetime.timezone.utc).date().isoformat(),
         "poster": data.get("by"),
         "emails": sorted(set(EMAIL.findall(text))),
         "text": text,
@@ -629,7 +629,7 @@ def linkedin_post_date(url):
     if not match:
         return None
     millis = int(match.group(1)) >> 22
-    return datetime.datetime.fromtimestamp(millis / 1000, datetime.UTC).date().isoformat()
+    return datetime.datetime.fromtimestamp(millis / 1000, datetime.timezone.utc).date().isoformat()
 
 
 def json_ld(url):

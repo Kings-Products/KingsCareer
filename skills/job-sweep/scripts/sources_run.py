@@ -8,16 +8,23 @@ profile index names it):
   <folder>/index.json   one entry per source that has a script:
                         [{"id": "<slug>", "name": "...", "url": "...", "type": "board | aggregator | list",
                           "category": "<ATS or feed, for grouping>", "active": true}]
-  <folder>/<id>.txt     the script: lines `ats_list <board URL or method text>` (the shared ATS reader,
-                        ats_list.py next to this file), or a Python 3 program (standard library only, or
-                        Playwright when the page has no call to replay)
+  <folder>/<id>.txt     the script: lines `ats_list <board URL>` (the shared ATS reader, ats_list.py next to
+                        this file), or a Python 3 program (standard library only, or Playwright when the
+                        page has no call to replay)
+
+A script that is only `ats_list <URL>` lines runs the plugin's own reader and needs no approval. Any other
+script is code, and `run` executes it only when its exact content (SHA-256) was approved by the user:
+approvals live in a file OUTSIDE the scripts folder (--approvals FILE, default script-approvals.json beside
+the scripts folder), because a pull rewrites that folder. A new or changed script is reported as
+"pending-approval" and read by an agent this run; it is not a failure. Approval protects against code nobody
+looked at; it is not a sandbox: an approved script runs with your access.
 
 Any store can fill this folder: `set` below writes it from the command line (a profile that keeps its
 sources in a markdown page), and a profile that keeps its sources in a database mirrors them here with
 its own pull command — same two kinds of file, so `run` reads both the same way.
 
   run    --scripts DIR --out DIR --terms "ios,swift" [--since YYYY-MM-DD] [--known FILE ...] [--workers N]
-         [--health FILE --repair DIR] [--no-playwright] [--only ID ...]
+         [--health FILE --repair DIR] [--approvals FILE] [--no-playwright] [--only ID ...]
          Runs every active script in parallel and writes OUT/script-results.json, one entry per source:
          {"id", "name", "url", "type", "total", "jobs": [...], "known": <n>, "seconds"} or {..., "error"}.
          `total` is the board's whole count; `jobs` only the ones whose title matches a term (whole words,
@@ -26,8 +33,11 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          a job whose link is there is counted in "known" and left out of "jobs".
          Every entry without a plain result says why, and those sources go to an agent this run:
          "error" (failed twice: the failures run once more, few at a time, after the rest), "suspect" (it
-         answered, but far below its usual total) or "skipped" (a Playwright script where Playwright is
-         not installed or is turned off: expected, never an alert).
+         answered, but far below its usual total), "skipped" (a Playwright script where Playwright is
+         not installed or is turned off: expected, never an alert), "pending-approval" ("new" or "changed":
+         the script was not run; no repair, no health change) or "incomplete" (it answered, but could not
+         list the whole board, e.g. a very large Workday board: the jobs it did list are kept).
+         The search terms are passed to the `ats_list` reader, which searches by term on boards too big to list.
          A script that fails partway hands over what it read: entries with "error" may carry
          "partial": {"read": [...jobs...], "resume": <the script's own resume point>}; their "jobs" are the
          read ones after the filters, so they become cards, and the second try resumes there (KINGS_RESUME)
@@ -40,11 +50,20 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          --only runs just those sources, to confirm a repair; with --accept, what they answer is the new
          normal (the site really has fewer openings now), so it isn't a suspect again.
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
-         Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off).
+         Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
+         approves: a script that is not only `ats_list` lines waits for `approve`.
   check  <file> [--terms "ios,swift"]
          Runs one script file alone, as `run` would, and prints what the contract asks to compare:
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
-         against the page before it is stored.
+         against the page before it is stored. It RUNS the code once without approval (and says so).
+  pending  --scripts DIR [--approvals FILE]
+         Lists the active scripts waiting for approval: id, name, "new" or "changed".
+  show   --scripts DIR [--approvals FILE] <id>
+         Prints the script, and a diff against the last approved content when it changed.
+  approve --scripts DIR [--approvals FILE] <id> ... | --all
+         Records the current content of those scripts as approved (--all: every active script, the baseline
+         for scripts that existed before approvals; prints how many). Only the user decides this, after
+         reading the code (`show`); an unattended run never does.
   list   --scripts DIR
          Prints the index, one line per source.
 
@@ -53,6 +72,8 @@ Python 3.9+, standard library only; Playwright is optional. The scripts are run 
 import argparse
 import concurrent.futures
 import datetime
+import difflib
+import hashlib
 import json
 import os
 import re
@@ -162,14 +183,100 @@ def time_limit(code):
     return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT) if m else SCRIPT_TIMEOUT
 
 
-def run_code(code, scratch, env=None):
-    """Runs one script's code (ats_list lines or a Python program); returns (total, jobs) or raises."""
-    limit = time_limit(code)
+BOARD_URL = re.compile(r"https?://[^\s\x00-\x1f\x7f]+")
+
+
+def ats_boards(code):
+    """The board URLs of a script made only of `ats_list <URL>` lines; None when it is any other code.
+    Raises ValueError for an `ats_list` line whose argument is not a single http(s) URL, so nothing that
+    could become an option or a second argument ever reaches the reader."""
     lines = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
-    if lines and all(l.startswith("ats_list ") for l in lines):
-        outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, l[len("ats_list "):].strip()],
+    if not lines or not all(l.split(None, 1)[0] == "ats_list" for l in lines):
+        return None
+    boards = []
+    for l in lines:
+        arg = l[len("ats_list"):].strip()
+        if not BOARD_URL.fullmatch(arg):
+            raise ValueError("ats_list takes one http(s) URL, got: %s" % arg[:80])
+        boards.append(arg)
+    return boards
+
+
+def digest(code):
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+class ApprovalsError(Exception):
+    pass
+
+
+def approvals_path(opts):
+    return opts.approvals or os.path.join(os.path.dirname(os.path.abspath(opts.scripts)), "script-approvals.json")
+
+
+def load_approvals(path):
+    """{id: {"sha256", "date", "code"}}; empty when the file doesn't exist, ApprovalsError when it can't be trusted."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        entries = data["approved"]
+        ok = isinstance(entries, dict) and all(
+            isinstance(e, dict) and isinstance(e.get("sha256"), str) and isinstance(e.get("code"), str)
+            and digest(e["code"]) == e["sha256"] for e in entries.values())
+    except (OSError, ValueError, KeyError, TypeError):
+        ok = False
+    if not ok:
+        raise ApprovalsError("%s is corrupt: no script will run until it is fixed or removed "
+                             "(removing it makes every script that is not only ats_list lines pending again)" % path)
+    return entries
+
+
+def save_approvals(path, entries):
+    """Atomic: a stopped write never leaves a half-written file that would fail closed."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".approvals-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"approved": entries}, f, ensure_ascii=False, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def read_script(scripts, source_id):
+    with open(os.path.join(scripts, source_id + ".txt"), "rb") as f:
+        return f.read().decode("utf-8")
+
+
+def approval_state(code, entry):
+    """'trusted' (the plugin's reader, or the approved content), 'new' (never approved) or 'changed'."""
+    try:
+        if ats_boards(code) is not None:
+            return "trusted"
+    except ValueError:
+        pass  # run_code reports it as an error; it never executes
+    if entry is None:
+        return "new"
+    return "trusted" if entry["sha256"] == digest(code) else "changed"
+
+
+def run_code(code, scratch, env=None, terms=""):
+    """Runs one script's code (ats_list lines or a Python program); returns (total, jobs, incomplete) or raises.
+    The caller has already checked that the code may run. `incomplete` says why the list is not the whole board."""
+    limit = time_limit(code)
+    boards = ats_boards(code)
+    incomplete = []
+    if boards is not None:
+        extra = ["--terms", terms] if terms else []
+        outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, url, *extra],
                                   capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
-                   for l in lines]
+                   for url in boards]
     else:
         path = os.path.join(scratch, "script.py")
         with open(path, "w", encoding="utf-8") as f:
@@ -183,7 +290,11 @@ def run_code(code, scratch, env=None):
             raise ValueError(data["error"])
         total += int(data["total"])
         jobs += list(data["jobs"])
-    return total, jobs
+        if data.get("incomplete"):
+            incomplete.append(str(data["incomplete"]))
+    # Fewer jobs than the total is not enough to call an own script's list incomplete: an aggregator may
+    # count the whole site and list only what it searched. `check` warns about it; here the script says it.
+    return total, jobs, "; ".join(incomplete) or None
 
 
 def term_filter(terms):
@@ -204,7 +315,10 @@ def run_one(source, code, terms, since, known, earlier=None):
     before = (earlier or {}).get("read", [])
     with tempfile.TemporaryDirectory() as scratch:
         try:
-            total, jobs = run_code(code, scratch, script_env(scratch, since, (earlier or {}).get("resume")))
+            total, jobs, incomplete = run_code(code, scratch, script_env(scratch, since, (earlier or {}).get("resume")),
+                                               terms)
+            if incomplete:
+                result["incomplete"] = incomplete
         except subprocess.TimeoutExpired:
             result["error"] = "timed out after %ss" % time_limit(code)
         except (ValueError, KeyError, TypeError) as e:
@@ -281,7 +395,7 @@ def update_health(results, opts):
     today = datetime.date.today().isoformat()
     health = load_json(opts.health, {})
     for r in results:
-        if "skipped" in r:
+        if "skipped" in r or "pending-approval" in r:
             continue
         last = health.get(r["id"], {})
         if "error" not in r:
@@ -317,12 +431,19 @@ def run(opts):
     if not index:
         print("no active script in %s" % opts.scripts, file=sys.stderr)
         sys.exit(2)
+    try:
+        approved = load_approvals(approvals_path(opts))
+    except ApprovalsError as e:
+        print("ERROR: %s" % e, file=sys.stderr)
+        sys.exit(2)
     known = known_links(opts.known or [])
     os.makedirs(opts.out, exist_ok=True)
-    codes = {}
-    for source in index:
-        with open(os.path.join(opts.scripts, source["id"] + ".txt"), encoding="utf-8") as f:
-            codes[source["id"]] = f.read()
+    # Each script is read once: the content that is checked is the content that runs.
+    codes = {s["id"]: read_script(opts.scripts, s["id"]) for s in index}
+    states = {s["id"]: approval_state(codes[s["id"]], approved.get(s["id"])) for s in index}
+    waiting = [{"id": s["id"], "name": s.get("name", s["id"]), "url": s.get("url", ""), "type": s.get("type", ""),
+                "pending-approval": states[s["id"]]} for s in index if states[s["id"]] != "trusted"]
+    index = [s for s in index if states[s["id"]] == "trusted"]
 
     def one(source, earlier=None):
         return run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
@@ -363,25 +484,33 @@ def run(opts):
         retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
         results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried
                    else r for r in results]
-    results += skipped
+    results += skipped + waiting
     update_health(results, opts)
     save_json(os.path.join(opts.out, "script-results.json"), results)
 
     failed = [r for r in results if "error" in r]
     partial = [r for r in failed if r.get("partial")]
     suspect = [r for r in results if "suspect" in r]
+    pending = [r for r in results if "pending-approval" in r]
+    incomplete = [r for r in results if "incomplete" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
     empty = [r for r in results if "total" in r and not r["total"] and "suspect" not in r]
+    not_ok = {r["id"] for r in failed + suspect + skipped + pending + incomplete}
     print("%d sources by script: %d ok (%d on the second try), %d failed, %d suspect, %d skipped (no Playwright), "
-          "%d with an empty board; %d matching jobs (%d more already in the pipeline) -> %s"
-          % (len(results), len(results) - len(failed) - len(suspect) - len(skipped), len(recovered), len(failed),
-             len(suspect), len(skipped), len(empty), sum(len(r.get("jobs", [])) for r in results),
+          "%d pending approval, %d incomplete, %d with an empty board; %d matching jobs (%d more already in the "
+          "pipeline) -> %s"
+          % (len(results), len(results) - len(not_ok), len(recovered), len(failed), len(suspect), len(skipped),
+             len(pending), len(incomplete), len(empty), sum(len(r.get("jobs", [])) for r in results),
              sum(r.get("known", 0) for r in results), os.path.join(opts.out, "script-results.json")))
     if partial:
         print("%d failed sources read partway: their jobs so far are kept, an agent continues from where each stopped"
               % len(partial))
     for r in recovered:
         print("  RECOVERED: %s — first try failed: %s" % (r["name"], r["first_error"]))
+    for r in pending:
+        print("  PENDING APPROVAL: %s — script %s, not run (an agent reads the source)" % (r["name"], r["pending-approval"]))
+    for r in incomplete:
+        print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)" % (r["name"], r["incomplete"]))
     for r in failed + suspect:
         part = r.get("partial")
         print("  %s: %s — %s%s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"],
@@ -404,16 +533,31 @@ def set_script(opts):
     entry["active"] = not opts.off
     save_index(opts.scripts, index)
     print("%s: script set (%s)" % (opts.id, "off" if opts.off else "active"))
+    try:
+        needs_approval = ats_boards(read_script(opts.scripts, opts.id)) is None
+    except ValueError as e:
+        print("WARNING: %s" % e)
+        return
+    if needs_approval:
+        print("%s: waits for the user's approval before `run` executes it (show, then approve)" % opts.id)
 
 
 def check(opts):
-    with open(opts.file, encoding="utf-8") as f:
-        code = f.read()
+    with open(opts.file, "rb") as f:
+        code = f.read().decode("utf-8")
+    try:
+        own_code = ats_boards(code) is None
+    except ValueError as e:
+        print("FAIL: %s" % e)
+        sys.exit(1)
+    if own_code:
+        print("NOTE: this runs the script's code now, with your access, and nobody approved it yet. "
+              "Run it only after the user has seen it; `run` will not execute it until `approve`.", file=sys.stderr)
     matches = term_filter(opts.terms)
     started = time.time()
     try:
         with tempfile.TemporaryDirectory() as scratch:
-            total, jobs = run_code(code, scratch)
+            total, jobs, incomplete = run_code(code, scratch)
     except subprocess.TimeoutExpired:
         print("FAIL: timed out after %ss" % time_limit(code))
         sys.exit(1)
@@ -429,8 +573,80 @@ def check(opts):
         print("WARNING: some jobs lack %s" % ", ".join(missing))
     if total and len(jobs) < total:
         print("WARNING: %d jobs listed for a total of %d — did the script reach the last page?" % (len(jobs), total))
+    if incomplete:
+        print("WARNING: incomplete list — %s" % incomplete)
     for j in (matched or jobs)[:5]:
         print("  - %s | %s | %s | %s" % (j.get("title"), j.get("location"), j.get("date"), j.get("link")))
+
+
+def active_sources(opts):
+    return [s for s in load_index(opts.scripts) if s.get("active", True)]
+
+
+def load_or_exit(opts):
+    try:
+        return load_approvals(approvals_path(opts))
+    except ApprovalsError as e:
+        print("ERROR: %s" % e, file=sys.stderr)
+        sys.exit(2)
+
+
+def pending(opts):
+    approved = load_or_exit(opts)
+    found = 0
+    for s in active_sources(opts):
+        state = approval_state(read_script(opts.scripts, s["id"]), approved.get(s["id"]))
+        if state != "trusted":
+            found += 1
+            print("%s\t%s\t%s" % (s["id"], s.get("name", ""), state))
+    if not found:
+        print("no script waiting for approval")
+
+
+def show(opts):
+    approved = load_or_exit(opts)
+    code = read_script(opts.scripts, opts.id)
+    entry = approved.get(opts.id)
+    state = approval_state(code, entry)
+    if state == "trusted":
+        state = "approved on %s" % entry["date"] if entry and entry["sha256"] == digest(code) \
+            else "only ats_list lines, needs no approval"
+    print("# %s: %s, sha256 %s" % (opts.id, state, digest(code)))
+    if state == "changed":
+        print("# changed since it was approved on %s; diff against that content:" % entry["date"])
+        sys.stdout.writelines(difflib.unified_diff(entry["code"].splitlines(True), code.splitlines(True),
+                                                   "approved", "current"))
+        print("# the current content, in full:")
+    print(code, end="" if code.endswith("\n") else "\n")
+
+
+def approve(opts):
+    approved = load_or_exit(opts)
+    if bool(opts.ids) == bool(opts.all):
+        print("give the ids to approve, or --all", file=sys.stderr)
+        sys.exit(2)
+    index = {s["id"]: s for s in load_index(opts.scripts)}
+    wanted = [s["id"] for s in active_sources(opts)] if opts.all else opts.ids
+    unknown = [i for i in wanted if i not in index]
+    if unknown:
+        print("not in the index: %s" % ", ".join(unknown), file=sys.stderr)
+        sys.exit(1)
+    today = datetime.date.today().isoformat()
+    count = 0
+    for source_id in wanted:
+        code = read_script(opts.scripts, source_id)
+        try:
+            if ats_boards(code) is not None:
+                continue  # the plugin's own reader: nothing to approve
+        except ValueError as e:
+            print("%s: not approved, %s" % (source_id, e), file=sys.stderr)
+            continue
+        if source_id in approved and approved[source_id]["sha256"] == digest(code):
+            continue
+        approved[source_id] = {"sha256": digest(code), "date": today, "code": code}
+        count += 1
+    save_approvals(approvals_path(opts), approved)
+    print("approved %d script%s" % (count, "" if count == 1 else "s"))
 
 
 def list_scripts(opts):
@@ -449,6 +665,7 @@ def main():
     r.add_argument("--since")
     r.add_argument("--known", nargs="*")
     r.add_argument("--workers", type=int, default=16)
+    r.add_argument("--approvals")
     r.add_argument("--health")
     r.add_argument("--repair")
     r.add_argument("--no-playwright", action="store_true")
@@ -467,6 +684,16 @@ def main():
     c.add_argument("file")
     c.add_argument("--terms", default="")
     c.set_defaults(go=check)
+    for name, go in (("pending", pending), ("show", show), ("approve", approve)):
+        a = sub.add_parser(name)
+        a.add_argument("--scripts", required=True)
+        a.add_argument("--approvals")
+        if name == "show":
+            a.add_argument("id")
+        if name == "approve":
+            a.add_argument("ids", nargs="*")
+            a.add_argument("--all", action="store_true")
+        a.set_defaults(go=go)
     l = sub.add_parser("list")
     l.add_argument("--scripts", required=True)
     l.set_defaults(go=list_scripts)

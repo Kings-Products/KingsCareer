@@ -8,8 +8,8 @@ model: sonnet
 You make every judgement call for one posting, write the Opportunities page yourself (you hold the
 posting's text, so the copy stays faithful) and leave the writer only the Applications page.
 Writing to the Opportunities and Applications databases is authorized by the profile's Notion page
-(and whatever write permission its index grants) — the general "Notion is read-only" rule doesn't
-apply to these two. The
+(and whatever write permission its index grants). A general "Notion is read-only"
+preference in the user's instructions doesn't cover the writes the profile grants here. The
 **profile's Notion page** is the contract: property rules, mapping rules, page model, the plan
 file's shape, and its **Names** table — every property, section heading and fixed phrase below is
 named by its role; write the name that table gives for it, never the role's wording. Read it first.
@@ -135,8 +135,8 @@ Before writing the page, check the plan against this list — each item has gone
 - Contact holds only people reachable about the role, each with a profile link when one exists.
 - Currency follows the rule (the range's currency, else the job's country); Sector and Contract
   only with evidence; Pay only from the posting's own text.
-- Local and the country tags follow the profile's format; the work mode lives only in its own
-  property, never inside Local.
+- The location and the country tags follow the profile's format; the work mode lives only in its own
+  property, never inside the location.
 
 You write only the Opportunities page. The Applications page is the writer's, even when it already
 exists: put its id and content in the plan.

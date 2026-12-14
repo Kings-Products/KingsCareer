@@ -26,7 +26,7 @@ What a posting must be, or must not be, for the plugin to act on it:
 
 | Criterion | Rule |
 |---|---|
-| Role focus | e.g. `native iOS (Swift); mobile roles where iOS is the core` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
+| Role focus | e.g. `backend engineering (Python, Go); roles where backend is the core` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
 | Stacks to skip | |
 | Industries to skip | |
 | Work mode | e.g. `remote` / `hybrid in <city>` / `relocation ok` |
@@ -41,11 +41,18 @@ What a posting must be, or must not be, for the plugin to act on it:
 | Who never gets a message | companies or people to exclude |
 | Already connected | e.g. `DM, never a second invitation` |
 | A posting link always means | e.g. `apply + invite the author (nothing if already connected)` — `job-intake` and `job-apply` run this step after every application |
-| Mention the posting in the note or email? | e.g. `no — the note only presents you; the role goes in the email subject` |
+| Mention the posting in the note or email? | e.g. `no — the note only presents you; the role goes in the email subject` — empty → `no` |
 | Follow-up on an unanswered message | e.g. `no` / `after N days` |
 | LinkedIn plan (sets the note length) | e.g. `Premium (300 characters)` / `free (200 characters)` |
 | Invitation quota spent | e.g. `visit the person's profile and queue the invitation` / `just queue it` |
 | Withdraw pending invitations older than | e.g. `2 months` · visit the profile first: `yes` / `no` |
+
+## Discovery
+
+| Rule | Value |
+|---|---|
+| Read LinkedIn profiles to discover sources (`source-discovery`) | `no` (default) / `yes` — each profile read counts as a visit and automated reading can restrict the account; empty → the skill asks once and writes the answer here |
+| Recruiters per discovery batch | `20` (default; the skill reads at most this many when the rule above is `yes`) |
 
 ## Applications
 
@@ -57,6 +64,7 @@ What a posting must be, or must not be, for the plugin to act on it:
 | Companies to approve before applying (filled, left unsubmitted for you) | e.g. `none` / company names |
 | New free-text answers (no answer in the bank) | e.g. `show first` / `send` — a "tell us about yourself" / cover-letter field is not a new answer: it takes your `cover-letter` text tailored to the posting |
 | Optional items (video, audio) | e.g. `skip` / `leave for me` |
+| CVs to attach when the recruiter writes in a different language from the posting | e.g. `both` / `the posting's language only` — empty → the posting's language only |
 
 ## Red flags — stop and show the user before sending
 

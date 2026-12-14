@@ -2,7 +2,8 @@
 
 <!-- Read and written by ats-apply and platform-profile; the index's "Site notes" setting points here. -->
 <!-- One section per site. What is specific to ONE site, tenant or employer lives here; a mechanic every -->
-<!-- tenant of an ATS shares goes to the plugin's playbook for that platform. -->
+<!-- tenant of an ATS shares is kept here too, under the platform's heading; the skill then offers you -->
+<!-- ready text for an issue or PR to the plugin's repository. -->
 
 Selectors, traps and quirks of specific job sites, company careers pages and talent platforms — what
 the `form-filler` and `profile-filler` agents reported after a form, so the next application on the
@@ -25,5 +26,5 @@ something.
 
 ## Talent platforms
 
-<!-- Notes that apply to profile editors in general (chips widgets, date pickers) go to the plugin's -->
-<!-- generic playbook; here only what one platform does. -->
+<!-- Notes that apply to profile editors in general (chips widgets, date pickers) can also go to the -->
+<!-- plugin's repository as an issue or PR; here, what one platform does. -->

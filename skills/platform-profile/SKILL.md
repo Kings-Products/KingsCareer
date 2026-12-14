@@ -34,7 +34,7 @@ user says the editor is open.
 When the account and the profile are already there ("update my profile on X", "atualiza meus
 dados nos sites"), the work is a diff, not a fill. Compare the platform's profile with the
 **texts already saved**: `facts.md` (experience, education, skills, languages, links), the
-`exp-*` blocks of Notion for each experience's description, and the approved headline and bio.
+approved text of each experience's description (the profile's texts, where `templates/README.md` says they live), and the approved headline and bio.
 
 - Something the saved texts have and the platform lacks (a recent job, a skill, a link, an
   optional field) → added, in the platform's own labels and limits, as in §4.
@@ -87,9 +87,10 @@ summary, as `ats-apply` does with an application's last click.
 ## 6. Record and learn
 
 - The agent's `notes` → the profile's **site notes**, under the platform's heading (controls,
-  traps, limits, what the parser breaks). A reusable mechanic shared by many sites (a chips
-  widget, a date picker family) goes to the plugin's
-  [generic playbook](../ats-apply/playbooks/generic.md).
+  traps, limits, what the parser breaks). For a reusable mechanic shared by many sites (a chips
+  widget, a date picker family), also offer the user ready text for an issue or a pull request to
+  the plugin's repository, to extend the [generic playbook](../ats-apply/playbooks/generic.md);
+  never open it without the user's yes.
 - The platform is a job source too: when the sources page has no row for it, hand it to
   `source-check`.
 - Something left for the user (photo, video intro, a skills test, ID verification) → the
