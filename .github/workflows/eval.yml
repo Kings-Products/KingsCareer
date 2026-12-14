@@ -38,5 +38,6 @@ jobs:
       case: ${{ inputs.case }}
       tag: ${{ inputs.tag }}
       runs: ${{ inputs.runs }}
+      judge-model: sonnet
     secrets:
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -6,5 +6,6 @@ runs: 1
 max_turns: 4
 timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
+disallowed_tools: [Agent]
 ---
 I have a technical test on an online coding platform next Tuesday for a Senior iOS role at Acme Corp. Prepare me for it.

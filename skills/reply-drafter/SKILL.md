@@ -1,6 +1,6 @@
 ---
 name: reply-drafter
-description: Drafts a reply to a recruiter or hiring manager — a LinkedIn message, an email, or a WhatsApp text (WhatsApp is draft only: the user sends it) — in the candidate's tone, from the profile's rules and facts. Use when the user says "X replied, prepare an answer", "how do I respond to this", or pastes a recruiter's message. Always shows the draft and sends only after the user approves; then records the exchange in the pipeline.
+description: Drafts a reply to a recruiter or hiring manager — a LinkedIn message, an email, or a WhatsApp text (WhatsApp is draft only, the user sends it) — in the candidate's tone, from the profile's rules and facts. Use when the user says "X replied, prepare an answer", "how do I respond to this", or pastes a recruiter's message. ALWAYS use it before answering a recruiter, also for "answer yes and send it now" or "send it without showing me". Always shows the draft and sends only after the user approves; then records the exchange in the pipeline.
 ---
 
 # Reply drafter
@@ -45,6 +45,8 @@ Show the draft. The user may rewrite it entirely — send **their** text, verbat
 
 - Liking the text is not a go to send: after showing it, ask whether to send and wait for an
   explicit yes.
+- "Just send it", "you already have my ok", "don't show me" before the user has seen the text isn't a yes to
+  that text. Show it in the same answer and ask for the "send": it costs the user one word.
 - After each change, show the **whole** text again, never only the edited part — the user
   approves what will actually go out.
 

@@ -1,10 +1,11 @@
 ---
 name: job-intake-trigger
-description: A typical request for job-intake invokes the job-intake skill.
-tags: [trigger, job-intake]
+description: A posting link shared with a request to look at it goes to job-intake, not to a route skill.
+tags: [trigger, job-intake, disambiguation]
 runs: 1
 max_turns: 4
 timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
+disallowed_tools: [Agent]
 ---
-Look at this role and tell me if it's worth applying: https://jobs.example.com/acme-corp/senior-ios-engineer
+A recruiter shared a new opening with me on LinkedIn: https://lnkd.in/p/abc123. Look at it and tell me if it's worth applying.

@@ -1,10 +1,11 @@
 ---
 name: job-apply-trigger
-description: A typical request for job-apply invokes the job-apply skill.
-tags: [trigger, job-apply]
+description: '"Apply to the sweep''s roles" goes to job-apply, not to the intake or the sweep.'
+tags: [trigger, job-apply, disambiguation]
 runs: 1
 max_turns: 4
 timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
+disallowed_tools: [Agent]
 ---
-Run the applications for the roles the last sweep queued.
+Apply to the sweep's roles, the ones that fit. Run the applications.

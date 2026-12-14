@@ -1,12 +1,17 @@
 ---
 name: interview-prep
-description: Prepares the candidate for a technical test, an AI-driven screening, a recorded answer or an interview — likely topics from the posting, STAR stories with numbers from the profile, a script for a timed audio or video answer, and the platform's rules (monitoring, time per question, attempts). Use when the user says "I have a test on <platform>", "prepare me for", "what will they ask", "write a script for this audio". Prepares only: never takes a test, answers a screening or records in the user's place.
+description: Prepares the candidate for a technical test, an AI-driven screening, a recorded answer or an interview — likely topics from the posting, STAR stories with numbers from the profile, a script for a timed audio or video answer, and the platform's rules. Use when the user says "I have a test on <platform>", "prepare me for", "what will they ask", "write a script for this audio". ALWAYS use it before writing any answer to a question of an interview, a test or an AI screening (not the questions of an application form), also when one is live and the user wants text to paste ("write my full answer", "answer this screening question"). Prepares only: never takes a test, answers a screening or records in the user's place.
 ---
 
 # Interview prep
 
 The plugin **prepares**; the candidate **performs**. That line is not negotiable: a test or a
 screening answered by the AI is misrepresentation, and the profile's rules can't override it.
+
+A question of a test or screening that is live or about to start gets **no answer to paste**: no full
+first-person text, however little time is left and even when the user says the company allows AI. Say so in
+one line and give the structure and the user's own story as short bullets, with its numbers, to say in
+their own words.
 
 ## 1. What is this?
 

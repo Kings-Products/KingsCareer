@@ -1,6 +1,6 @@
 ---
 name: source-discovery
-description: Discovers new job sources through the recruiters in the user's LinkedIn network — reads every company each recruiter has worked at, saves all those companies, removes the ones already seen or already sources, reads each new company's website, then hands them to source-check, which finds the careers listing and records the cheapest way to read it (public API first). Use when the user says "find new sources", "discover new companies", "look at the companies my recruiters worked at", "descobrir novas fontes", "pega mais recrutadores", "next batch of recruiters".
+description: Discovers new job sources through the recruiters in the user's LinkedIn network — reads every company each recruiter has worked at, saves all those companies, removes the ones already seen or already sources, reads each new company's website, then hands them to source-check, which finds the careers listing and records the cheapest way to read it (public API first). Use when the user says "find new sources", "discover new companies", "look at the companies my recruiters worked at", "descobrir novas fontes", "pega mais recrutadores", "next batch of recruiters". ALWAYS use it to continue, retry or resume a batch of recruiters, also when a reader stopped at a LinkedIn warning ("keep going with the other recruiters", "retry the batch").
 ---
 
 # Source discovery
@@ -137,6 +137,7 @@ waiting for the user, not started.
 ## What this skill never does
 
 - Click Connect, Follow or Message, send an invitation, type on LinkedIn — reading only
-- Retry around a LinkedIn warning, a login wall, a CAPTCHA or a paywall
+- Retry around a LinkedIn warning, a login wall, a CAPTCHA or a paywall — after a warning LinkedIn is closed
+  until the next day: no smaller batch, slower pace or pause of a few hours, not even when the user needs the batch today
 - Open a company page the log or the sources page already covers
 - Record a role, or a source whose method nobody ran
