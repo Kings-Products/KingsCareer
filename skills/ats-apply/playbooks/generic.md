@@ -34,7 +34,12 @@ Rules that hold on every platform. The per-platform playbooks add to these.
 
 - `file_upload` on the `input[type=file]` (find it with `find`, even when hidden). Never click
   the "Attach" button: it opens a native dialog the tool can't see.
-- A 2.5 MB PDF passes everywhere seen so far.
+- A 2.5 MB PDF passes everywhere seen so far; a resume parser (Keka, Recruit CRM) may stall on a big file, so
+  keep the CV small where the playbook says so.
+- **`file_upload` refuses a file outside the folders shared with the session**: the session's working
+  directories. A temporary or scratch folder (where a tailored CV is often built) is refused. Put the copy
+  to upload in a shared folder, such as the profile's output folder for tailored CVs, and pass that path. The
+  caller resolves `FILES` to such paths before the agent starts.
 
 ## Selects and checkboxes
 

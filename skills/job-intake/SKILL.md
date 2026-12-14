@@ -43,6 +43,9 @@ https://lnkd.in/p/<code>` returns the post's canonical URL (`<link rel="canonica
 and keep that list: every card that comes back must name the URL it was given. A card whose
 company or URL doesn't match its link is discarded and screened again.
 
+**LinkedIn paused** (`python3 -I <plugin>/lib/linkedin_pause.py status`, rule: `linkedin-outreach` §0): do not open a
+LinkedIn link; say so and work from the text the user pasted, if any.
+
 `NEEDS_LOGIN` → tell the user which site and stop for that link. `ERROR` → report, don't retry
 more than once.
 

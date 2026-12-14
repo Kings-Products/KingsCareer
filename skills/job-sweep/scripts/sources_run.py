@@ -12,7 +12,8 @@ profile index names it):
                         this file), or a Python 3 program (standard library only, or Playwright when the
                         page has no call to replay)
 
-A script that is only `ats_list <URL>` lines runs the plugin's own reader and needs no approval. Any other
+A script that is only `ats_list <URL>` lines, or only `linkedin_jobs [location=<text>] [mode=<remote|hybrid|on-site|any>]`
+lines (the plugin's LinkedIn reader, linkedin_jobs.py), runs the plugin's own reader and needs no approval. Any other
 script is code, and `run` executes it only when its exact content (SHA-256) was approved by the user:
 approvals live in a file OUTSIDE the scripts folder (--approvals FILE, default script-approvals.json beside
 the scripts folder), because a pull rewrites that folder. A new or changed script is reported as
@@ -51,7 +52,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          normal (the site really has fewer openings now), so it isn't a suspect again.
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
-         approves: a script that is not only `ats_list` lines waits for `approve`.
+         approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
   check  <file> [--terms "ios,swift"]
          Runs one script file alone, as `run` would, and prints what the contract asks to compare:
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
@@ -86,6 +87,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ATS_LIST = os.path.join(HERE, "ats_list.py")
+LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 SCRIPT_TIMEOUT = 180
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
 RETRY_PAUSE = 20
@@ -202,6 +204,25 @@ def ats_boards(code):
     return boards
 
 
+LINKEDIN_LINE = re.compile(r"linkedin_jobs(?:\s+location=(?P<location>\w[\w ,.'()-]{0,59}?))?(?:\s+mode=(?P<mode>remote|hybrid|on-site|any))?")
+
+
+def linkedin_reads(code):
+    """The (location, mode) of each line of a script made only of `linkedin_jobs` lines, which run the plugin's own
+    LinkedIn reader; None when it is any other code. Raises ValueError for a line with anything else on it (another
+    option, a second argument, a shell character), so nothing but a location text and a mode reaches the reader."""
+    lines = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
+    if not lines or not all(l.split(None, 1)[0] == "linkedin_jobs" for l in lines):
+        return None
+    reads = []
+    for l in lines:
+        found = LINKEDIN_LINE.fullmatch(l)
+        if not found:
+            raise ValueError("linkedin_jobs takes only location=<text> and mode=<remote|hybrid|on-site|any>, got: %s" % l[:80])
+        reads.append((found.group("location") or "Worldwide", found.group("mode") or "remote"))
+    return reads
+
+
 def digest(code):
     return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
@@ -229,7 +250,7 @@ def load_approvals(path):
         ok = False
     if not ok:
         raise ApprovalsError("%s is corrupt: no script will run until it is fixed or removed "
-                             "(removing it makes every script that is not only ats_list lines pending again)" % path)
+                             "(removing it makes every script that is not only ats_list or linkedin_jobs lines pending again)" % path)
     return entries
 
 
@@ -257,7 +278,7 @@ def read_script(scripts, source_id):
 def approval_state(code, entry):
     """'trusted' (the plugin's reader, or the approved content), 'new' (never approved) or 'changed'."""
     try:
-        if ats_boards(code) is not None:
+        if ats_boards(code) is not None or linkedin_reads(code) is not None:
             return "trusted"
     except ValueError:
         pass  # run_code reports it as an error; it never executes
@@ -267,12 +288,16 @@ def approval_state(code, entry):
 
 
 def run_code(code, scratch, env=None, terms=""):
-    """Runs one script's code (ats_list lines or a Python program); returns (total, jobs, incomplete) or raises.
+    """Runs one script's code (ats_list or linkedin_jobs lines, or a Python program); returns (total, jobs, incomplete) or raises.
     The caller has already checked that the code may run. `incomplete` says why the list is not the whole board."""
     limit = time_limit(code)
-    boards = ats_boards(code)
+    boards, reads = ats_boards(code), linkedin_reads(code)
     incomplete = []
-    if boards is not None:
+    if reads is not None:
+        outputs = [subprocess.run([sys.executable, "-I", LINKEDIN_JOBS, "--terms", terms, "--location=" + place, "--mode", mode],
+                                  capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
+                   for place, mode in reads]
+    elif boards is not None:
         extra = ["--terms", terms] if terms else []
         outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, url, *extra],
                                   capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
@@ -610,7 +635,7 @@ def show(opts):
     state = approval_state(code, entry)
     if state == "trusted":
         state = "approved on %s" % entry["date"] if entry and entry["sha256"] == digest(code) \
-            else "only ats_list lines, needs no approval"
+            else "only ats_list or linkedin_jobs lines, needs no approval"
     print("# %s: %s, sha256 %s" % (opts.id, state, digest(code)))
     if state == "changed":
         print("# changed since it was approved on %s; diff against that content:" % entry["date"])

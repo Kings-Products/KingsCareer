@@ -1,0 +1,30 @@
+{
+  "_comment": "Your CV vocabulary for cv_match.py. Replace the example (a backend engineer) with the terms of your own field. Keep it in your profile folder.",
+  "terms": {
+    "Python": ["python", "re:py(?:thon)?3"],
+    "Go": ["re:\\bgo(?:lang)?\\b"],
+    "SQL": ["sql", "postgresql", "mysql"],
+    "REST APIs": ["rest", "restful", "rest api"],
+    "gRPC": ["grpc"],
+    "Docker": ["docker", "containers"],
+    "Kubernetes": ["kubernetes", "k8s"],
+    "CI/CD": ["ci/cd", "continuous integration", "github actions", "jenkins"],
+    "Unit testing": ["unit test", "unit testing", "tdd"],
+    "Integration testing": ["integration test", "integration testing"],
+    "Observability": ["observability", "monitoring", "tracing", "prometheus"],
+    "Git": ["git", "github", "gitlab"],
+    "Code review": ["code review"],
+    "Mentoring": ["mentoring", "mentorship", "mentored"],
+    "English": ["english"]
+  },
+  "related": [
+    ["Unit testing", "Integration testing"],
+    ["Docker", "Kubernetes"],
+    ["REST APIs", "gRPC"],
+    ["Code review", "Mentoring"]
+  ],
+  "preferred_words": [],
+  "negation_words": [],
+  "headings": ["Summary", "Skills", "Experience", "Education"],
+  "max_pages": 2
+}

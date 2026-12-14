@@ -51,10 +51,10 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
 
 1. **A known ATS behind the page** (look for its domain, an iframe, a script or a link in the
    HTML): Greenhouse `boards-api.greenhouse.io/v1/boards/<slug>/jobs`, Lever
-   `api.lever.co/v0/postings/<slug>?mode=json`, Ashby `api.ashbyhq.com/posting-api/job-board/<slug>`,
+   `api.lever.co/v0/postings/<slug>?mode=json` (EU boards: `api.eu.lever.co`), Ashby `api.ashbyhq.com/posting-api/job-board/<slug>`,
    Workable `POST apply.workable.com/api/v3/accounts/<slug>/jobs`, SmartRecruiters
    `api.smartrecruiters.com/v1/companies/<id>/postings`, Recruitee `<slug>.recruitee.com/api/offers`,
-   Breezy `<slug>.breezy.hr/json`, Teamtailor `<host>/jobs.json` or `.rss`, Personio
+   Breezy `<slug>.breezy.hr/json`, Teamtailor `<host>/jobs.json` (capped at 100 jobs) or `/jobs.rss?offset=N&per_page=100`, Personio
    `<slug>.jobs.personio.de/xml`, Comeet `comeet.co/careers-api/2.0/company/<uid>/positions?token=…`
    (token in the page), Gupy (`__NEXT_DATA__` of `<slug>.gupy.io`, or `portal.gupy.io/job-search/term=<q>`),
    Jibe `/api/jobs`, Workday `POST /wday/cxs/<tenant>/<site>/jobs`, Eightfold `/api/pcsx/search`,

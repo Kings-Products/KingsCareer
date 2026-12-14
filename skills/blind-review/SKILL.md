@@ -33,6 +33,9 @@ go to the session's scratchpad. The coach then works from the CV, the LinkedIn a
 
 ## 2. Hand off — blind by construction
 
+LinkedIn paused (`python3 -I <plugin>/lib/linkedin_pause.py status`, rule: `linkedin-outreach` §0) → do not open the
+profile URL: ask the user to paste the profile's text instead.
+
 The agent gets exactly four things: `TARGET`, `SOURCES`, `REPORT_LANG` (the user's language) and
 `OUT` (`<Blind reviews folder>/blind-review-<artifact>-<yyyy-mm-dd>.md`; no folder set → the
 session's scratchpad). **Never** pass the candidate's facts, rules, previous reviews, notes about

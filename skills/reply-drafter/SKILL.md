@@ -52,6 +52,16 @@ Show the draft. The user may rewrite it entirely — send **their** text, verbat
 
 ## 5. Send and record
 
+**First, re-read the conversation, right before sending**, even with the text approved: the thread, as it is
+now. (1) The same message, or one with the same purpose, was already sent: by the user, a scheduled run or another
+session. (2) The person already answered, or what the message asks for already arrived (mail including spam, the
+calendar, the process page). Either one → **do not send**, tell the user what was found. The conversation can't
+be re-read → do not send, say so. The same check runs before every invitation, DM, follow-up or e-mail the plugin
+sends.
+
+When `linkedin_pause.py status` (see `linkedin-outreach` §0) says LinkedIn is paused, a LinkedIn reply stays a
+draft for the user to send.
+
 WhatsApp: the draft is the result — the user sends it; nothing here sends it. LinkedIn: the DM procedure in `linkedin-outreach/scripts/dm.md`, in the existing thread. Email:
 the profile's send command (or a reply through the connector **only** when no attachment is
 needed and the profile allows it). Read the sent message back and quote its time.

@@ -6,7 +6,7 @@ description: Sweeps the candidate's job sources — aggregators, curated lists, 
 # Job sweep
 
 The **sources** and the **search terms** are the profile's; this skill holds the order and the
-[catalog](sources-catalog.md) of public sources anyone can use. Nothing here is specific to a
+[catalog](sources-catalog.md): the LinkedIn source, which the plugin ships, and how to read a board by platform. Every other source is the user's own. Nothing here is specific to a
 stack: the terms come from the profile.
 
 ## 1. Load
@@ -15,7 +15,7 @@ From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.m
 said in one line; else ask): the index (target roles, the pipeline format, **Scripted sources** and
 **Known-link command** when set), `rules.md` (Targeting, Red flags, Outreach exclusions) and the
 **sources page** the index names (`Sources`; usually `sources.md`). No sources page → offer to create
-one from the catalog and stop. A profile with a **Sources pull** refreshes the page before reading it
+one (with the LinkedIn sources, or empty) and stop. A profile with a **Sources pull** refreshes the page before reading it
 (unless this run already did): the mirror on disk may predate the last run.
 
 From the sources page take:
@@ -29,8 +29,8 @@ From the sources page take:
   plugin's own.
 - **Frequency** and each source's **last run** — or an **activation** column (on / off per source):
   when the page has one, it replaces both (see step 2).
-- **Enabled catalog sources**, **disabled** ones, and the **profile-only sources** (company
-  boards, recruiters' lists, anything the catalog can't name).
+- The sources **on**, the ones **off**, and the user's own (company boards, recruiters' lists, any site
+  added with `source-check`).
 
 ## 1b. Open the report — before any reading
 
@@ -59,6 +59,19 @@ the page's).
 
 Either way the user can override: "all sources", "only the aggregators", "only <name>". Say in one
 line what will run and what is skipped.
+
+**LinkedIn pause.** Before the LinkedIn sources, run `python3 -I <plugin>/lib/linkedin_pause.py status`
+(rule: [`linkedin-outreach`](../linkedin-outreach/SKILL.md) §0). `paused` → no LinkedIn source runs today, by
+script or agent; list them in the report as *LinkedIn paused* and sweep the rest. A sweeper that reports a LinkedIn
+warning stops its LinkedIn sources, and this skill writes the pause.
+
+## 2a. Links the user left
+
+When the index names an **Extra links file**, read it before the sweep: every line above a `# done` line is a
+posting the user wants in this run. Screen each with a `job-screener` (it follows a LinkedIn post to the real
+posting) and write its card with `"source": "user"`, so dedupe, verification, enrichment and recording treat
+it like any other card; a link already in the pipeline is a duplicate. Afterwards move the line under `# done`
+with the run's date and the record it became (the page or the row). No such file, or nothing above `# done` → skip.
 
 ## 2b. Scripted sources first — no agent
 
@@ -188,11 +201,18 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    the original posting is often the one already in the pipeline.
 3. **A card is recorded only when it is complete**: a company (an aggregator's card takes the posting's own
    company, never the aggregator's or a blank) and a title in the pipeline's form (`<Company> → <Role>`, the
-   role as the posting writes it — never a URL slug). Whoever reads the posting (a verifier, an enrichment
+   role as the posting writes it — never a URL slug). Whoever reads the posting (the `sweep-verifier` agent, an enrichment
    agent) fills them; a card still without a company is held back with the reason in the run's log, never
    recorded.
 4. Apply `rules.md` once more: a card the sweeper marked "for the user" stays that way; anything
    on the exclusion list goes.
+5. **A card that may duplicate a role is decided by its text.** The candidates a script points at go to
+   the [`sweep-verifier`](../../agents/sweep-verifier.md) agent, which reads the texts (never only the
+   titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps.
+
+**The order of a scripted sweep** — which script or agent runs when, what each leaves on disk, and how a
+stopped run resumes — is in [`pipeline-order.md`](pipeline-order.md), for a Notion pipeline and for a
+markdown one.
 
 **Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
@@ -252,7 +272,7 @@ one of two kinds:
 
 | The index names | The sweep |
 |---|---|
-| An **Application queue command** (`add`, `list`, `count`, `set`) | `<command> add '<json>'` per role: status `Queued` for a role that fits, `To decide` for one the user has to decide. The JSON has the role fields below plus `status` |
+| An **Application queue command** (`add`, `list`, `count`, `set`; for Notion, [`job-apply/scripts/apply_queue.py`](../job-apply/scripts/apply_queue.py)) | `<command> add '<json>'` per role: status `Queued` for a role that fits, `To decide` for one the user has to decide. The JSON has the role fields below plus `status` |
 | An **Application queue** folder | Writes one file per run, `<queue>/<run>.json`, with the roles that fit |
 
 With a command, the roles are not batched into a run file; each is its own record. In a `notion`
@@ -293,4 +313,4 @@ in the profile → say so; resuming needs a scheduler that keeps the run.
 - Report a role without checking it is still open
 - Count a role as new without the pipeline check
 - Start a new sweep to make up for a paused one
-- Keep a source's quirks in its own memory — they go to the sources page or the catalog
+- Keep a source's quirks in its own memory — they go to the sources page

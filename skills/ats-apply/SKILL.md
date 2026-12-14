@@ -39,6 +39,14 @@ From the application URL:
 | `wellfound.com/jobs` | [wellfound](playbooks/wellfound.md) |
 | `people-ksa.com` | [people-ksa](playbooks/people-ksa.md) |
 | `docs.google.com/forms` / `forms.gle` | [google-forms](playbooks/google-forms.md) |
+| `recruitcrm.io/apply` / `recruitcrm.io/talent_pool_submission` | [recruit-crm](playbooks/recruit-crm.md) |
+| `*.factorial.com/apply` | [factorial](playbooks/factorial.md) |
+| `*.breezy.hr` | [breezy-hr](playbooks/breezy-hr.md) |
+| `*.traffit.com/public/form` | [traffit](playbooks/traffit.md) |
+| `*.recruitify.ai/job` | [recruitify](playbooks/recruitify.md) |
+| `careers-page.com` (Manatal) | [manatal](playbooks/manatal.md) |
+| `*.teamtailor.com` | [teamtailor](playbooks/teamtailor.md) |
+| `dice.com/job-detail` | [dice](playbooks/dice.md) |
 | `linkedin.com/jobs/view` with Easy Apply (only when the profile's rules allow it) | [linkedin-easy-apply](playbooks/linkedin-easy-apply.md) |
 | anything else | the profile's **site notes** (`Site notes` in the index) for that site, if any, plus [generic](playbooks/generic.md) |
 
@@ -90,6 +98,9 @@ first (`OUT/posting.txt`).
    `FEEDBACK` = its `add` items, then the match again; never a third round.
 4. The reviewer's `gap` terms go to the application's gaps (honest-gap sentence, the record's
    gaps field) — never into the CV.
+
+Build the tailored PDF inside a folder shared with the session (see the generic playbook, "Files"): the
+browser's `file_upload` refuses any other path.
 
 Show the user the CV's changes, the coverage before → after and the reviewer's table **with the
 form draft**, before the final click. The PDF that goes into `FILES` is the tailored one.

@@ -20,10 +20,17 @@ def matching(db, names=None):
 
 class CheckTest(unittest.TestCase):
     def test_matching_databases_are_ok(self):
+        app_id = "33333333-3333-3333-3333-333333333333"
+        data = {OPP_ID: matching("opportunities"), SRC_ID: matching("sources"), app_id: matching("applications")}
+        lines, ok = notion_check.check(data.get, {"opportunities": OPP_ID, "sources": SRC_ID, "applications": app_id})
+        self.assertTrue(ok)
+        self.assertEqual([l.split(": ")[-1] for l in lines], ["ok", "ok", "ok"])
+
+    def test_the_applications_database_is_optional(self):
         data = {OPP_ID: matching("opportunities"), SRC_ID: matching("sources")}
         lines, ok = notion_check.check(data.get, {"opportunities": OPP_ID, "sources": SRC_ID})
         self.assertTrue(ok)
-        self.assertEqual([l.split(": ")[-1] for l in lines], ["ok", "ok"])
+        self.assertIn("applications: no id in notion.json -> data_sources.applications (skipped)", lines)
 
     def test_missing_wrong_type_and_missing_option_are_listed(self):
         source = matching("opportunities")

@@ -33,7 +33,8 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
 
 ## The big picture
 
-The sweep feeds the applications; source discovery adds new sources for the next sweep:
+The sweep feeds the applications; source discovery adds new sources for the next sweep, and, when your rules
+turn it on, the recruiters found after each application feed it too:
 
 ```mermaid
 flowchart TB
@@ -70,6 +71,7 @@ flowchart TB
     end
 
     SWEEP -- "queued roles" --> APPLY
+    L -. "optional: the company's recruiters" .-> M
 ```
 
 ## What it can do
@@ -144,7 +146,8 @@ It suggests changes; it never edits your LinkedIn or CV.
 |---|---|---|
 | Save postings and applications to Notion (shareable opportunity page, private application page) | "save this job to Notion" | [`opportunity-log`](skills/opportunity-log/SKILL.md) |
 | Keep the whole pipeline in markdown files instead | your profile's choice | [`pipeline-keeper`](agents/pipeline-keeper.md) |
-| Run any of the above on a schedule (daily sweep, applications, inbox) | — | [`schedules/`](schedules/README.md) |
+| Check that the roles you recorded as open still are, closing only with evidence | a weekly schedule | [`opportunity-log`](skills/opportunity-log/SKILL.md) · [`schedules/opportunity-status.md`](schedules/opportunity-status.md) |
+| Run any of the above on a schedule (daily sweep, applications, inbox, status check) | — | [`schedules/`](schedules/README.md) |
 
 ## What it needs
 
@@ -200,7 +203,10 @@ typical day, scheduling and permissions: [Getting started](https://github.com/Ki
 | Pre-setup ([`hooks/pre_setup.py`](hooks/pre_setup.py)) | Before any skill starts: with texts and rules in Notion (needs `ntn`), copies them to `<profile>/.cache/` so a flow reads one file; without them, nothing — the flows read the profile's markdown. A failed copy is not retried for a few minutes |
 | Reports | A sweep opens its report before reading anything and updates it after each step — in the profile's tool (a Notion page) or in markdown, never both |
 | Scripted sources ([contract](skills/job-sweep/script-contract.md)) | Sources with a script are read first by [`sources_run.py`](skills/job-sweep/scripts/sources_run.py), with no model; a script that only works on the second try is reported with its first error |
-| [Sources catalog](skills/job-sweep/sources-catalog.md) | Public sources anyone can start from |
+| [Sources catalog](skills/job-sweep/sources-catalog.md) | The LinkedIn source (instructions and script) and how to read a job board by hiring platform; every other source is your own |
+| [Sweep pipeline order](skills/job-sweep/pipeline-order.md) | The steps of a scripted sweep, what each leaves on disk, how a stopped run resumes |
+| [CV match](skills/ats-apply/match-report.md) | A keyword match of a CV against a posting with no model, using the vocabulary in your profile; its report is what the CV agents read |
+| [LinkedIn pause](lib/linkedin_pause.py) | A file with the date, written at the first LinkedIn warning: every skill that reads or sends on LinkedIn checks it first, so the rest of the day leaves LinkedIn alone |
 
 ## Agents
 
@@ -210,6 +216,7 @@ The skills hand the heavy work to agents with narrow tools:
 |---|---|---|
 | [`job-screener`](agents/job-screener.md) | Sonnet | Reads a posting and returns a structured card; read-only browser |
 | [`source-sweeper`](agents/source-sweeper.md) | Sonnet | Reads a group of sources, confirms each role is open, returns cards |
+| [`sweep-verifier`](agents/sweep-verifier.md) | Sonnet | Decides from the posting's text whether a sweep card is a role the pipeline already has; names the employer |
 | [`source-validator`](agents/source-validator.md) | Sonnet | Finds and tests the cheapest way to read one source |
 | [`linkedin-reader`](agents/linkedin-reader.md) | Sonnet | Reads LinkedIn pages for `source-discovery`, read-only |
 | [`form-filler`](agents/form-filler.md) | Session | Fills one ATS form and stops before submit |
@@ -239,7 +246,7 @@ The plugin works through your logged-in browser and runs code on your machine. K
 
 - **LinkedIn can restrict your account.** Automating invitations, messages or page reads goes against
   LinkedIn's terms of use; it limits or restricts accounts that do it, and this plugin uses the web app
-  and an internal API with your session. Weekly caps and pauses reduce the chance, they don't remove it.
+  and an internal API with your session. Weekly caps and the pause file (the first LinkedIn warning stops every LinkedIn step for the day) reduce the chance, they don't remove it.
 - **Reading a profile counts as a visit.** The person sees it. `linkedin-outreach` avoids opening profiles;
   `source-discovery` reads recruiters' profiles in batches, so it is off until your rules turn it on.
 - **Other sites have terms of use too.** Scraping, auto-filling forms or creating sign-ups can break
@@ -249,7 +256,7 @@ The plugin works through your logged-in browser and runs code on your machine. K
   changed script waits for you again. That protects against code nobody read; it is not a sandbox: an
   approved script can read your files and use your network and your sessions. With a Notion sources
   database, anyone who can edit it can write a script, so approve only what you read. Scheduled runs
-  never approve; their permission rules are in [`schedules/README.md`](schedules/README.md).
+  never approve, unless your rules set it to `automatic`; their permission rules are in [`schedules/README.md`](schedules/README.md).
 - **Pre-filled forms and sent messages are real.** Read the rules that make the plugin ask first, and
   keep them.
 

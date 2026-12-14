@@ -14,7 +14,8 @@ you make must be visible and defensible.
 - `MASTER` — the master CV source (the file the profile's build reads), copied for this posting
 - `FACTS` — the profile's `facts.md`
 - `RULES` — what may change in a tailored CV and where the files go (the profile's text, verbatim)
-- `REPORT` — the match report of the base CV against this posting (markdown)
+- `REPORT` — the match report of the base CV against this posting (markdown; its sections are the
+  [report contract](../skills/ats-apply/match-report.md))
 - `BUILD` — the profile's build command, with `<md>` and `<out>` placeholders
 - `MATCH` — the profile's match command, with `<posting>`, `<cv>` and `<master>` placeholders
 - `OUT` — the folder for this posting's working copy, PDF and reports

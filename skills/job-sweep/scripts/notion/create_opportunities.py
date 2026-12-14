@@ -15,7 +15,7 @@ For each card in <run dir>/cards/*.json (format: card-format.md):
   `previous`        (a page id, or a list) an earlier page of the same role: the new page's body opens with
                     "Republished from: <mention of that page>".
 Cards already carrying `created` are skipped, so a second run never duplicates. A "new" card is held
-back, never created, when it has no company (`held: "no company"`: back to the verifier, which names it)
+back, never created, when it has no company (`held: "no company"`: back to the `sweep-verifier` agent, which names it)
 or when its link, which enrichment may have swapped for the employer's original, is already a page
 (`held: "known link <page id>"`); both are printed as HOLD and listed in <run>/held.tsv. Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.

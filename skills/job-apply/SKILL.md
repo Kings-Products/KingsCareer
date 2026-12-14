@@ -21,7 +21,8 @@ Application queue command nor a folder in the index → stop and say so.
 
 ## 2. Take the queue
 
-**With an Application queue command**, the roles are `<command> list` (status `Queued`; `To decide`
+**With an Application queue command** (the plugin's reference implementation, for a Notion Applications
+database: [`scripts/apply_queue.py`](scripts/apply_queue.py)), the roles are `<command> list` (status `Queued`; `To decide`
 and `Blocked` records are not taken). Each record has the role fields of `job-sweep` §6 plus its
 `id`; there is nothing to claim — the status is the claim. Still one `RUN/roles/<slug>.json` per
 role, carrying the `id`. The outcome of a role is reported on its record, as §4 says. **Without
@@ -32,6 +33,10 @@ with its link and channel — and its opportunity page when the pipeline is `not
 files first: move them
 into this run's folder (`RUN`), so a second run started meanwhile never reads them again. Then one
 `RUN/roles/<slug>.json` per role, the same role in two files once.
+
+A role file may also carry `ready`: what a session already prepared for that role, so nothing is built twice —
+`cv` (the tailored CV's path), `text` (a free-text answer already written) and `state` (how far the
+application went). Use it before building anything again; the user's `user_note` still wins over it.
 
 Each role file gets its `result` **as soon as that role ends** — never at the end of the batch. A
 run that stops halfway is resumed from the files: a role with a `result` is never applied again
@@ -69,6 +74,10 @@ conversation, this skill writes it: find the role file, move `result` and `detai
   `skipped` with the detail `user opted out`, and the record says so: the application, when one
   exists, gets the profile's withdrawn/discarded status; otherwise the opportunity page records that the
   user chose not to apply. It never comes back in a later list.
+
+**LinkedIn pause.** `python3 -I <plugin>/lib/linkedin_pause.py status` before the run's LinkedIn steps (rule:
+`linkedin-outreach` §0). `paused` → no recruiter search and no invitation today: §4b and §4c are left pending, and
+the report says so. A LinkedIn warning during the run writes the pause and stops those steps the same way.
 
 ## 3. Check — before any form
 
@@ -138,6 +147,23 @@ rule → ask once, write the answer there. Never for a role that ended `waiting`
 The role file keeps the step's outcome in `invite`: `{"sent": [<names>]}`, `{"waiting": "<person>"}`,
 `{"queued": "quota"}` or `{"none": "<who was searched and why no one fits>"}`, so a missing invitation
 always says why.
+
+## 4c. After each application sent — recruiters' employers (optional)
+
+Only when `rules.md` → Discovery has **both** *Read LinkedIn profiles to discover sources* and *After each
+application, find the company's recruiters…* set to `yes` (the second is `no` by default), the LinkedIn pause
+file is clear, and the role ended `sent`. Otherwise skip it without a mention.
+
+1. Find who recruits at the role's company: [`find-recruiters.md`](../linkedin-outreach/scripts/find-recruiters.md)
+   (the People tab; no profile is opened).
+2. Hand their slugs to a `source-discovery` run **from its experience stage** (a background subagent, one run for
+   the whole list): it reads their employers, dedupes against the log and the sources page, and hands the new
+   companies to `source-check`. The run never invites, follows or messages anyone.
+3. Companies on the profile's exclusion list are skipped without a mention. A LinkedIn warning stops the step and
+   writes the pause file.
+
+The role file keeps the outcome in `discovery`: `{"recruiters": <n>, "handed": <n>}`, or `{"skipped": "<why>"}`.
+This step never changes the invitation of §4b: who is invited is `rules.md` → Outreach.
 
 ## 5. Report
 

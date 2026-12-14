@@ -34,8 +34,8 @@ weekly budget in the profile index.
 | Date | Person | Company | Kind | Language | Status |
 |---|---|---|---|---|---|
 
-Kind values: `invite` · `dm` · `reply`. Status: `sent` · `queued: quota` · `accepted` ·
-`replied`.
+Kind values: `invite` · `dm` · `reply`. Status: `sent` · `queued: quota` · `queued: paused` (LinkedIn
+paused for the day) · `accepted` · `replied`.
 
 ## Queue
 

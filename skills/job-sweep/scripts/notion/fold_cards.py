@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Folds and drops aggregator cards a script can already decide, so the verifier agents only see the rest.
+"""Folds and drops aggregator cards a script can already decide, so the `sweep-verifier` agents only see the rest.
 
 Usage: fold_cards.py <run dir>      (after sweep_candidates.py; only cards with "aggregator": true)
 
@@ -13,7 +13,7 @@ Opportunities table already has. Two rules, both on the company key + the role w
      <run>/cards-known/, listed in known-by-role.tsv with the page. Roles are grouped by day: a page created
      on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
      (the new page mentions it as a republication). A page of that role in another country is left to the
-     verifier (it may be a country copy to merge).
+     `sweep-verifier` agent (it may be a country copy to merge).
 Nothing is deleted: moved cards stay readable.
 """
 import collections, glob, json, os, re, shutil, sys, unicodedata
@@ -98,7 +98,7 @@ def main():
     with open(os.path.join(run, "known-by-role.tsv"), "a", encoding="utf-8") as f:
         f.writelines(f"{a}\t{b}\t{c}\n" for a, b, c in known)
     print(f"{len(cards)} aggregator cards: {folded} folded into copies, {len(known)} already pages "
-          f"(known-by-role.tsv), {len(kept) - len(known)} left for the verifier ({earlier} republish an earlier page)")
+          f"(known-by-role.tsv), {len(kept) - len(known)} left for the `sweep-verifier` agent ({earlier} republish an earlier page)")
 
 
 if __name__ == "__main__":

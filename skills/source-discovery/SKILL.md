@@ -26,6 +26,11 @@ restricted, so this skill reads them only when the profile's rules say so: `rule
 missing → ask the user once, say the risk in one sentence, and write the answer there; never start a
 batch before it is `yes`.
 
+## 0. LinkedIn pause
+
+`python3 -I <plugin>/lib/linkedin_pause.py status` first (rule: `linkedin-outreach` §0). `paused` → stop and
+say so; a reader that reports a LinkedIn warning later in the run → this skill writes the pause.
+
 ## 1. Load
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
@@ -63,6 +68,10 @@ python3 -I scripts/discovery_log.py people "$LOG" search-*.json --out pending.js
 `pending.json` holds everyone not read yet. A batch is **20 recruiters** (`rules.md` → Discovery →
 *Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about tech recruiting and the user's target regions, and vary the
 employers (five people from the same company read the same companies).
+
+**From an application.** `job-apply` §4c can hand over the slugs of one company's recruiters (found with
+`linkedin-outreach/scripts/find-recruiters.md`): they replace the search above and the batch size, and the run
+starts at §3. The same rule applies: `rules.md` → Discovery must be `yes`.
 
 ## 3. Experience — every employer
 

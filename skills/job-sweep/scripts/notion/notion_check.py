@@ -3,7 +3,7 @@
 `notion.json`, compares the configured property names, types and option names with the live data source and
 prints what is missing.
 
-Usage: notion_check.py [opportunities|sources ...]     (default: every database that has an id)
+Usage: notion_check.py [opportunities|sources|applications ...]     (default: every database that has an id)
        notion_check.py --schema                        every canonical key with its default name
 
 Exit 0 when everything configured matches, 1 otherwise. Optional databases without an id are skipped.

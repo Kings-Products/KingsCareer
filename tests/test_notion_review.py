@@ -143,7 +143,7 @@ class NullableColumnTest(ProfileCase):
                 self.assertIn("Alpha", text)
 
 
-class SharedUnnamedTextTest(unittest.TestCase):
+class SharedUnnamedTextTest(ProfileCase):
     def test_the_template_and_the_script_use_the_same_text(self):
         template = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "profile-template", "notion.md"),
                         encoding="utf-8").read()
@@ -227,9 +227,9 @@ class TemplateTextsTest(unittest.TestCase):
         self.assertIn("`processes/`", self.read("profile-template", "README.md").split("Processes folder")[-1].split("\n")[0])
         self.assertIn("`processes/`", self.read("profile-template", "processes.md"))
 
-    def test_other_databases_are_explained_and_not_checked(self):
+    def test_the_databases_that_are_checked_are_explained(self):
         text = self.read("profile-template", "notion.md")
-        self.assertIn("not checked", text)
+        self.assertIn("checks the databases that have an id in `notion.json`", text)
 
 
 if __name__ == "__main__":

@@ -1,84 +1,74 @@
 # Sources catalog
 
-Public job sources anyone can sweep, with how to reach them **without guessing**. `{query}` is a
-search term from the profile (`iOS`, `Swift`, `Android`, `React`…), `{location}` a location term
-(`Brazil`, `LATAM`, `remote`). The profile picks which of these it uses and adds its own.
+The one job source the plugin ships is **LinkedIn**, with its instructions and its script. Every other source
+(aggregators, job sites, talent platforms, company boards, people's lists) is the user's own: they add it to their
+sources page with `source-check` (one source) or `source-discovery` (companies found through recruiters), which
+find the cheapest way to read it and record the method.
 
-Each entry: **access** (how the sweeper reads it), **login**, **cost**, **open check** (how to be
-sure a role is still open) and **notes** (what it tends to return, traps).
-
+`{query}` is a search term from the profile, `{location}` a location term. Each entry: **access** (how the
+sweeper reads it), **login**, **cost**, **open check** (how to be sure a role is still open) and **notes**.
 Observed state is dated; a source that changed gets its entry updated, not a note elsewhere.
 
-## Aggregators with an API or a predictable search URL
+## LinkedIn — three sources
 
-| Source | Access | Login / cost | Open check | Notes |
-|---|---|---|---|---|
-| remotar.com.br | `https://api.remotar.com.br/jobs?search={query}` | no / free | Follow the job's apply link | Brazilian market, few USD roles |
-| vagaslume.tech | `https://www.vagaslume.tech/api/vagas?search={query}` | no / free | Follow the original link (often LinkedIn or Telegram) | Aggregates ~24 sources. Since 10/2026: redirects to `www.`, filter is `search=` (`q=` ignored), some terms fail after page 1 |
-| trulyremotework.com | Sitemap `https://trulyremotework.com/sitemap-jobs/1.xml`, then each job page | no / free | The page links the ATS — check there | Small, filters worldwide eligibility, links the ATS directly |
-| Working Nomads | `https://www.workingnomads.com/jobsapi/_search?q=title:{query}` | no / free | ATS link | Mostly US/EU |
-| Himalayas | `https://himalayas.app/jobs/api/search?q={query}&sort=recent&page=N` | no / free | ATS link | Job pages sit behind Cloudflare; the API carries the description. Location tags can be wrong — read the text |
-| Jobgether | HTML of `https://jobgether.com/remote-jobs/{query}` lists offers; each offer's JSON-LD has company and ATS link | no / free | ATS link | Offer date = first 8 hex chars of the offer id (Unix time) |
-| DailyRemote | Public listing for `{query}` | no / company and link behind Premium | Find the role on the company's ATS | High volume; use as a lead only |
-| Remote.co | Listing | Paid for details | — | Title and location only without a plan |
-| UnlockCareer | Public company pages `https://unlockcareer.ai/jobs/<company>`; list via `https://unlockcareer.ai/sitemap.xml` | Search is paid | ATS link | US→LATAM; check the sitemap for new companies |
-| WordPress job blogs | `https://<site>/wp-json/wp/v2/<post-type>?search={query}` | no / free | Follow the "apply" link | Many reposts of old roles — check the date at the destination |
-
-## LinkedIn — two separate sources
-
-Same site, two different searches: each is its own source, with its own sweeper and its own tab.
+Same site, three different reads: each is its own source, with its own sweeper and its own tab.
 Read-only always: never react, comment, connect, follow, apply, or open a profile or a conversation.
 
 | Source | Access | Login / cost | Open check | Notes |
 |---|---|---|---|---|
-| LinkedIn Jobs — remote, worldwide | Guest API, no browser: `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={query}&f_TPR=r86400&f_WT=2&location=Worldwide&start=N` with a browser User-Agent; 10 roles per page, `start` = 0, 10, 20… until a page comes back empty. The role id is in `data-entity-urn` | no / free | `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/<id>`: 404/410 or "No longer accepting applications" = closed | 11/2026: logged in, the search redirects to an AI search page that locks the location to the account's country, so the worldwide pass goes through the guest API. HTTP 429 → pause ~30 s and go on. Stops at 1,000 results (100 pages) per query: a broad term like `iOS` can hit it in 24 h (most hits only mention the term), so prefer specific terms (`"Senior iOS"`, `"iOS Engineer"`). `f_TPR=r86400` = last 24 h, `f_WT=2` = remote |
+| LinkedIn Jobs — remote, worldwide | **By script, no model and no approval:** a source script made of the one line `linkedin_jobs` (optionally `location=<text> mode=<remote\|hybrid\|on-site\|any>`) runs [`scripts/linkedin_jobs.py`](scripts/linkedin_jobs.py) with the sweep's terms and window; it stops at the first refusal and writes the LinkedIn pause. What it reads is the guest API, no browser: `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={query}&f_TPR=r86400&f_WT=2&location=Worldwide&start=N` with a browser User-Agent; 10 roles per page, `start` = 0, 10, 20… until a page comes back empty. The role id is in `data-entity-urn` | no / free | `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/<id>`: 404/410 or "No longer accepting applications" = closed | 11/2026: logged in, the search redirects to an AI search page that locks the location to the account's country, so the worldwide pass goes through the guest API. HTTP 429 → pause ~30 s and go on. Stops at 1,000 results (100 pages) per query: a broad term like `iOS` can hit it in 24 h (most hits only mention the term), so prefer specific terms (`"Senior iOS"`, `"iOS Engineer"`). `f_TPR=r86400` = last 24 h, `f_WT=2` = remote |
 | LinkedIn Jobs — one country, any mode | Browser, logged in: `https://www.linkedin.com/jobs/search/?keywords={query}&f_TPR=r86400&location={location}`. The results pane shows 25 roles per page and loads as it is scrolled: real wheel scrolls to the end of the list, then `&start=25, 50…` to the last page | yes (the user's account) / free | The role's own page: "No longer accepting applications" = closed | Cards carry no links: the role id comes from the URL after clicking each card. Search `iOS`, not `Swift` alone (it also matches unrelated companies). Report per URL the total LinkedIn showed and how many were read |
 | LinkedIn — feed and posts | Browser, logged in. (1) `https://www.linkedin.com/feed/`, real wheel scrolls until N posts were read (N set by the profile, e.g. 100). (2) Post search, last 24 h, newest first: `https://www.linkedin.com/search/results/content/?keywords={query} hiring&datePosted=%22past-24h%22&sortBy=%22date_posted%22`, ~20–30 posts per query, one query per term and language ("hiring", "remote", "vaga", "contratando") | yes (the user's account) / free | A post has no "closed" state: the external apply link when the post has one; otherwise the post counts as open when read, and presumed gone ~3 weeks after it was posted | Recruiters and companies post roles that never reach LinkedIn Jobs. Per post: permalink `https://www.linkedin.com/feed/update/<urn>/`; when the layout hides the urn, the post's menu → "Copy link" and read the clipboard (`pbpaste`), resolving `lnkd.in` with `curl -sL` (`<link rel="canonical">`). Expand "…see more" and read the whole text. Skip people looking for work ("open to work"), consultant bench/hotlists and content posts with no role. Needs the browser's mouse tool: scripted scrolling doesn't load more posts |
 
-## Talent platforms (profile-based; the user is logged in)
+## Reading a job board, by platform
 
-Checked in the user's browser, in their own tab. The sweeper reads the role list; it never edits
-the profile and never applies.
+Links to a job board are not sources to list: they are handled by the hiring platform they sit on. This section is
+what `source-check` and its validators (and any agent holding such a link) need: how to find the board, which reader
+covers it, how to tell a closed posting, and the traps. **Where `ats_list.py` reads a platform, the row says so and holds
+only what a person needs to handle a link**; the endpoints are in the reader, once. Use `acme` for the slug in the
+examples. Checked on 2026-12-14 with one or two plain requests to a public board of each platform marked *yes*;
+*no* rows come from working scripts and were not requested again that day.
 
-| Source | Where the roles are | Notes |
+### Read by `ats_list.py`
+
+`python3 -I scripts/ats_list.py "<board URL>" [--terms ...] [--since ...]` prints the board's jobs in the contract's shape;
+a source script of the line `ats_list <board URL>` runs it with no approval (see [script-contract.md](script-contract.md)).
+
+| Platform | Board URL, and where the slug is | Closed posting | Traps | Checked |
+|---|---|---|---|---|
+| Greenhouse | `boards.greenhouse.io/acme`, `job-boards.greenhouse.io/acme`; the EU host `job-boards.eu.greenhouse.io/acme` is read through the same API | The job API answers 404 (`/v1/boards/acme/jobs/<id>`) | A company that left the platform can leave a board that answers empty or 404: its own careers site is then the source | yes |
+| Lever | `jobs.lever.co/acme`; EU: `jobs.eu.lever.co/acme` (API host `api.eu.lever.co`, the standard host does not know EU boards) | The posting API answers 404 | A big board is several MB in one answer and can outlast a request: it is read 100 at a time (`limit`, `skip`) | yes (EU too) |
+| Ashby | `jobs.ashbyhq.com/acme` | The id is absent from the board list, or `isListed` is false | When the public posting API answers nothing for a board, the page's own query (`jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams`, same slug) still lists id, title, place and mode, with no dates | yes |
+| Workable | `apply.workable.com/acme`, `acme.workable.com` | The posting API (`apply.workable.com/api/v2/accounts/acme/jobs/<shortcode>`) answers 404 | Some company pages embed the list as JSON in the page instead of linking the board: read the page | yes |
+| SmartRecruiters | `jobs.smartrecruiters.com/Acme` (the slug is case-sensitive) | The posting API answers 404, or `active` is false | An old role can stay listed: check its date. A company page can use the public widget search (`www.smartrecruiters.com/job-api/public/search/widgets/Acme/postings`, 100 a page) | yes |
+| Recruitee | `acme.recruitee.com` | The offer is gone from `/api/offers/` | A wrong slug answers 404 with an `error` field | yes |
+| Teamtailor | `acme.teamtailor.com` or the company's own domain | The posting page says so | The JSON feed (`/jobs.json`) holds at most 100 jobs: a full one is cut, so the paged RSS feed (`/jobs.rss?offset=N&per_page=100`) reads the board. Custom domains answer the same paths | yes |
+| Gupy | `acme.gupy.io` (the subdomain is the slug); some groups have one page per affiliate | The board's list is the only public list. A job page that no longer exists **redirects to the candidate sign-in**: that proves nothing, so a job missing from the list stays unconfirmed | The list is in the page's `__NEXT_DATA__` (`props.pageProps.jobs`) | yes |
+| InHire | `acme.inhire.app/vagas`; the tenant is the subdomain | Only the board's list (header `X-Tenant: acme`) says a job is published; a job missing from it stays unconfirmed | A tenant with several brands has a page per brand (`api.inhire.app/job-posts/public/pages/careerPage/<brand>`, same header): one call returns the whole list | yes |
+| Workday | `acme.wd5.myworkdayjobs.com/<site>` (a locale segment like `en-US` is dropped); the other host is `wd1.myworkdaysite.com/recruiting/<tenant>/<site>` | The detail API (`/wday/cxs/<tenant>/<site>/job/...`) answers 404 | The list is a POST, 20 a page at most, the total comes with the first page, a search is capped at 1000: the runner searches by term. Hosts behind a challenge answer 429 after a few close calls: slow down, never solve it. `myworkdaysite.com` takes its tenant from the path | yes (both hosts) |
+| Quickin | `jobs.quickin.io/acme` | The page says so | Paged (`page`, `pages`) | yes |
+| Recrutei | `jobs.recrutei.com.br/acme` | The page says so | The list is a POST with an empty body | no |
+| Solides | `acme.vagas.solides.com.br` | The page says so | Paged (`totalPages`) | no |
+| BambooHR | `acme.bamboohr.com/careers` | The page says so | The list needs `Accept: application/json` (`/careers/list`); a board with no openings answers an empty `result` | yes |
+| Rippling | `ats.rippling.com/acme/jobs` | The page says so | No dates in the list | yes |
+| Eightfold | A careers page with `?domain=acme.example.com` (the employer's domain; the browser's address bar or its network calls show it): the board is `<host>/api/pcsx/search?domain=<domain>` | The page says so | 10 a page, `count` is the total; read at most 4000 (`incomplete` says when there are more). The domain guessed from the host is often wrong: copy it from the page | yes |
+| Traffit | `acme.traffit.com`, or the company's own domain on Traffit | The page says so | Paging and the total are **request and response headers** (`X-Request-Current-Page`, `X-Request-Page-Size`, `X-Result-Total-Count`), not the body | yes |
+| Oracle Cloud | `<host>.oraclecloud.com/hcmUI/CandidateExperience/<lang>/sites/<site>`; the site (`CX_1`) is in the URL | The requisition API returns no requisition for the id | 200 a page by `offset`, newest first; the total is `TotalJobsCount`. A company page may front it: look for the `sites/<site>` link | yes |
+| Manatal | `acme.careers-page.com` or `careers-page.com/acme` | The page says so | 50 a page, `next` is null on the last | yes |
+| Gem | `jobs.gem.com/acme` | The page says so | One call, no pages | yes |
+
+### Not read by `ats_list.py` — a line is enough
+
+| Platform | How a board is read | Checked |
 |---|---|---|
-| Wellfound | `https://wellfound.com/jobs` (filters: role, remote, location) | Mostly US/India; recruiters also message here |
-| Arc.dev | `https://arc.dev/dashboard/d/full-time-jobs/browse` and the freelance list | Shows fit and pay band |
-| Lemon.io | `https://me.lemon.io/open-projects` | Projects, not postings |
-| Revelo | `https://app.careers.revelo.com/home` → Jobs | US companies hiring in LATAM |
-| Turing, Strider, Flexiple | Each platform's dashboard | Mostly inbound matching; check for invitations |
+| Phenom | A POST to the careers site's `/widgets` (`ddoKey: refineSearch`, `from`, `size` up to 500); the order can move between pages, so a second pass with the other order fills gaps | no |
+| iCIMS | The search page in its iframe form (`/jobs/search?pr=<page>&in_iframe=1`, HTML cards, "Page N of M"), or `/api/jobs?limit&page` where the site has it | no |
+| SuccessFactors | The server-rendered search (`/search/?q=&startrow=N`, 10 a page, "Results A to B of TOTAL") or the site's sitemap | no |
+| Zoho Recruit | `<tenant>.zohorecruit.com/jobs/Careers`: the whole list is JSON in the page's `input#jobs` | no |
+| Comeet | `www.comeet.co/careers-api/2.0/company/<uid>/positions?token=<token>`; the uid and the public token are in the company's careers page | no |
+| Cornerstone | The page's public guest token, then `POST <cloud>/rec-job-search/external/jobs` in pages of 25: see the [cornerstone playbook](../ats-apply/playbooks/cornerstone.md) | no |
+| Bullhorn | The public REST search (`public-rest<n>.bullhornstaffing.com/rest-services/<id>/search/JobOrder`) | no |
 
-## ATS-domain search
-
-Search for `{query}` roles **inside an ATS's domain** to discover companies, then read the
-company's board through the ATS's public API.
-
-- **How:** a web search restricted to the ATS domain. If the search tool ignores `site:`, use its
-  domain filter (e.g. `allowed_domains`).
-- **Freshness (tested 10/2026):** the search index lags. Ashby and SmartRecruiters returned mostly
-  live roles. Lever, Gupy and Greenhouse returned mostly closed ones. Workable, Breezy and
-  Recruitee were mixed. Teamtailor and Personio returned little. **Always** confirm each hit with
-  the API below before reporting it.
-- **Best use:** the company list. A company hiring the target remotely is worth reading in full
-  through its board API, even when the hit itself is closed.
-
-| ATS | Domain | Open check / full board |
-|---|---|---|
-| Greenhouse | `job-boards.greenhouse.io`, `boards.greenhouse.io` | `https://boards-api.greenhouse.io/v1/boards/<board>/jobs/<id>` (404 = closed); board: `/v1/boards/<board>/jobs?content=true` |
-| Lever | `jobs.lever.co` | `https://api.lever.co/v0/postings/<company>/<id>`; board: `/v0/postings/<company>` |
-| Ashby | `jobs.ashbyhq.com` | `https://api.ashbyhq.com/posting-api/job-board/<company>` (id listed = open) |
-| Workable | `apply.workable.com` | `https://apply.workable.com/api/v1/widget/accounts/<account>` |
-| SmartRecruiters | `jobs.smartrecruiters.com` | The posting page (closed shows "no longer available"); old roles can stay listed — check the date |
-| Recruitee | `<company>.recruitee.com` | `https://<company>.recruitee.com/api/offers/` |
-| Teamtailor | `<company>.teamtailor.com` | `https://<company>.teamtailor.com/jobs` |
-| Breezy | `<company>.breezy.hr` | The posting page |
-| Gupy | `<company>.gupy.io` | The posting page (status shown); mostly Brazil |
-| Cornerstone | `<tenant>.csod.com` | Guest token from the careers page, then `POST <cloud>rec-job-search/external/jobs` — see the [cornerstone playbook](../ats-apply/playbooks/cornerstone.md) |
-| InHire | `<tenant>.inhire.app` | `https://api.inhire.app/job-posts/public/pages` with header `X-Tenant: <tenant>` |
-
-## Lists from people (curated, posted on LinkedIn or a blog)
-
-People who post roles regularly for a stack — a hiring newsletter, a recruiter's weekly list, a
-community board — are often the earliest source. They are **profile-only** (the catalog doesn't
-name people): list them in the profile with the URL and how to read them (public page, API,
-members-only).
+A platform with no public list at all is read by its sitemap or its page, and what only a logged-in browser or a challenge
+answers is not read by script (`source-check` records it as browser access): a challenge, a login or a paywall is never
+worked around.
