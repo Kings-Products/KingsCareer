@@ -51,7 +51,7 @@
 
 | Question | Answer |
 |---|---|
-| SwiftUI (1–10) | |
+| <Technology> (1–10) | |
 | Years of <stack> | |
 
 ## Voluntary disclosures (EEO, disability, veteran)

@@ -57,11 +57,11 @@ Thanks!
 ```html
 <p>Hi {first_name},</p>
 <p>I hope you're doing well.</p>
-<p>My name is …, and I'm an iOS developer with … </p>
+<p>My name is …, and I'm a backend developer with … </p>
 <p>I also have experience as … </p>
 <p>{relocation}</p>
 <p>If this opening isn't the right fit, and you know someone or another opportunity where my
 profile could make sense, I'd really appreciate the referral.</p>
 <p>Please find my resume attached.</p>
-<p>Best regards,<br>…<br>+00 00 00000-0000<br><a href="https://www.linkedin.com/in/…">LinkedIn</a></p>
+<p>Best regards,<br>…<br>+00 000 000 000<br><a href="https://www.linkedin.com/in/…">LinkedIn</a></p>
 ```

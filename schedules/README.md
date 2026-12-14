@@ -29,8 +29,9 @@ the same; the prompt only fixes the settings a scheduled run can't ask about).
 the prompt file is read from the shell:
 
 ```bash
-# A daily sweep at 09:00, from the profile folder, with the Chrome extension attached
-0 9 * * * cd ~/.kings-ai/career && claude -p "$(cat schedules/job-sweep.md)" --chrome >> sweeps/cron.log 2>&1
+# A daily sweep at 09:00, from the profile folder, with the Chrome extension attached.
+# CAREER_PROFILE tells the hook and the scripts where the profile is, whatever folder the job starts in.
+0 9 * * * cd ~/.kings-ai/career && CAREER_PROFILE="$HOME/.kings-ai/career" claude -p "$(cat schedules/job-sweep.md)" --chrome >> sweeps/cron.log 2>&1
 ```
 
 On macOS, `launchd` (a `.plist` in `~/Library/LaunchAgents` with `StartCalendarInterval`) runs the same
@@ -38,9 +39,9 @@ command and, unlike cron, runs it when the machine was asleep at the scheduled t
 human present needs the permissions below settled first, or it stops at the first prompt.
 
 **[KingsScript](https://github.com/Kings-Platform/KingsScript)'s `kings schedule`.** A scheduler built
-for these runs: `kings schedule add <name> --prompt <file> --at 09:00 --chrome` for a timed job,
+for these runs: `kings schedule add <name> --at 09:00 --ai @<file> --claude-args "--chrome"` for a timed job,
 `--on-demand --no-retry` for the application job the sweep starts when it ends (`kings schedule
-trigger job-apply` from the sweep's after-finish hook), `kings schedule resume <job>` for a run the
+trigger job-apply` from the sweep's `--on-finish` hook), `kings schedule resume <job>` for a run the
 usage limit paused (the index's **Sweep resume command**), `kings schedule list` / `logs` for status.
 Its README has the details; `kings schedule check` is a real run, not a status check.
 
