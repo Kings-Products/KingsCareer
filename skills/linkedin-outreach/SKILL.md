@@ -51,7 +51,9 @@ left, don't try again that day, don't work around it.
 
 Procedure and the tested script: [`scripts/invite.md`](scripts/invite.md). In short: open the
 custom-invite preload URL for the slug, click "Add a note", insert the filled template with
-`insertText`, send, read back the name from the dialog. **The "Connect" button next to a post's
+`insertText`, click Send inside that dialog, read back the name from the dialog. The script's
+answer is only "clicked, to verify": an invitation is recorded as sent after §8 finds the person in the
+sent list, never before. **The "Connect" button next to a post's
 author sends without a note** — never use it.
 
 Language: from the person's headline language, or the posting's; default from the profile.
@@ -97,7 +99,8 @@ Estimate the cost before a big batch (number of cards × actions) and tell the u
 
 After a batch, open `/mynetwork/invitation-manager/sent/` once and confirm the names are there
 (the list paginates by scroll; load until every name of the batch appears). Then one
-`pipeline-keeper` call per person, `EVENT: outreach`.
+`pipeline-keeper` call per person, `EVENT: outreach`, **only for the names found there**: one that
+isn't in the list stays "clicked, not confirmed" and is reported, not recorded as sent.
 
 ## Output
 

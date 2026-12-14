@@ -11,6 +11,9 @@ buscar"), where the API URL or the tenant header is written. Prints one JSON obj
    "jobs": [{"title", "link", "location", "remote", "date"}]}   # only the jobs whose title matches a term
    or {"error": "..."} — an unknown URL, or a board that didn't answer.
 
+When the reader could not list the whole board (a page of a paged list failed, a Workday search hit its
+1,000-job cap), the object also carries "incomplete": "<why>" so the caller never takes it for complete.
+
 --terms matches whole words in the title, case-insensitive ("ios" never matches "Bios"); without it
 every job is listed. --since drops jobs whose date is older; a job without a date is kept (Gupy and
 InHire lists carry none: the posting's own page has it).
@@ -22,6 +25,9 @@ import re
 import subprocess
 import sys
 import time
+
+# Why the list read so far is not the whole board; filled by the readers, printed by main().
+INCOMPLETE = []
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36"
 
@@ -116,6 +122,8 @@ def smartrecruiters(slug):
     while True:
         d = get_json(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100&offset={offset}")
         if not d or "content" not in d:
+            if out:
+                INCOMPLETE.append("a page of the list failed after %d jobs" % len(out))
             return out or None
         for j in d["content"]:
             loc = j.get("location") or {}
@@ -140,6 +148,8 @@ def solides(slug):
     while True:
         d = get_json(f"https://apigw.solides.com.br/jobs/v3/companies/{slug}/vacancies?take=25&page={page}")
         if not d or "data" not in d:
+            if out:
+                INCOMPLETE.append("a page of the list failed after %d jobs" % len(out))
             return out or None
         for j in d["data"]:
             place = ", ".join(x for x in ((j.get("city") or {}).get("name"), (j.get("state") or {}).get("code")) if x)
@@ -155,6 +165,8 @@ def quickin(slug):
     while True:
         d = get_json(f"https://api.quickin.io/public/careersites/{slug}/jobs?page={page}")
         if not d or "docs" not in d:
+            if out:
+                INCOMPLETE.append("a page of the list failed after %d jobs" % len(out))
             return out or None
         out += [job(j["title"], j.get("career_url") or f"https://jobs.quickin.io/{slug}/jobs/{j['_id']}", j.get("city"),
                     j.get("workplace_type") == "remote", j.get("createdAt")) for j in d["docs"]]
@@ -229,8 +241,11 @@ def workday(board):
         while total is None or offset < min(total, 1000):
             d = page(text, offset)
             if not isinstance(d, dict):
+                INCOMPLETE.append("a page of the search %r failed" % text)
                 break
             total = d.get("total", 0) if total is None else total
+            if total > 1000 and offset == 0:
+                INCOMPLETE.append("%d matches for %r, only the first 1000 are listed" % (total, text))
             for j in d.get("jobPostings", []):
                 link = f"https://{host}/{site}{j.get('externalPath', '')}"
                 if link not in seen:
@@ -298,6 +313,7 @@ def main():
         host, rest = board.split("/", 1)
         board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?", "", rest)
         SEARCH[:] = terms
+    del INCOMPLETE[:]
     jobs = reader(board)
     board_total = None
     if isinstance(jobs, tuple):
@@ -306,12 +322,18 @@ def main():
         print(json.dumps({"ats": ats, "board": board, "error": "the board didn't answer (wrong slug, board gone or blocked)"}))
         return 1
     total = board_total if board_total is not None else len(jobs)
+    # Without terms the list should hold the whole board.
+    if not terms and len(jobs) < total and not INCOMPLETE:
+        INCOMPLETE.append("%d of %d jobs listed" % (len(jobs), total))
     if terms:
         rx = re.compile(r"(?<![\w])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w])", re.I)
         jobs = [j for j in jobs if rx.search(j["title"])]
     if a.since:
         jobs = [j for j in jobs if not j["date"] or j["date"] >= a.since]
-    print(json.dumps({"ats": ats, "board": board, "total": total, "jobs": jobs}, ensure_ascii=False))
+    out = {"ats": ats, "board": board, "total": total, "jobs": jobs}
+    if INCOMPLETE:
+        out["incomplete"] = "; ".join(dict.fromkeys(INCOMPLETE))
+    print(json.dumps(out, ensure_ascii=False))
     return 0
 
 

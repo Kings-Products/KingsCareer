@@ -77,7 +77,9 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 ```
 
 `--health` and `--repair` when the index names them (**Script health**, **Repair queue**);
-`--no-playwright` when its **Playwright** setting is `off`.
+`--no-playwright` when its **Playwright** setting is `off`. The runner executes an own script only when
+the user approved its exact content (the contract's Approval section); the approvals file is
+`script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
 Seconds to a couple of minutes, no model. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
@@ -92,6 +94,13 @@ fills the mode and the level each title or location states. Then:
   with `partial` already read part of the source: its read jobs are cards like any other, and the agent
   gets `RESUME: <partial.resume>` — it continues from there and never reads the earlier part again. **Scripts
   are never written or changed during a sweep**: the runner already left it in the repair queue.
+- A source marked `pending-approval` has a new or changed script the user has not approved: the runner did
+  **not** run it. It is not broken, so nothing goes to the repair queue; it goes to a sweeper this run, exactly
+  like a source without a script, and the report lists it under *Scripts awaiting approval*. Never approve
+  one here: only the user does, after `show`.
+- A source marked `incomplete` answered but could not list the whole board (a very large Workday tenant,
+  a failed page): its listed jobs are cards, and the source also goes to a sweeper, which searches it by
+  the terms.
 - A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
   browser sweepers, as a source without a script. It is not a problem and isn't reported as one.
 
@@ -200,6 +209,7 @@ Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
+Scripts awaiting approval: <name> — new | changed (read by an agent today; the user reviews it with `pending` / `show` / `approve`)
 Recovered on the second try: <name> — <the first try's error> (the runner prints it as RECOVERED; a source that recovers often is worth a look)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
