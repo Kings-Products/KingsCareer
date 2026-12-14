@@ -17,7 +17,7 @@
 
 ## Git
 
-- **PR sempre aberto como draft.** Só passa pra *ready for review* quando estiver tudo ok: sair do draft dispara o eval automático, que gasta a cota da assinatura do Gui (cerca de US$ 1,66 equivalente por rodada completa no KingsCareer). Cada push com o PR fora do draft roda de novo. Eval que falha deixa o `Result` vermelho e bloqueia o merge.
+- **PR sempre aberto como draft.** Nenhum workflow automático roda em draft. Só passa pra *ready for review* quando estiver tudo ok: sair do draft inicia o pipeline e, se o PR mexe em plugin, o eval automático, que gasta a cota da assinatura do Gui (cerca de US$ 1,66 equivalente por rodada completa no KingsCareer). Cada push com o PR fora do draft roda de novo. Eval que falha deixa o `Result` vermelho e bloqueia o merge.
 - **Nunca mergear com check vermelho ou pendente**, eval incluído. O `Result` trava o merge; a regra é esperar a pipe terminar e tratar a falha: corrigir o código, corrigir o teste ou, se for problema da CI, corrigir a CI. Só então mergear.
 - Trunk-based: branch curta a partir do `main`, PR pra `main`.
 - Commit e PR em inglês, curtos e diretos.
