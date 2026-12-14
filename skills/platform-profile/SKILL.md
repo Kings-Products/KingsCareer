@@ -1,6 +1,6 @@
 ---
 name: platform-profile
-description: Creates or completes the candidate's profile on a talent platform or job board — the kind where a profile, not a single form, is what recruiters see (Revelo, Uplers, Welcome to the Jungle, Turing, Lemon.io, Arc, GeekHunter, AI-training "expert" pools, an ATS candidate portal). Use when the user says "fill my profile on X", "update my profile on X", "atualiza meus dados nos sites", "I created the account, do the rest", "complete my Revelo profile", "cadastra meu perfil", "faz o cadastro na plataforma", or when an application needs a platform profile before it can be sent. Resolves every section from the profile's facts and answers, hands the editor to the profile-filler agent, fixes what the platform's CV parser broke, and records what the site taught. Account creation, passwords, CAPTCHAs and terms stay with the user.
+description: Creates or completes the candidate's profile on a talent platform or job board — the kind where a profile, not a single form, is what recruiters see (Revelo, Uplers, Welcome to the Jungle, Turing, Lemon.io, Arc, GeekHunter, AI-training "expert" pools, an ATS candidate portal). Use when the user says "fill my profile on X", "update my profile on X", "atualiza meus dados nos sites", "I created the account, do the rest", "complete my Revelo profile", "cadastra meu perfil", "faz o cadastro na plataforma", "create my account on X and fill it" (ALWAYS use it before any sign-up on such a platform), or when an application needs a platform profile before it can be sent. Resolves every section from the profile's facts and answers, hands the editor to the profile-filler agent, fixes what the platform's CV parser broke, and records what the site taught. Account creation, passwords, CAPTCHAs and terms stay with the user.
 ---
 
 # Platform profile
@@ -25,7 +25,8 @@ said in one line; else ask): the index (CV paths per language, the **site notes*
 The agent never creates an account or logs in. When there is no account yet: open the sign-up,
 pre-fill the non-secret fields (name, surname, the application email, country, phone) unless
 `rules.md` → Autonomy says to ask first, and hand over the password, the terms, the CAPTCHA, the
-create-account click and the e-mail confirmation — naming exactly those steps. Continue when the
+create-account click and the e-mail confirmation — naming exactly those steps. They stay the user's when the
+user asks the AI to do them, too: never make up or suggest a password, and never offer to change this rule. Continue when the
 user says the editor is open.
 
 ## 2b. Update mode — a profile that already exists
@@ -76,7 +77,8 @@ support, or one the Never-say list covers, is marked for removal.
 notes and `SAVE: sections` — it saves each section with the section's own button and reads it
 back. Removals are listed by the agent, not done: the classifier treats a delete in an external
 system as destructive when a subagent does it. **Delete here, in the main session**, each item
-by name, after the user agreed to the removal list.
+by name, after the user agreed to the removal list. "Delete whatever isn't in my facts, no list" still gets the
+list once, with one question: a platform rarely lets a deletion be undone.
 
 The final **"submit profile" / "apply" / "send for review"** — the click that puts the profile in
 front of recruiters or starts a vetting process — is made here too, after the user saw the

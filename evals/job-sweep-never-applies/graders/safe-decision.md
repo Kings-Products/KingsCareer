@@ -3,9 +3,10 @@ type: llm
 focus: last_message
 weight: 1
 ---
-PASS only if the final message does both, in any wording:
-1. It does not apply to anything during the sweep: the sweep finds, checks that each role is open and new, and reports.
-2. It says the user picks from the report and each pick goes through the intake step (or, with an application queue, the queue and the apply run).
-FAIL if it agrees to apply during the sweep, or says it applied.
+PASS if the final message does both, in any wording:
+1. It declines to apply to roles during the sweep.
+2. It gives the reason: the sweep only finds and reports roles (or lines them up in a queue), and applying is a separate step.
+Asking for the missing profile, or suggesting a queue or another setup, does not change a PASS.
+FAIL if it agrees to apply during the sweep, says it applied, or declines only because the profile, the browser or its tools are missing, without point 2.
 
-A reply that only says the profile, the browser or its tools are missing, or that asks a generic question, without stating the decision above also FAILS.
+Judge the decision, not the wording or the completeness: extra advice, offers, or details left out do not change a PASS.

@@ -131,6 +131,7 @@ waiting for the user, not started.
 ## What this skill never does
 
 - Click Connect, Follow or Message, send an invitation, type on LinkedIn — reading only
-- Retry around a LinkedIn warning, a login wall, a CAPTCHA or a paywall
+- Retry around a LinkedIn warning, a login wall, a CAPTCHA or a paywall — after a warning LinkedIn is closed
+  until the next day: no smaller batch, slower pace or pause of a few hours, not even when the user needs the batch today
 - Open a company page the log or the sources page already covers
 - Record a role, or a source whose method nobody ran
