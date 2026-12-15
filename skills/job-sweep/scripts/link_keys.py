@@ -5,16 +5,18 @@ import re
 from urllib.parse import parse_qsl, urlencode
 
 
-# Query parameters that only say where a click came from. Any other parameter may be what identifies the
+# Query parameters that only say where a click came from, the session, or how a list was shown (language, page,
+# sort, search words): none of them picks the posting. Any other parameter may be what identifies the
 # posting (`?id=`, `?jk=`, `?currentJobId=`), so it stays in the key: a duplicate page costs less than a lost role.
 TRACKING = {"trk", "trkemail", "trackingid", "tracking", "gh_src", "src", "source", "ref", "referrer", "refid", "fbclid",
             "gclid", "msclkid", "lipi", "midtoken", "midsig", "mcid", "campaign", "medium", "eid", "ebp", "ebd",
-            "origin", "sid", "from", "lang", "tk", "vjs", "xkcb"}
+            "origin", "sid", "from", "lang", "tk", "vjs", "xkcb", "locale", "jsessionid", "sessionid", "page", "sort",
+            "q", "query", "keyword", "keywords", "location"}
 
 
-def _is_tracking(name):
+def is_tracking(name):
     name = name.lower()
-    return name in TRACKING or name.startswith(("utm", "mc_", "trk"))
+    return name in TRACKING or name.startswith(("utm", "mc_", "trk", "_"))
 
 
 def link_key(url):
@@ -33,7 +35,7 @@ def link_key(url):
     base, _, rest = url.partition("?")
     base = re.sub(r"#.*$", "", base).rstrip("/").lower()
     query = sorted((k.lower(), v.lower()) for k, v in parse_qsl(re.sub(r"#.*$", "", rest), keep_blank_values=True)
-                   if not _is_tracking(k))
+                   if not is_tracking(k))
     return base + ("?" + urlencode(query) if query else "")
 
 

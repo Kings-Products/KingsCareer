@@ -110,7 +110,7 @@ class OnlyPauseFilesAreWritten(unittest.TestCase):
             self.assertEqual(linkedin_pause.pause_path(), os.path.join(self.tmp, "elsewhere", "p.txt"))
 
     def test_the_settings_rules_allow_only_status_and_write(self):
-        text = (ROOT / "schedules" / "README.md").read_text()
+        text = (ROOT / "docs" / "permissions.md").read_text()
         self.assertNotIn("linkedin_pause.py *", text)
         self.assertIn("linkedin_pause.py status)", text)
         self.assertIn("linkedin_pause.py write *)", text)

@@ -26,6 +26,7 @@ plugin holds the procedures; the profile holds your facts, rules, texts and pipe
   - [Keep a record](#keep-a-record)
 - [What it needs](#what-it-needs)
 - [Install](#install)
+- [Permissions](#permissions)
 - [How it works](#how-it-works)
 - [Agents](#agents)
 - [What it never does](#what-it-never-does)
@@ -201,6 +202,11 @@ The value is the profile folder or its index, `<path>/README.md`; both mean the 
 that finds an empty setting asks once and writes the answer back. The full path, with a
 typical day, scheduling and permissions: [Getting started](https://github.com/Kings-Products/KingsCareer/wiki/Getting-started).
 
+## Permissions
+
+What to allow so nothing is blocked mid-run (browser, Notion, mail, scripts, scheduled runs, and what no
+permission unlocks): [`docs/permissions.md`](docs/permissions.md).
+
 ## How it works
 
 | Piece | What it does |
@@ -264,7 +270,7 @@ The plugin works through your logged-in browser and runs code on your machine. K
   database, anyone who can edit it can write a script, so approve only what you read. Scheduled runs
   never approve, unless your rules set it to `automatic`, which approves every script in the scripts folder,
   including the ones pulled from a Notion database someone else can edit: use it only when you are the only one
-  who edits it. The permission rules of scheduled runs are in [`schedules/README.md`](schedules/README.md).
+  who edits it. The permission rules of scheduled runs are in [`docs/permissions.md`](docs/permissions.md).
 - **Pre-filled forms and sent messages are real.** Read the rules that make the plugin ask first, and
   keep them.
 

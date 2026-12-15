@@ -15,7 +15,7 @@ When the reader could not list the whole board (a page of a paged list failed, a
 1,000-job cap), the object also carries "incomplete": "<why>" so the caller never takes it for complete.
 
 Platforms read: Greenhouse, Lever (EU too), Ashby, Workable, InHire, Gupy, SmartRecruiters, Recrutei, Solides, Quickin,
-BambooHR, Rippling, Recruitee, Teamtailor (JSON feed, else RSS), Workday, Eightfold, Traffit, Oracle Cloud (Candidate
+BambooHR, Rippling, Recruitee, Breezy, Teamtailor (JSON feed, else RSS), Workday, Eightfold, Traffit, Oracle Cloud (Candidate
 Experience), Manatal and Gem. The catalog (`sources-catalog.md`) says how to find a board's slug and what to watch for.
 
 --terms matches whole words in the title, case-insensitive ("ios" never matches "Bios"); without it
@@ -237,6 +237,17 @@ def recruitee(slug):
     if not d or "offers" not in d:
         return None
     return [job(j["title"], j.get("careers_url"), j.get("location"), j.get("remote"), j.get("published_at")) for j in d["offers"]]
+
+
+def breezy(slug):
+    d = get_json(f"https://{slug}.breezy.hr/json")
+    if not isinstance(d, list):
+        return None
+    out = []
+    for j in d:
+        loc = j.get("location") or {}
+        out.append(job(j.get("name"), j.get("url"), loc.get("name"), loc.get("is_remote") or None, j.get("published_date")))
+    return out
 
 
 def teamtailor(host):
@@ -487,6 +498,7 @@ BOARDS = [
     (r"([\w-]+)\.bamboohr\.com", "BambooHR", bamboohr),
     (r"ats\.rippling\.com/([\w-]+)", "Rippling", rippling),
     (r"([\w-]+)\.recruitee\.com", "Recruitee", recruitee),
+    (r"([\w-]+)\.breezy\.hr", "Breezy", breezy),
     (r"([\w.-]+\.teamtailor\.com)", "Teamtailor", teamtailor),
     (r"([\w-]+\.wd\d+\.myworkdayjobs\.com/(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?[\w-]+)", "Workday", workday),
 ]

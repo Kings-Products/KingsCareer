@@ -27,6 +27,9 @@ class QueryStringKeyTest(unittest.TestCase):
 
     def test_tracking_parameters_and_order_do_not_matter(self):
         base = link_key("https://acme.io/job?id=1")
+        for extra in ("locale=en_US", "jsessionid=A", "sessionid=1", "page=2", "sort=new", "q=ios", "query=ios",
+                      "keyword=ios", "keywords=ios", "location=BR", "_s.crb=x%3D"):
+            self.assertEqual(link_key("https://acme.io/job?id=1&" + extra), base, extra)
         self.assertEqual(link_key("https://acme.io/job?utm_source=a&id=1&utm_medium=b"), base)
         self.assertEqual(link_key("https://acme.io/job/?id=1&gh_src=z#apply"), base)
         self.assertEqual(link_key("https://acme.io/job?utm_source=a"), link_key("https://acme.io/job"))

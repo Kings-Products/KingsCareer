@@ -200,6 +200,17 @@ class ManatalAndGem(unittest.TestCase):
         _, out, _ = run(["https://jobs.gem.com/acme"], {})
         self.assertEqual((out["ats"], out["board"]), ("Gem", "acme"))
 
+    def test_breezy(self):
+        body = [{"name": "Role", "url": "https://acme.breezy.hr/p/1-role", "published_date": "2026-03-01T10:00:00.000Z",
+                 "location": {"name": "Austin, TX", "is_remote": False}},
+                {"name": "Remote role", "url": "https://acme.breezy.hr/p/2-remote", "location": {"name": "Remote", "is_remote": True}}]
+        jobs, net = read(ats.breezy, "acme", {"acme.breezy.hr/json": body})
+        self.assertEqual([(j["title"], j["date"], j["remote"]) for j in jobs], [("Role", "2026-03-01", None), ("Remote role", None, True)])
+        self.assertIn("//acme.breezy.hr/json", net.calls[0][0])
+        self.assertIsNone(read(ats.breezy, "acme", {"breezy.hr": "<html>"})[0])
+        _, out, _ = run(["https://acme.breezy.hr/"], {"breezy.hr/json": body})
+        self.assertEqual((out["ats"], out["board"], out["total"]), ("Breezy", "acme", 2))
+
 
 if __name__ == "__main__":
     unittest.main()

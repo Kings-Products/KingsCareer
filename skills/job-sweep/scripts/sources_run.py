@@ -42,7 +42,8 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          (the LinkedIn reader was refused, or the LinkedIn pause file holds today's date: the jobs it read
          are kept as cards, and the source is never read by an agent today; it is no failure, no repair
          entry, no health change, and not "suspect" with its total of 0).
-         The search terms are passed to the `ats_list` reader, which searches by term on boards too big to list.
+         The search terms are passed to the `ats_list` reader, which searches by term on boards too big to list,
+         and to every script in KINGS_TERMS (comma-separated, as in --terms).
          A script that fails partway hands over what it read: entries with "error" may carry
          "partial": {"read": [...jobs...], "resume": <the script's own resume point>}; their "jobs" are the
          read ones after the filters, so they become cards, and the second try resumes there (KINGS_RESUME)
@@ -90,6 +91,8 @@ import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from link_keys import is_tracking  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 SCRIPT_TIMEOUT = 180
@@ -108,18 +111,16 @@ USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
 # An empty board is normal for a small company; these say when fewer openings look like a changed page.
 EMPTY_AFTER = 5
 DROP_AFTER, DROP_TO = 20, 0.3
-# Query parameters that identify the posting itself; everything else (tracking, source tags) is dropped
-# when two links are compared.
-ID_PARAMS = {"gh_jid", "jobid", "job_id", "id", "job", "currentjobid", "jobreqid", "req", "p", "pid", "jobseqno", "jk"}
 
 
 def normalize(link):
-    """A link stripped of what differs between copies of the same posting: scheme, tracking, trailing slash."""
+    """A link stripped of what differs between copies of the same posting: scheme, tracking, trailing slash.
+    Query parameters stay unless they are known tracking: a posting id has no fixed name (`jobReferenceCode`)."""
     try:
         parts = urlsplit(link.strip())
     except ValueError:
         return link.strip().lower()
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() in ID_PARAMS]
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not is_tracking(k)]
     host = parts.netloc.lower()
     if host.startswith("www."):
         host = host[4:]
@@ -308,6 +309,11 @@ def run_code(code, scratch, env=None, terms=""):
     paused) or raises. The caller has already checked that the code may run. `incomplete` says why the list is not
     the whole board; `paused` says that LinkedIn refused or is paused today: nothing else of the source is read."""
     limit = time_limit(code)
+    env = dict(env or os.environ)
+    if terms:
+        env["KINGS_TERMS"] = terms
+    else:
+        env.setdefault("KINGS_TERMS", terms)
     boards, reads = ats_boards(code), linkedin_reads(code)
     incomplete, paused = [], []
     if reads is not None:
@@ -613,7 +619,9 @@ def check(opts):
     started = time.time()
     try:
         with tempfile.TemporaryDirectory() as scratch:
-            total, jobs, incomplete, paused = run_code(code, scratch, terms=opts.terms if linkedin_reads(code) is not None else "")
+            total, jobs, incomplete, paused = run_code(
+                code, scratch, dict(os.environ, KINGS_TERMS=opts.terms),
+                opts.terms if linkedin_reads(code) is not None else "")
     except subprocess.TimeoutExpired:
         print("FAIL: timed out after %ss" % time_limit(code))
         sys.exit(1)

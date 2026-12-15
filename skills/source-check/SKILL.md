@@ -55,6 +55,14 @@ an empty tab group, and with it the tabs of the agents still running.
 company — a lead is mostly a few requests, and a batch of 100 one-company agents would cost several
 times more.
 
+**A 403 or an empty HTML to `curl` is never the verdict.** Before a source is recorded as browser-only, the
+validator tries a headless Chromium (Playwright, when installed), reads the list call the page makes, and
+repeats the request ~10 s later (some protections let the first load in, then block). Earlier validators
+recorded many sources as browser-only after the first 403, and a second look found a script for most of
+them; the platform traps are in the `source-validator` agent. What stays browser-only or off is a real bot
+check that refuses headless too (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed"):
+recorded, never worked around.
+
 **The browser pass is part of the check, never optional.** A lead that comes back `needs-browser`,
 or that a batch couldn't read with `curl` (a Cloudflare challenge, a 403), is validated again on its
 own, as a `SOURCE`, with the browser — a real browser often opens what `curl` can't, and its rung 4
@@ -94,6 +102,9 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    or a page, §4b). When a validator returns, check that the files exist; its message is never the
    record. A lead with no file gets `attempts` + 1, and at 3 attempts it moves to `<queue>/failed/` and
    the report names it.
+   A `pending` verdict (the headless probe was denied, as in a scheduled run with no general `python3`
+   rule, or Playwright is missing) is not recorded: the lead stays in the queue with that reason in `tried`
+   and the report names it. Never record it `browser-only` on `curl` alone.
 3. **Record after each batch, not once at the end**: the entries of the files that batch wrote, through §4
    (the command and the pull), each with **its script (§4b) in this same run** — a source recorded on
    and left without its script is read by an agent in every sweep. Set `"recorded": true` and then
