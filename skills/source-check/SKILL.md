@@ -55,6 +55,14 @@ an empty tab group, and with it the tabs of the agents still running.
 company — a lead is mostly a few requests, and a batch of 100 one-company agents would cost several
 times more.
 
+**A 403 or an empty HTML to `curl` is never the verdict.** Before a source is recorded as browser-only, the
+validator tries a headless Chromium (Playwright, when installed), reads the list call the page makes, and
+repeats the request ~10 s later (some protections let the first load in, then block). Earlier validators
+recorded many sources as browser-only after the first 403, and a second look found a script for most of
+them; the platform traps are in the `source-validator` agent. What stays browser-only or off is a real bot
+check that refuses headless too (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed"):
+recorded, never worked around.
+
 **The browser pass is part of the check, never optional.** A lead that comes back `needs-browser`,
 or that a batch couldn't read with `curl` (a Cloudflare challenge, a 403), is validated again on its
 own, as a `SOURCE`, with the browser — a real browser often opens what `curl` can't, and its rung 4

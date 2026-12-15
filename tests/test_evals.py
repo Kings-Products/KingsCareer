@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 
-MAX_CASES = 35
+MAX_CASES = 36
 MAX_TURNS = 6
 PROMPT_KEYS = {"name", "description", "tags", "runs", "max_turns", "timeout_seconds", "allowed_tools",
                "disallowed_tools"}

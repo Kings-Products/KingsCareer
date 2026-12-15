@@ -11,7 +11,7 @@ below is what the sweep expects either way.
 
 - **Platform board** — one line per board, `ats_list <board URL>`: the shared reader
   [`scripts/ats_list.py`](scripts/ats_list.py) reads the common ATS boards (Greenhouse, Lever, Ashby,
-  Workable, Gupy, InHire, Recruitee, Teamtailor, Workday, Eightfold, Traffit, Oracle Cloud…; the catalog lists them with the traps of each). One source may hold several boards: one line each. The
+  Workable, Gupy, InHire, Recruitee, Breezy, Teamtailor, Workday, Eightfold, Traffit, Oracle Cloud…; the catalog lists them with the traps of each). One source may hold several boards: one line each. The
   argument is exactly one `http(s)` URL: anything else (an option, a second word, method text) makes
   the line invalid. A script made only of these lines runs the plugin's own code and needs no approval.
 - **LinkedIn Jobs** — one line, `linkedin_jobs`, optionally with `location=<text>` and
