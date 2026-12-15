@@ -104,12 +104,13 @@ sweep.
   wait.
 - On failure print `{"error": "<why>"}` and exit 1 — never a partial list presented as complete.
 - **A script that reads many pages saves its progress**, so a failure loses nothing. The runner sets
-  three environment variables:
+  these environment variables:
 
   | Variable | What |
   |---|---|
   | `KINGS_PROGRESS` | A file to append one JSON line to after each unit of work (a page, a search term): `{"jobs": [<the jobs of that unit>], "resume": <where to go on from: any JSON, e.g. {"term": "Swift", "page": 4}>}` |
   | `KINGS_RESUME` | Set on the second try of a script that failed partway: the last `resume` it saved. Start there; the runner already holds the jobs read before |
+  | `KINGS_TERMS` | The search terms of the run, comma-separated (the same value as `--terms`). A script for a search site may query by them instead of hard-coding terms; it still prints every job it read, and the runner still filters by the terms |
   | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates) |
 
   When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs

@@ -12,7 +12,7 @@ TRACKING = {"trk", "trkemail", "trackingid", "tracking", "gh_src", "src", "sourc
             "origin", "sid", "from", "lang", "tk", "vjs", "xkcb"}
 
 
-def _is_tracking(name):
+def is_tracking(name):
     name = name.lower()
     return name in TRACKING or name.startswith(("utm", "mc_", "trk"))
 
@@ -33,7 +33,7 @@ def link_key(url):
     base, _, rest = url.partition("?")
     base = re.sub(r"#.*$", "", base).rstrip("/").lower()
     query = sorted((k.lower(), v.lower()) for k, v in parse_qsl(re.sub(r"#.*$", "", rest), keep_blank_values=True)
-                   if not _is_tracking(k))
+                   if not is_tracking(k))
     return base + ("?" + urlencode(query) if query else "")
 
 

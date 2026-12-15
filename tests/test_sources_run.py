@@ -412,6 +412,37 @@ class BehaviourTests(Base):
         self.add(source_id, code, **extra)
         self.call(sr.approve, ids=[source_id])
 
+    def test_terms_reach_a_python_script_in_run_and_check(self):
+        code = ('import json, os\n'
+                'print(json.dumps({"total": 1, "jobs": [{"title": os.environ["KINGS_TERMS"], "link": "https://t/1"}]}))\n')
+        self.approve_add("search", code)
+        results, _ = self.run_all(terms="ios,swift")
+        self.assertEqual(results["search"]["jobs"][0]["title"], "ios,swift")
+        path = os.path.join(self.tmp, "s.py")
+        with open(path, "w") as f:
+            f.write(code)
+        _, out, _ = self.call(sr.check, file=path, terms="ios,swift")
+        self.assertIn("ios,swift", out)
+
+    def test_normalize_keeps_a_posting_id_whatever_it_is_called(self):
+        a = sr.normalize("https://careers.example.com/job?jobReferenceCode=123")
+        b = sr.normalize("https://careers.example.com/job?jobReferenceCode=124")
+        self.assertNotEqual(a, b)
+
+    def test_normalize_drops_tracking_parameters(self):
+        base = sr.normalize("https://www.example.com/job/1/?id=9")
+        self.assertEqual(base, sr.normalize("http://example.com/job/1?id=9&utm_source=x&gh_src=y&source=z&ref=w&trk=1"))
+
+    def test_links_differing_by_id_are_not_known_from_each_other(self):
+        self.approve_add("ids", 'import json\nprint(json.dumps({"total": 2, "jobs": [{"title": "iOS A", '
+                         '"link": "https://c.example/job?code=1"}, {"title": "iOS B", "link": "https://c.example/job?code=2"}]}))\n')
+        known = os.path.join(self.tmp, "known.md")
+        with open(known, "w") as f:
+            f.write("https://c.example/job?code=1&utm_medium=mail\n")
+        results, _ = self.run_all(known=[known])
+        self.assertEqual([j["link"] for j in results["ids"]["jobs"]], ["https://c.example/job?code=2"])
+        self.assertEqual(results["ids"]["known"], 1)
+
     def test_term_filter_matches_whole_words_any_case(self):
         match = sr.term_filter("ios,swift")
         self.assertTrue(match("Senior IOS Engineer"))
