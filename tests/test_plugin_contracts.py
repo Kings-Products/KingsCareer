@@ -19,11 +19,6 @@ class Playbooks(unittest.TestCase):
         self.assertEqual(sorted(found - linked), [])
         self.assertEqual(sorted(linked - found), [])
 
-    def test_the_families_added_for_the_sweep_exist(self):
-        for name in ("recruit-crm", "factorial", "breezy-hr", "traffit", "recruitify", "manatal", "teamtailor", "dice"):
-            with self.subTest(playbook=name):
-                self.assertTrue((ROOT / "skills/ats-apply/playbooks" / (name + ".md")).is_file())
-
     def test_a_playbook_names_a_platform_and_stays_short(self):
         for path in (ROOT / "skills/ats-apply/playbooks").glob("*.md"):
             text = path.read_text()

@@ -39,14 +39,6 @@ From the application URL:
 | `wellfound.com/jobs` | [wellfound](playbooks/wellfound.md) |
 | `people-ksa.com` | [people-ksa](playbooks/people-ksa.md) |
 | `docs.google.com/forms` / `forms.gle` | [google-forms](playbooks/google-forms.md) |
-| `recruitcrm.io/apply` / `recruitcrm.io/talent_pool_submission` | [recruit-crm](playbooks/recruit-crm.md) |
-| `*.factorial.com/apply` | [factorial](playbooks/factorial.md) |
-| `*.breezy.hr` | [breezy-hr](playbooks/breezy-hr.md) |
-| `*.traffit.com/public/form` | [traffit](playbooks/traffit.md) |
-| `*.recruitify.ai/job` | [recruitify](playbooks/recruitify.md) |
-| `careers-page.com` (Manatal) | [manatal](playbooks/manatal.md) |
-| `*.teamtailor.com` | [teamtailor](playbooks/teamtailor.md) |
-| `dice.com/job-detail` | [dice](playbooks/dice.md) |
 | `linkedin.com/jobs/view` with Easy Apply (only when the profile's rules allow it) | [linkedin-easy-apply](playbooks/linkedin-easy-apply.md) |
 | anything else | the profile's **site notes** (`Site notes` in the index) for that site, if any, plus [generic](playbooks/generic.md) |
 
