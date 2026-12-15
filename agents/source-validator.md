@@ -63,7 +63,11 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    Oracle `hcmRestApi/resources/latest/recruitingCEJobRequisitions`.
 2. **Feeds and data in the page**: RSS/Atom, WordPress `wp-json/wp/v2/<type>`, a sitemap listing
    job URLs, `__NEXT_DATA__` / `/_next/data`, `__NUXT__`, JSON-LD (`JobPosting`, `ItemList`), JSON
-   in a `<script>`, an Algolia app id + public search key.
+   in a `<script>`, an Algolia app id + public search key. When a list API refuses, test whether each job
+   page is server-rendered (Nuxt or Next data in the HTML) before moving to the browser. A sitemap used as
+   the list needs proof: compare the **set** of job URLs with the set the page shows, not only the totals,
+   and note in `notes` that how fast closed openings leave the sitemap is unknown until checked again a few
+   days later.
 3. **Plain HTML**: `curl` with a browser User-Agent returns the whole list, parseable → `page-ok`.
    A 403, or an empty HTML shell, to `curl` is **not** "browser-only": it only means the list is not in
    that response. Go on to rung 4 and 5 before recording anything.
@@ -91,10 +95,15 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
 6. Nothing works → `browser-only` with what blocked each rung. A real bot check that refuses headless too
    (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed", a human-verification page)
    is recorded as such (`captcha` or `browser-only`, with what it said) and left: never got around.
+   Before recording a source off because a widget refuses bots, look for another public listing: another
+   ATS host, a sitemap, `wp-json`, or the company in LinkedIn's guest job search. List what was checked in
+   `notes`.
 
 ## Platform traps met on the ladder
 
 Generic methods found by trying rungs 4 and 5 on boards that first looked browser-only. `acme` is a placeholder.
+A platform rule below doesn't skip the ladder: before following a known ATS rule straight to a headless
+browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's slug.
 
 - **Workday**: the tenant is the `tenant:` value in the page's HTML and can differ from the host's name
   (`acme-corp` vs `acme_corp`); a 422 means the wrong tenant, and then `ats_list` (which takes it from the
@@ -117,9 +126,11 @@ Generic methods found by trying rungs 4 and 5 on boards that first looked browse
 - **Supabase**: take the anon key from the page's own request, query the table once with
   `Prefer: count=exact` for the exact total.
 - **Abler**: the API answers 403 `API_PROXY_DIRECT_ACCESS_BLOCKED` to a bare call, a refusal the site states:
-  never replay the page's guard from outside it. Read the list only from inside a headless page that loads with
-  no challenge (`fetch` from the loaded page, as for Darwinbox); otherwise record it `browser-only` with the 403
-  text.
+  never replay the page's guard from outside it. First check the global sitemap (`ats.abler.com.br/sitemap.xml`,
+  filtered by `/jobs/<company>?slug=`): it lists the openings over `curl`, and each job page is server-rendered
+  (`__NUXT__`); open only the job pages that pass the terms filter, because they are heavy. Without that, read the
+  list only from inside a headless page that loads with no challenge (`fetch` from the loaded page, as for
+  Darwinbox); otherwise record it `browser-only` with the 403 text.
 - **Zwayam, Darwinbox and similar Angular career sites**: no rendered list, the call is in the bundle.
 - **PeopleSoft Candidate Gateway**: the firewall blocks `curl` but headless loads it with no challenge; the grid stops at 50 rows, so a
   longer list is reported `incomplete` with both numbers.
@@ -182,6 +193,9 @@ Write `OUT`:
  "changed": "<REPAIR only: what the site answers differently now>",
  "notes": "<one dated line: what changed, what to watch>"}
 ```
+
+A source recorded off (a bot check that refuses it, `login`, `dead`) has `notes` that say
+`Off: <reason>; alternative: <which, or none>`, so it isn't mistaken for a source an agent opens in the browser.
 
 With `LEADS`, write a JSON list with one such object per lead, plus `"website"` (as given),
 `"careers_url"`, `"ats"`, `"tech"` (true / false) and `"openings"` / `"tech_openings"` (counts seen today); save it after
