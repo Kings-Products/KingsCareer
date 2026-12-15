@@ -18,6 +18,9 @@ def api(path, method="GET", body=None):
             data = json.loads(run.stdout or "{}")
         except json.JSONDecodeError:
             data = {"object": "error", "message": (run.stdout + run.stderr)[:300]}
+        if not data and method == "GET":
+            # No answer at all (a timeout, no network) is not an empty page: the caller would read it as one.
+            data = {"object": "error", "status": 504, "message": run.stderr[:300] or "empty answer"}
         if data.get("object") != "error":
             return data
         if data.get("status") in (429, 500, 502, 503, 504) or "rate" in str(data.get("message", "")).lower():

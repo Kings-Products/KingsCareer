@@ -19,6 +19,13 @@ class LinkKeyTest(unittest.TestCase):
         self.assertEqual(link_key("https://Acme.com/Jobs/1/?utm=a#top"), "https://acme.com/jobs/1")
         self.assertEqual(link_key(None), "")
 
+    def test_link_key_keeps_the_job_after_the_hash(self):
+        portal = "https://www1.jobdiva.com/portal/?a=x1&compid=-1#/jobs/"
+        self.assertNotEqual(link_key(portal + "33200189"), link_key(portal + "33624317"))
+        self.assertEqual(link_key(portal + "33200189?jobtitle=iOS"), link_key(portal + "33200189"))
+        self.assertEqual(link_key("https://acme.com/jobs/ios#:~:text=role%2012345"), "https://acme.com/jobs/ios")
+        self.assertEqual(link_key("https://acme.com/jobs/ios?token=a#detail"), "https://acme.com/jobs/ios?token=a")
+
 
 class RoleAndCompanyKeyTest(unittest.TestCase):
     def test_role_key_drops_company_and_requisition_codes(self):
