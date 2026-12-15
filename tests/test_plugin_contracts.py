@@ -98,11 +98,11 @@ class ScriptApprovalSetting(unittest.TestCase):
         for rel in ("skills/source-check/SKILL.md", "skills/job-sweep/script-contract.md"):
             text = " ".join((ROOT / rel).read_text().split())
             self.assertIn(self.NAME, text, rel)
-        for rel in ("schedules/source-repair.md", "schedules/source-queue.md", "schedules/README.md"):
+        for rel in ("schedules/source-repair.md", "schedules/source-queue.md", "docs/permissions.md"):
             self.assertIn("`automatic`", (ROOT / rel).read_text(), rel)
 
     def test_automatic_says_it_approves_every_script_including_a_shared_database(self):
-        for rel in ("profile-template/rules.md", "skills/job-sweep/script-contract.md", "schedules/README.md", "README.md"):
+        for rel in ("profile-template/rules.md", "skills/job-sweep/script-contract.md", "docs/permissions.md", "README.md"):
             text = " ".join(read(rel).split())
             with self.subTest(file=rel):
                 self.assertIn("someone else can edit", text)
@@ -134,3 +134,16 @@ class QueueRun(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PermissionsPage(unittest.TestCase):
+    def test_the_permissions_page_lists_the_check_rule_and_the_pause_rules(self):
+        text = read("docs/permissions.md")
+        self.assertIn("Bash(python3 -I *sources_run.py check *)", text)
+        self.assertIn("linkedin_pause.py status", text)
+        self.assertIn("linkedin_pause.py write *", text)
+
+    def test_the_schedules_readme_and_the_readme_link_to_it_without_repeating_the_rules(self):
+        self.assertIn("../docs/permissions.md", read("schedules/README.md"))
+        self.assertIn("docs/permissions.md", read("README.md"))
+        self.assertNotIn("sources_run.py check", read("schedules/README.md"))
