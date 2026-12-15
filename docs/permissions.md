@@ -25,6 +25,8 @@ answer; a scheduled run has nobody to answer, so what it needs must be allowed *
 | Subagents (Agent tool) | Every skill that hands work to an agent | `Agent(<agent name>)` per agent, e.g. `Agent(source-sweeper)`. Check `/permissions` and `claude doctor` before relying on the form `kings-career:<name>` |
 | Web fetch and search | `source-sweeper`, `source-validator`, `job-screener` | Allow `WebFetch` and `WebSearch`. Without them a sweeper that would fetch a page asks, is denied in a scheduled run and reports the source as unread |
 
+The source-validator's headless probe runs `python3` too. A scheduled run allows no general `python3` rule (see below), so the probe may be refused there; the validator then leaves the source pending with that reason in `tried`, and never records it browser-only on `curl` alone. Run the queue in a session that can approve it, or allow that probe yourself.
+
 ## Scheduled runs
 
 A headless run (`claude -p`) denies any action that would need an approval nobody is there to give.

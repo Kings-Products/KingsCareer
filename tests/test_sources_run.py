@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNNER = os.path.join(ROOT, "skills", "job-sweep", "scripts", "sources_run.py")
@@ -423,6 +424,20 @@ class BehaviourTests(Base):
             f.write(code)
         _, out, _ = self.call(sr.check, file=path, terms="ios,swift")
         self.assertIn("ios,swift", out)
+
+    def test_terms_option_beats_a_kings_terms_already_in_the_shell(self):
+        code = ('import json, os\n'
+                'print(json.dumps({"total": 1, "jobs": [{"title": os.environ["KINGS_TERMS"], "link": "https://t/1"}]}))\n')
+        self.approve_add("search", code)
+        with mock.patch.dict(os.environ, {"KINGS_TERMS": "stale"}):
+            results, _ = self.run_all(terms="ios,swift")
+        self.assertEqual(results["search"]["jobs"][0]["title"], "ios,swift")
+
+    def test_normalize_ignores_session_and_view_parameters(self):
+        base = sr.normalize("https://careers.example.com/job?id=1")
+        for extra in ("locale=en_US", "jsessionid=ABC", "sessionid=9", "page=2", "sort=date", "q=ios", "query=ios",
+                      "keyword=ios", "keywords=ios", "location=Remote", "_s.crb=abc%3D"):
+            self.assertEqual(base, sr.normalize("https://careers.example.com/job?id=1&" + extra), extra)
 
     def test_normalize_keeps_a_posting_id_whatever_it_is_called(self):
         a = sr.normalize("https://careers.example.com/job?jobReferenceCode=123")
