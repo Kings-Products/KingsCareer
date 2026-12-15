@@ -65,6 +65,8 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    job URLs, `__NEXT_DATA__` / `/_next/data`, `__NUXT__`, JSON-LD (`JobPosting`, `ItemList`), JSON
    in a `<script>`, an Algolia app id + public search key.
 3. **Plain HTML**: `curl` with a browser User-Agent returns the whole list, parseable → `page-ok`.
+   A 403, or an empty HTML shell, to `curl` is **not** "browser-only": it only means the list is not in
+   that response. Go on to rung 4 and 5 before recording anything.
 4. **The page's own calls**: only when the list is rendered by JavaScript. Open it in **your own
    tab** (`tabs_create_mcp`, then only that `tabId`; never touch, navigate or close another tab —
    some hold half-filled forms), wait for the list, and read the calls it made:
@@ -73,11 +75,53 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    the call with `curl`. Close your tab before returning.
    Without a browser of the user at hand, the same calls are read by a headless Playwright page
    (`python3 -c "import playwright"` answers when it is installed): log its `xhr` / `fetch` responses.
-   Never install it.
+   Never install it. **Try the headless page before recording a 403 or an empty HTML as browser-only**:
+   many firewalls and Cloudflare setups refuse `curl` but let a plain Chromium in. Then find the list call
+   (the page's `xhr` / `fetch` responses) and, when the page itself won't render, read its JS bundle for the
+   hosts, ids and body shape of that call (`environment`, `API_LIST`, `serverHost`, `this.http.post`).
 5. **Rendered in a headless browser**: no call replays, but a plain headless Chromium (Playwright, when
    installed; no login, no stealth, no challenge solved) shows the whole list → `browser-only` with
-   `"playwright": true` and, in `how`, the steps both a script and an agent can follow.
-6. Nothing works → `browser-only` with what blocked each rung.
+   `"playwright": true` and, in `how`, the steps both a script and an agent can follow. After a headless
+   page works, **request it a second time ~10 s later**: some protections let the first load in and block
+   the next; a method that only works once is not a method. Never rush a read before the block lands: that is
+   getting around it.
+6. Nothing works → `browser-only` with what blocked each rung. A real bot check that refuses headless too
+   (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed", a human-verification page)
+   is recorded as such (`captcha` or `browser-only`, with what it said) and left: never got around.
+
+## Platform traps met on the ladder
+
+Generic methods found by trying rungs 4 and 5 on boards that first looked browser-only. `acme` is a placeholder.
+
+- **Workday**: the tenant is the `tenant:` value in the page's HTML and can differ from the host's name
+  (`acme-corp` vs `acme_corp`); a 422 means the wrong tenant, and then `ats_list` (which takes it from the
+  host) does not serve: write its own script. The POST needs no special header. A 429 from several checks at once
+  is transient: check one at a time, and a big tenant once, by term, not a full read.
+- **Encrypted list** (a value starting `U2FsdGVkX1`, CryptoJS AES): don't rebuild the crypto. Hook
+  `JSON.parse` in a Playwright init script and read the opened object; filter when reading, since the page may
+  rewrite the same object.
+- **Cloudflare that blocks `curl` but not headless** (Darwinbox and others): load the page, then `fetch` the API
+  from inside it.
+- **Next.js**: with an App Router route blocked, `<route>.txt` returns the same content as data. When the data
+  holds several lists, the first is the result and the rest are suggestions: count only the first.
+- **A career site that is a skin**: grep its HTML for ATS hosts first. An embedded ATS widget: try the ATS's own
+  career site, which often holds the whole list in its HTML.
+- **WordPress job plugins**: `/wp-json/wp/v2/job-listings` (or the plugin's type), not the site's paged search,
+  which reorders between pages and under-counts. Behind Cloudflare, open it with `page.goto` in headless.
+- **Salesforce Experience Cloud**: the list is a guest Apex call (`/webruntime/api/apex/execute?asGuest=true`);
+  copy the exact JSON body from the page's request, then it replays with `curl` and takes a big page.
+- **Supabase**: take the anon key from the page's own request, query the table once with
+  `Prefer: count=exact` for the exact total.
+- **Abler**: the API answers 403 `API_PROXY_DIRECT_ACCESS_BLOCKED` to a bare call; the page sends the
+  `X-Proxy-Guard-Token` header, copied from the `__pgt` cookie the job page gives every visitor: `curl` with a
+  cookie jar, reading the token on each run.
+- **Zwayam, Darwinbox and similar Angular career sites**: no rendered list, the call is in the bundle.
+- **PeopleSoft Candidate Gateway**: the firewall blocks `curl`, not headless; the grid stops at 50 rows, so a
+  longer list is reported `incomplete` with both numbers.
+- **YM Careers**: the card button truncates long titles: read the `title` attribute and skip the
+  similar-jobs cards (`.dp-sim-card`).
+- **Vercel security checkpoint**: depends on the site; try headless before recording it.
+- **Ceipal and JobDiva widgets** that answer "Bot access is not allowed" or ask for a human check: record and move on.
 
 Before rung 1, read the host's `robots.txt`: a path it disallows for `*` is out for every rung; say it
 in `notes`.

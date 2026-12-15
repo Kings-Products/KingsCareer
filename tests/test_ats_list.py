@@ -320,6 +320,7 @@ class CommandLine(unittest.TestCase):
             "https://careers.smartrecruiters.com/Acme": ("SmartRecruiters", "Acme"),
             "https://acme.bamboohr.com/careers": ("BambooHR", "acme"),
             "https://acme.recruitee.com": ("Recruitee", "acme"),
+            "https://acme.breezy.hr/": ("Breezy", "acme"),
             "https://acme.teamtailor.com/jobs": ("Teamtailor", "acme.teamtailor.com"),
             "https://acme.wd5.myworkdayjobs.com/en-US/External": ("Workday", "acme.wd5.myworkdayjobs.com/External"),
             "curl -H 'X-Tenant: acme' https://api.inhire.app/job-posts/public/pages": ("InHire", "acme"),
