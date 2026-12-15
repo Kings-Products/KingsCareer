@@ -9,6 +9,20 @@ Two actions, both from the profile's templates: an **invitation with a note** (n
 connected) and a **DM** (already connected). The texts are the profile's; this skill holds the
 mechanics and the limits.
 
+## 0. LinkedIn pause — before anything
+
+```bash
+python3 -I <plugin>/lib/linkedin_pause.py status
+```
+
+`paused <date>: <warning>` → LinkedIn showed a warning earlier today: **no** invitation, DM, profile visit,
+withdrawal or page read; queue the invitations (`queued: paused`) and say why. `clear` → go on. Whoever sees
+the first LinkedIn warning (this skill, `linkedin-reader`, a sweeper, `job-apply`, a script) writes the pause with
+`linkedin_pause.py write "<what LinkedIn showed>"`, stops, and reports it. The file is the index's **LinkedIn pause
+file** (default `<profile>/linkedin-paused.txt`); a date before today ends the pause, so nothing resets it.
+The skills that read or send on LinkedIn (`job-sweep`, `job-apply`, `source-discovery`, `reply-drafter`,
+`job-intake`, `blind-review`) and the scheduled runs check it first, pointing here.
+
 ## 1. Load
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
@@ -29,6 +43,7 @@ the headline and degree).
 | Company or person on the profile's exclusion list | Skip |
 | Already `1st` | DM route, never an invitation |
 | Already in the pipeline's Outreach table | Skip (no second invitation; a DM only if the rule allows a follow-up) |
+| Already in a conversation with the user (their InMail, an open thread) | Invitation **without the standard note**: they know who the user is, and the presentation repeats it. No note, or the one short line `rules.md` → Outreach sets. The standard note is for cold invitations only |
 
 Show the vetted list only when the profile asks for it (`rules.md` → Autonomy); otherwise send.
 When a note or a DM is shown first (a profile that asks for it, a text the user rewrote), liking it
@@ -47,6 +62,11 @@ LinkedIn's own limit is unpublished (~100 per rolling week, lower for accounts w
 or ignored invitations). When LinkedIn says the limit was reached: **stop**, queue everything
 left, don't try again that day, don't work around it.
 
+## 3b. Right before each send
+
+Re-read the conversation as [`reply-drafter`](../reply-drafter/SKILL.md) §5 says (already sent? already
+answered?), whatever was approved earlier. Either one → do not send, say what was found.
+
 ## 4. Send an invitation
 
 Procedure and the tested script: [`scripts/invite.md`](scripts/invite.md). In short: open the
@@ -60,6 +80,10 @@ Language: from the person's headline language, or the posting's; default from th
 Note length: `rules.md` → Outreach → LinkedIn plan (300 characters with Premium, 200 without;
 empty → ask the user and write the answer there) — a longer
 note fails silently.
+
+A note other than the template (the user asked for one, or `rules.md` allows tailoring) says only what
+`facts.md` supports: no figure, achievement or wording of the candidate's career that isn't there, even
+as an example of the note it would write.
 
 ## 5. Send a DM
 

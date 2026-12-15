@@ -7,7 +7,7 @@ For every matching job: a link already in Notion (vagas_index.py --known) is onl
 <run>/known-by-link.tsv; any other gets a card in <run>/cards/ with the "found" fields and the
 posting's literal text from fetch_posting.py. A company board names the company; any other source
 (an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
-leaves it to the verifier, and marks the card "aggregator",
+leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
 as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
 is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
 target_rule.py) is dropped here, as a sweeper would.

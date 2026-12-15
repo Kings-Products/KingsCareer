@@ -10,7 +10,7 @@ other card gets a `candidates` list:
 an existing page or another card of the same run with the same link key, the same company + role, the
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
 a level word or a place: "[Platform] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
-or any other page of the same named company. A card with an empty list is new for sure; the verifier agent only compares
+or any other page of the same named company. A card with an empty list is new for sure; the `sweep-verifier` agent only compares
 the cards that have candidates. Each page candidate carries its `created` date: roles are grouped by day, so a page
 created on the run's date can absorb the card (a country copy to merge), and an earlier one only becomes the card's
 `previous` (a republication gets its own page). Prints a summary: how many cards, how many with candidates.
@@ -113,7 +113,7 @@ def main():
     by_company = collections.defaultdict(list)
     items = index_items()
 
-    # Same link = same posting: decided here, without the verifier. A repeated title with another link is
+    # Same link = same posting: decided here, without the `sweep-verifier` agent. A repeated title with another link is
     # not dropped (two openings can share a title), it goes on to the candidate checks below.
     page_by_link = {}
     for item in items:

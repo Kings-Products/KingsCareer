@@ -14,12 +14,19 @@ buscar"), where the API URL or the tenant header is written. Prints one JSON obj
 When the reader could not list the whole board (a page of a paged list failed, a Workday search hit its
 1,000-job cap), the object also carries "incomplete": "<why>" so the caller never takes it for complete.
 
+Platforms read: Greenhouse, Lever (EU too), Ashby, Workable, InHire, Gupy, SmartRecruiters, Recrutei, Solides, Quickin,
+BambooHR, Rippling, Recruitee, Teamtailor (JSON feed, else RSS), Workday, Eightfold, Traffit, Oracle Cloud (Candidate
+Experience), Manatal and Gem. The catalog (`sources-catalog.md`) says how to find a board's slug and what to watch for.
+
 --terms matches whole words in the title, case-insensitive ("ios" never matches "Bios"); without it
 every job is listed. --since drops jobs whose date is older; a job without a date is kept (Gupy and
 InHire lists carry none: the posting's own page has it).
 """
 import argparse
+import concurrent.futures
 import datetime
+import email.utils
+import html
 import json
 import re
 import subprocess
@@ -33,8 +40,16 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/
 
 
 def get(url, *extra):
-    out = subprocess.run(["curl", "-s", "-m", "25", "-A", UA, *extra, url], capture_output=True, text=True).stdout
+    out = subprocess.run(["curl", "-s", "--compressed", "-m", "25", "-A", UA, *extra, url], capture_output=True, text=True).stdout
     return out
+
+
+def get_with_headers(url, *extra):
+    """(response headers, body): for a list whose total is in a header."""
+    out = subprocess.run(["curl", "-s", "-D", "-", "--compressed", "-m", "25", "-A", UA, *extra, url], capture_output=True)
+    text = out.stdout.decode("utf-8", "replace")
+    head, _, body = text.rpartition("\r\n\r\n")
+    return head, body
 
 
 def get_json(url, *extra):
@@ -71,18 +86,44 @@ def greenhouse(slug):
                 j.get("first_published") or j.get("updated_at")) for j in d["jobs"]]
 
 
-def lever(slug):
-    d = get_json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
-    if not isinstance(d, list):
-        return None
-    return [job(j["text"], j["hostedUrl"], (j.get("categories") or {}).get("location"),
-                j.get("workplaceType") == "remote", j.get("createdAt")) for j in d]
+def lever(slug, api="api.lever.co"):
+    # A big board is several MB in one answer and can outlast the request's time limit: read it in pages.
+    out, skip = [], 0
+    while True:
+        d = get_json(f"https://{api}/v0/postings/{slug}?mode=json&limit=100&skip={skip}")
+        if not isinstance(d, list):
+            if out:
+                INCOMPLETE.append("a page of the list failed after %d jobs" % len(out))
+            return out or None
+        out += [job(j["text"], j["hostedUrl"], (j.get("categories") or {}).get("location"),
+                    j.get("workplaceType") == "remote", j.get("createdAt")) for j in d]
+        if len(d) < 100:
+            return out
+        skip += 100
+
+
+def lever_eu(slug):
+    return lever(slug, "api.eu.lever.co")
+
+
+ASHBY_QUERY = ("query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams("
+               "organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName "
+               "workplaceType } } }")
 
 
 def ashby(slug):
     d = get_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
     if not d or "jobs" not in d:
-        return None
+        # A board whose public posting API answers nothing still lists its jobs through the page's own query (no dates).
+        body = json.dumps({"operationName": "ApiJobBoardWithTeams", "query": ASHBY_QUERY,
+                           "variables": {"organizationHostedJobsPageName": slug}})
+        g = get_json("https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams", "-X", "POST",
+                     "-H", "Content-Type: application/json", "-d", body)
+        board = ((g or {}).get("data") or {}).get("jobBoard") if isinstance(g, dict) else None
+        if not board:
+            return None
+        return [job(j["title"], f"https://jobs.ashbyhq.com/{slug}/{j['id']}", j.get("locationName"),
+                    j.get("workplaceType") == "Remote") for j in board.get("jobPostings") or []]
     return [job(j["title"], j["jobUrl"], j.get("location"), j.get("isRemote"), j.get("publishedAt")) for j in d["jobs"]]
 
 
@@ -200,9 +241,157 @@ def recruitee(slug):
 
 def teamtailor(host):
     d = get_json(f"https://{host}/jobs.json")  # a JSON Feed
-    if not isinstance(d, dict) or "items" not in d:
+    listed = None
+    if isinstance(d, dict) and "items" in d:
+        listed = [job(j.get("title"), j.get("url"), None, None, j.get("date_published")) for j in d["items"]]
+        if len(listed) < 100:
+            return listed
+    # The JSON feed holds at most 100 jobs: a full one may be cut, so the paged RSS feed reads the board.
+    feed = teamtailor_rss(host)
+    if feed is None and listed:
+        INCOMPLETE.append("the JSON feed holds at most 100 jobs and the RSS feed did not answer")
+    return feed or listed
+
+
+def xml_text(tag, block):
+    m = re.search(r"<%s>(.*?)</%s>" % (tag, tag), block, re.S)
+    return html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m.group(1), flags=re.S)).strip() if m else None
+
+
+def teamtailor_rss(host):
+    """Boards without the JSON feed publish an RSS feed, paged by offset until a page comes back short."""
+    out, offset = [], 0
+    while True:
+        feed = get(f"https://{host}/jobs.rss?offset={offset}&per_page=100")
+        if "<rss" not in feed:
+            if out:
+                INCOMPLETE.append("a page of the feed failed after %d jobs" % len(out))
+            return out or None
+        items = re.findall(r"<item>(.*?)</item>", feed, re.S)
+        for item in items:
+            places = [", ".join(x for x in (xml_text("tt:city", b), xml_text("tt:country", b)) if x)
+                      for b in re.findall(r"<tt:location>(.*?)</tt:location>", item, re.S)]
+            when = xml_text("pubDate", item)
+            try:
+                when = email.utils.parsedate_to_datetime(when).date().isoformat() if when else None
+            except (TypeError, ValueError):
+                when = None
+            out.append(job(xml_text("title", item), xml_text("link", item), "; ".join(p for p in places if p) or None,
+                           xml_text("remoteStatus", item) == "fully" or None, when))
+        if len(items) < 100:
+            return out
+        offset += 100
+
+
+def eightfold(board):
+    host, domain = board.split("/", 1)
+    base = f"https://{host}/api/pcsx/search?domain={domain}&query=&location=&start="
+
+    def page(start):
+        d = get_json(base + str(start))
+        return (d or {}).get("data") if isinstance(d, dict) else None
+
+    first = page(0)
+    if not first or "positions" not in first:
         return None
-    return [job(j.get("title"), j.get("url"), None, None, j.get("date_published")) for j in d["items"]]
+    total, rows = int(first.get("count") or 0), list(first["positions"])
+    starts = list(range(10, min(total, 4000), 10))
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for start, data in zip(starts, pool.map(page, starts)):
+            if not data:
+                INCOMPLETE.append("the page at offset %d failed" % start)
+                continue
+            rows += data["positions"]
+    if total > 4000:
+        INCOMPLETE.append("%d jobs on the board, only the first 4000 are listed" % total)
+    out = {}
+    for p in rows:
+        link = f"https://{host}{p['positionUrl']}"
+        posted = p.get("postedTs")
+        out[link] = job(p.get("name"), link, "; ".join(p.get("locations") or []) or None,
+                        (p.get("workLocationOption") or "").lower() == "remote" or None,
+                        datetime.datetime.fromtimestamp(posted, datetime.timezone.utc).date().isoformat() if posted else None)
+    return list(out.values()), total
+
+
+def traffit(host):
+    out, page, total = [], 1, None
+    while page <= 50:
+        head, body = get_with_headers(f"https://{host}/public/job_posts/published",
+                                      "-H", f"X-Request-Current-Page: {page}", "-H", "X-Request-Page-Size: 100")
+        try:
+            items = json.loads(body)
+        except json.JSONDecodeError:
+            items = None
+        if not isinstance(items, list):
+            if out:
+                INCOMPLETE.append("a page of the list failed after %d jobs" % len(out))
+            return out or None
+        if total is None:
+            m = re.search(r"x-result-total-count:\s*(\d+)", head, re.I)
+            total = int(m.group(1)) if m else None
+        for j in items:
+            a = j.get("advert") or {}
+            where = "; ".join(", ".join(x for x in (l.get("locality"), l.get("country")) if x) for l in a.get("locations") or [])
+            out.append(job(a.get("name"), j["url"], where or None, (j.get("options") or {}).get("remote") in ("1", 1, True),
+                           j.get("valid_start")))
+        if not items or (total is not None and len(out) >= total):
+            break
+        page += 1
+    return (out, total) if total is not None else out
+
+
+def oracle(board):
+    host, site = board.split("/", 1)
+    api = (f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList"
+           f"&finder=findReqs;siteNumber={site},limit=200,sortBy=POSTING_DATES_DESC,offset=")
+
+    def page(offset):
+        d = get_json(api + str(offset))
+        return d["items"][0] if isinstance(d, dict) and d.get("items") else None
+
+    first = page(0)
+    if not first or "requisitionList" not in first:
+        return None
+    total = int(first.get("TotalJobsCount") or 0)
+    rows = list(first["requisitionList"])
+    for offset in range(200, min(total, 20000), 200):
+        data = page(offset)
+        if not data:
+            INCOMPLETE.append("the page at offset %d failed" % offset)
+            continue
+        rows += data["requisitionList"]
+    if total > 20000:
+        INCOMPLETE.append("%d jobs on the board, only the first 20000 are listed" % total)
+    return [job(r["Title"], f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{r['Id']}", r.get("PrimaryLocation"),
+                r.get("WorkplaceType") == "Remote" or None, r.get("PostedDate")) for r in rows], total
+
+
+def manatal(slug):
+    out, page = [], 1
+    while page <= 100:
+        d = get_json(f"https://www.careers-page.com/api/v1.0/c/{slug}/jobs/?page_size=50&page={page}")
+        if not isinstance(d, dict) or "results" not in d:
+            if out:
+                INCOMPLETE.append("a page of the list failed after %d jobs" % len(out))
+            return out or None
+        for j in d["results"]:
+            where = ", ".join(str(j[k]) for k in ("city", "state", "country") if j.get(k))
+            out.append(job(j.get("position_name"), f"https://www.careers-page.com/{slug}/job/{j['hash']}", where or None,
+                           j.get("is_remote") or None))
+        if not d.get("next"):
+            return out, d.get("count", len(out))
+        page += 1
+    INCOMPLETE.append("more than 100 pages")
+    return out
+
+
+def gem(slug):
+    d = get_json(f"https://api.gem.com/job_board/v0/{slug}/job_posts/")
+    if not isinstance(d, list):
+        return None
+    return [job(j["title"], j["absolute_url"], (j.get("location") or {}).get("name"), j.get("location_type") == "remote" or None,
+                j.get("first_published_at")) for j in d]
 
 
 # Workday filters on the server: the board can hold thousands of jobs, so each term is searched
@@ -273,7 +462,17 @@ BOARDS = [
     (r"apigw\.solides\.com\.br/jobs/v3/companies/([\w-]+)", "Sólides", solides),
     (r"api\.quickin\.io/public/careersites/([\w-]+)", "Quickin", quickin),
     (r"api\.rippling\.com/platform/api/ats/v1/board/([\w-]+)", "Rippling", rippling),
+    (r"api\.eu\.lever\.co/v0/postings/([\w.-]+)", "Lever", lever_eu),
+    (r"api\.gem\.com/job_board/v0/([\w-]+)", "Gem", gem),
+    (r"careers-page\.com/api/v\d(?:\.\d)?/c/([\w-]+)", "Manatal", manatal),
     # The board URLs
+    (r"jobs\.eu\.lever\.co/([\w.-]+)", "Lever", lever_eu),
+    (r"jobs\.gem\.com/([\w-]+)", "Gem", gem),
+    (r"(?<![\w.-])(?!www\.)([\w-]+)\.careers-page\.com", "Manatal", manatal),
+    (r"careers-page\.com/([\w-]+)", "Manatal", manatal),
+    (r"([\w.-]+\.traffit\.com)", "Traffit", traffit),
+    (r"([\w.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/(?:[\w-]+/)?sites/([\w-]+)", "Oracle Cloud", oracle),
+    (r"([\w.-]+)/(?:careers|api/pcsx/search)[^\s\"']*?[?&]domain=([\w.-]+)", "Eightfold", eightfold),
     (r"(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io/(?:embed/job_board\?for=)?([\w-]+)", "Greenhouse", greenhouse),
     (r"jobs\.lever\.co/([\w.-]+)", "Lever", lever),
     (r"jobs\.ashbyhq\.com/([\w.%-]+)", "Ashby", ashby),
@@ -302,7 +501,7 @@ def main():
     for pattern, ats, reader in BOARDS:
         m = re.search(pattern, a.url, re.I)
         if m and m.group(1).lower() not in ("www", "jobs", "careers", "apply"):
-            board = m.group(1)
+            board = "/".join(g for g in m.groups() if g)
             break
     else:
         print(json.dumps({"error": "no reader for this source: follow its own method"}))

@@ -7,7 +7,7 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 |---|---|---|
 | 1. Sweep | `source-sweeper` agents | everything under "found", plus `description` (the posting's literal text) |
 | 2. Candidates | `sweep_candidates.py` | `candidates` |
-| 3. Verify + enrich | verifier agent → `opportunity-analyst` (card mode) | `verdict`, `merge_into`, `previous`, and everything under "enriched" |
+| 3. Verify + enrich | [`sweep-verifier`](../../../../agents/sweep-verifier.md) → `opportunity-analyst` (card mode) | `verdict`, `merge_into`, `previous`, `notes`, and everything under "enriched" |
 | 4. Create | `create_opportunities.py` | `created` |
 
 The keys below are the ones on disk (the sweep prompts write them); each also accepts the English alias in the
@@ -74,8 +74,9 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   `previous`; a `merge` into an earlier page is turned into that by the create script.
 - `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
   "Republished from: <mention of that page>". `fold_cards.py` fills it for an aggregator card whose role
-  already has a page in the same country; the verifier fills it for the rest. A page candidate's `created`
+  already has a page in the same country; the `sweep-verifier` agent fills it for the rest. A page candidate's `created`
   (from `sweep_candidates.py`) tells the two cases apart.
+- `notes`: one line from the verifier, the fact that decided the verdict.
 - `copies`: other countries or cities of the same role found in the same run, already folded into this card.
 - `restricao`: never empty, never `-`. One line, in the profile's summary language (rules.md → Targeting →
   Summary language), saying, from the text, (1) visa or sponsorship, (2) whether the candidate must already

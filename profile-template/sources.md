@@ -1,10 +1,10 @@
 # Job sources
 
-Read by the `job-sweep` skill. It says **what to search for**, **where**, and **how often**. The
-mechanics and the public sources live in the plugin's
-sources catalog (`kings-career` → `skills/job-sweep/sources-catalog.md`) — list here only what you use and what
-the catalog can't hold. `source-check` writes the rows of your own sources (no sources command needed
-for a markdown page); `job-sweep` writes `Last run`.
+Read by the `job-sweep` skill. It says **what to search for**, **where**, and **how often**. The plugin ships
+one source, LinkedIn (its method and script: `kings-career` → `skills/job-sweep/sources-catalog.md`); every other
+source is yours: add it with `source-check` (one site) or `source-discovery` (companies found through recruiters).
+`source-check` writes the rows of your own sources (no sources command needed for a markdown page);
+`job-sweep` writes `Last run`.
 
 ## Search
 
@@ -16,23 +16,20 @@ for a markdown page); `job-sweep` writes `Last run`.
 | Location terms (`{location}`) | e.g. `remote`, `EMEA`, `Germany` |
 | Frequency (default for every source) | e.g. `weekly` (or `daily 09:00`, `every 2 days`) |
 
-## Catalog sources in use
+## LinkedIn sources
 
-One row per catalog source you sweep. `Frequency` empty = the default above. The three LinkedIn sources
-come ready (methods in the catalog's "LinkedIn — two separate sources"); they can also run on their own
-in the evening, with the [`job-sweep-linkedin`](../schedules/job-sweep-linkedin.md) schedule.
+`Frequency` empty = the default above. The three LinkedIn sources come ready (methods in the catalog's
+"LinkedIn — three sources"); they can also run on their own in the evening, with the
+[`job-sweep-linkedin`](../schedules/job-sweep-linkedin.md) schedule. The first one has a script: a source script
+made of the single line `linkedin_jobs` (see the contract).
 
 | Source | Frequency | Last run | Notes |
 |---|---|---|---|
-| LinkedIn Jobs — remote, worldwide | | | Guest API, no browser and no login: the catalog's method |
+| LinkedIn Jobs — remote, worldwide | | | Guest search, no browser and no login: script `linkedin_jobs` |
 | LinkedIn Jobs — one country, any mode | | | Your logged-in browser, its own sweeper and tab |
 | LinkedIn — feed and posts | | | Your logged-in browser, its own sweeper and tab: recruiters post roles that never reach LinkedIn Jobs |
-| Himalayas | | | |
 
-Regional boards are not enabled by default: add the ones for your country or language from the catalog
-as rows of this table.
-
-## Catalog sources turned off
+## Sources turned off
 
 | Source | Why |
 |---|---|
@@ -40,7 +37,7 @@ as rows of this table.
 
 ## Your own sources
 
-Company boards, recruiters' lists, communities — anything the catalog doesn't name. `Access` and
+Company boards, job sites, recruiters' lists, communities — everything that is not LinkedIn. `Access` and
 `How` are what `source-check` tested (the method verbatim, with its pagination sentence); `Category`
 is the ATS or feed the sweep batches by (`HTML` for a plain page, `browser` for browser access).
 `Active` is `on` / `off`; an `off` row always says why in `Off reason` (`not-tech`, `browser-only`,

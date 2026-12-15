@@ -89,6 +89,24 @@ holds one posting per application; split it. Each posting row → `APPLICATION` 
 latest event about it in the log (a rejection, a return) sets the status. The log is retired by
 the user, not by this skill.
 
+## 5. Status check — is it still open?
+
+A role recorded as open can close without anyone telling the pipeline. The periodic check
+([`schedules/opportunity-status.md`](../../schedules/opportunity-status.md)) runs
+[`scripts/status_check.py`](scripts/status_check.py) over every open record: `export`, `check`, `apply`,
+`report`. It reads the posting (an ATS's public API first, then the page), and the rules are fixed:
+
+- **Close only with evidence**: a 404 or 410, a full sentence about the job ("this job is no longer accepting
+  applications"; a loose fragment with the role's title still on the page is `unverified`), a redirect from a
+  deep link to a list page that no longer shows the role, an ATS API that no longer lists the role. A login wall, a challenge, a 403 or a
+  429 is `unverified`, and the record keeps its status; nothing is worked around.
+- A record that is only a LinkedIn post (no link) expires 21 days after it was posted.
+- **Never reopen.** Only records that are open (Notion: Active or Not checked) are exported, and `apply` re-reads a
+  page before writing and skips one that is Closed or Expired. A role that came back is a new posting: it gets
+  its own record through the sweep.
+- A Notion pipeline: `apply --yes` writes Status and Checked on. A markdown one: the script writes nothing; it prints
+  the `pipeline-keeper` calls (`EVENT: status`) to make.
+
 ## Output
 
 One line per posting: `<Company> — <role>: <created | updated | migrated | partial | needs text> <url>`,

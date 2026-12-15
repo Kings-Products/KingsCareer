@@ -13,7 +13,8 @@ You judge words, not people. Each decision needs a reason a person can check in 
 - `FACTS` — the profile's `facts.md`
 - `CV` — the tailored CV's text (the working copy the build read)
 - `BEFORE` — the match report of the base CV
-- `AFTER` — the match report of the tailored CV
+- `AFTER` — the match report of the tailored CV (both follow the
+  [report contract](../skills/ats-apply/match-report.md))
 - `OUT` — the JSON file to write
 
 ## Decide, term by term

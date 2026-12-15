@@ -38,12 +38,12 @@ id (its `collection://` value) to the place in the last column, then check the l
 |---|---|---|
 | Opportunities | `notion.json` → `data_sources.opportunities`, and the table above | The sweep's scripts (index, dedupe, page creation) and the opportunity agents |
 | Sources | `notion.json` → `data_sources.sources`, and the table above | `sources.py` (pull, push, run), only when sources live in Notion |
-| Applications | the table above | `opportunity-writer`, `inbox-triage`, `reply-drafter` and `job-apply`, through the Notion connector |
+| Applications | the table above; also `notion.json` → `data_sources.applications` when the application queue lives in Notion | `opportunity-writer`, `inbox-triage`, `reply-drafter` and `job-apply`, through the Notion connector; `apply_queue.py` for the queue |
 | Processes · Meetings · Contacts | the table above | `process-log` and its agents, through the Notion connector, when you track processes |
 
-`notion_check.py` checks the first two only: they are the ones the scripts read and write. The other four are
-read and written by agents through the connector, with the names of the Names table, so they are
-not checked; a wrong id shows up when an agent first opens the database.
+`notion_check.py` checks the databases that have an id in `notion.json`: the ones the scripts read and write. The
+others are read and written by agents through the connector, with the names of the Names table, so a wrong id
+there shows up when an agent first opens the database.
 
 ```
 python3 <plugin>/skills/job-sweep/scripts/notion/notion_check.py
@@ -285,7 +285,7 @@ when an official contact is tied to the posting.
 |---|---|
 | Title | Same as the Opportunity title |
 | Opportunity | Relation to the Opportunities page |
-| Status | Applied / Confirmed / In progress / Rejected / No return / Closed — the latest event wins. A confirmation from the company (auto-reply, confirmation page, an ATS's default label right after sending) → Confirmed; an e-mail you sent with no reply → Applied; In progress only when a person engaged (a reply, a test, an interview) |
+| Status | Queued / To decide / Blocked (only with the application queue command: a queued record becomes the application's page) / Applied / Confirmed / In progress / Rejected / No return / Closed — the latest event wins. A confirmation from the company (auto-reply, confirmation page, an ATS's default label right after sending) → Confirmed; an e-mail you sent with no reply → Applied; In progress only when a person engaged (a reply, a test, an interview) |
 | Sent on | Date range: **start** = the day the application was sent; **end** = the day the process ended (the rejection's date for Rejected, the closing date for Closed / No return). Empty end = still open |
 | Channel | ATS / Easy Apply / E-mail / DM / Site |
 | Platform | Where it was submitted (Greenhouse, Lever, Gupy, LinkedIn for Easy Apply, Gmail, the company's own form…) — add the option when new |
@@ -340,7 +340,7 @@ stays within the list — a technology that isn't here is simply not tagged.
 - **Currency:** `<…>` · **Country:** `<…>`
 - **Contract:** `<…>` · **Model:** `<…>` · **Seniority:** `<…>`
 - **Opportunity status:** Active, Closed, Expired, Not checked
-- **Application status:** Applied, Confirmed, In progress, Rejected, No return, Closed · **Channel:** ATS, Easy Apply, E-mail, DM, Site · **Language:** `<…>`
+- **Application status:** Applied, Confirmed, In progress, Rejected, No return, Closed, and for the queue command Queued, To decide, Blocked · **Channel:** ATS, Easy Apply, E-mail, DM, Site · **Language:** `<…>`
 - **Platform:** `<…>`
 
 ## Notion syntax

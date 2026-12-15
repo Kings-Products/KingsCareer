@@ -14,6 +14,7 @@ own: these files are read by nothing until you schedule them.
 | [`job-apply.md`](job-apply.md) | `job-apply` over the application queue | An Application queue (folder or command) in the index; Chrome (the active tab is the form-filler's) | Right after the sweep — never beside another browser job |
 | [`source-repair.md`](source-repair.md) | `source-check` over the scripts that stopped reading | Scripted sources, Script health and Repair queue in the index | After the sweep |
 | [`source-queue.md`](source-queue.md) | `source-check` in queue mode over the leads waiting for the browser | A Source queue in the index; Chrome | Daily, when no other job uses Chrome |
+| [`opportunity-status.md`](opportunity-status.md) | `status_check.py` over the open opportunities: closes what is closed, with evidence | Opportunities in Notion (or `pipeline.md`); no browser needed for the script, optional for the pass over what it could not settle | Weekly, on a day with no sweep |
 | [`morning-brief.md`](morning-brief.md) | `inbox-triage`, then a short brief: today's events, emails that need an answer, processes, follow-ups, the latest sweep | A read-only mail tool (or nothing: the brief is built from the pipeline alone) | Daily, early; optionally again mid-afternoon |
 
 The sweep and the application are separate runs on purpose: each has its own report, a sweep that found
@@ -66,6 +67,11 @@ what the runs do:
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py set *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/ats_list.py *)",
+      "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py export *)",
+      "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py check *)",
+      "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py report *)",
+      "Bash(python3 -I <plugin>/lib/linkedin_pause.py status)",
+      "Bash(python3 -I <plugin>/lib/linkedin_pause.py write *)",
       "ClaudeInChromeDomain(www.linkedin.com)", "ClaudeInChromeDomain(boards.greenhouse.io)",
       "ClaudeInChromeDomain(jobs.lever.co)", "ClaudeInChromeDomain(jobs.ashbyhq.com)"
     ]
@@ -85,6 +91,13 @@ what the runs do:
     changed script waits for you: `python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending
     --scripts <folder>`, then `show` and `approve` in your own terminal or session. Until then an agent
     reads that source.
+  - **`linkedin_pause.py` has two rules, `status` and `write *`**, and nothing wider: the file it writes is the
+    index's **LinkedIn pause file** (read from the profile, never passed on the command line), and `write`
+    refuses to replace a file that does not start with a date. A rule with `*` after the script would also
+    allow `--file <any path> write <text>`.
+  - With script approval on `automatic` (`rules.md` → Discovery), add the `check` and `approve` rules too.
+    `automatic` approves **every** script in the scripts folder, including the ones a pull brings from a Notion
+    database someone else can edit: use it only when you are the only one who edits that database.
   - **`check` is not in the list**, because it runs a script nobody approved. A scheduled run stores a
     script untested and leaves it pending.
   - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session
@@ -93,6 +106,11 @@ what the runs do:
     permission, is denied in an unattended run and falls back to `WebFetch` or reports the source; sweeps
     that rely on it read fewer sources. If you accept the risk anyway, `"Bash(curl -s -m 25 *)"` narrows the
     form only: it still reaches any host.
+  - **`status_check.py apply` is not in the list**: it is the one subcommand that writes (the status of records).
+    The weekly status run asks for it; allow `Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py apply *)`
+    only if you accept an unattended run closing records on the evidence the check printed. It never reopens a closed record.
+  - **`apply_queue.py`** (the Notion application queue) reads and writes your Applications database: allow its
+    `add`, `list`, `count` and `set` subcommands the same way, one rule each, if the sweep and the application run use it.
   - With a Notion pipeline, the same form for `<plugin>/skills/job-sweep/scripts/notion/sources.py` with
     its `pull`, `run` and `push` subcommands (not `script-set` unless a run stores scripts), and for any
     other script a run calls (`fetch_posting.py`, `discovery_log.py`). Your profile's own commands (a

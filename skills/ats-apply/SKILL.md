@@ -91,6 +91,9 @@ first (`OUT/posting.txt`).
 4. The reviewer's `gap` terms go to the application's gaps (honest-gap sentence, the record's
    gaps field) — never into the CV.
 
+Build the tailored PDF inside a folder shared with the session (see the generic playbook, "Files"): the
+browser's `file_upload` refuses any other path.
+
 Show the user the CV's changes, the coverage before → after and the reviewer's table **with the
 form draft**, before the final click. The PDF that goes into `FILES` is the tailored one.
 

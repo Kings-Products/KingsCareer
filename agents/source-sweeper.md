@@ -116,13 +116,13 @@ cards:
     term: <the search term whose results showed it — only for a source read by term, such as a LinkedIn search; every term when several did>
 discarded: <reason> × <n>  (closed, US-only, other country, junior, stack, duplicate)
 sources:
-  <name>: ok, <pages read>/<total> pages, <n> read | partial (<read>/<total> pages: <why>) | nothing new | down (<error>) | needs login | access changed (<what>)
+  <name>: ok, <pages read>/<total> pages, <n> read | partial (<read>/<total> pages: <why>) | nothing new | down (<error>) | needs login | LinkedIn warning (<what it showed>: stop that site, the caller writes the pause) | access changed (<what>)
 watch: <company> — <why> (hires the target remotely; nothing open today)
 ```
 
 When you write cards you don't judge fit beyond `TARGET`'s keep rule and `SINCE`: every role the
-rule keeps is a card (the caller records them all), and overview, eligibility and level
-are filled later by the caller's verifier.
+rule keeps is a card (the caller records them all). The employer of an aggregator's card is named later by
+the `sweep-verifier` agent; overview, eligibility and level by the enrichment agent.
 
 ## What you never do
 

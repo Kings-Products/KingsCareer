@@ -54,6 +54,7 @@ Terms are comma-separated whole words, case-insensitive.
 | Who gets an invitation note | e.g. `tech recruiters and the person who posted a role` |
 | Who never gets a message | companies or people to exclude |
 | Already connected | e.g. `DM, never a second invitation` |
+| Invitation to someone already talking to you (their message, an open thread) | `no note` (default) / a short line of your own, e.g. `Hi <name>, sending an invite to keep in touch` — the standard note is for cold invitations only |
 | A posting link always means | e.g. `apply + invite the author (nothing if already connected)` — `job-intake` and `job-apply` run this step after every application |
 | Mention the posting in the note or email? | e.g. `no — the note only presents you; the role goes in the email subject` — empty → `no` |
 | Follow-up on an unanswered message | e.g. `no` / `after N days` |
@@ -66,7 +67,9 @@ Terms are comma-separated whole words, case-insensitive.
 | Rule | Value |
 |---|---|
 | Read LinkedIn profiles to discover sources (`source-discovery`) | `no` (default) / `yes` — each profile read counts as a visit and automated reading can restrict the account; empty → the skill asks once and writes the answer here |
+| Approve new and changed source scripts | `ask` (default: each one waits for your yes, scheduled runs leave it pending) / `automatic` — scripts an agent writes are tested, approved and run without asking, scheduled runs included. It means code written from web pages runs with your access, with nobody reading it first. It also means that after every pull **every** script in the scripts folder is approved, including the ones pulled from a Notion database someone else can edit: use it only when you are the only one who edits that database |
 | Recruiters per discovery batch | `20` (default; the skill reads at most this many when the rule above is `yes`) |
+| After each application, find the company's recruiters and hand their employers to `source-discovery` (`job-apply` §4c) | `no` (default) / `yes` — only works when the first rule above is `yes`; empty → `no` |
 
 ## Applications
 

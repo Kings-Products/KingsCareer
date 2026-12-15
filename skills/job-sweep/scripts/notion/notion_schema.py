@@ -22,8 +22,8 @@ database's own option name keeps working.
 """
 import sys
 
-DBS = ("opportunities", "sources")
-TYPES = ("title", "rich_text", "url", "email", "date", "select", "status", "multi_select", "checkbox")
+DBS = ("opportunities", "sources", "applications")
+TYPES = ("title", "rich_text", "url", "email", "date", "select", "status", "multi_select", "checkbox", "relation")
 
 # key -> (default name, type)
 PROPERTIES = {
@@ -43,6 +43,11 @@ PROPERTIES = {
         "frequency": ("Frequency", "select"), "last_run": ("Last run", "date"), "how": ("How", "rich_text"),
         "notes": ("Notes", "rich_text"), "script": ("Script", "checkbox"),
         "reason": ("Off reason", "multi_select"),
+    },
+    # Only what the application queue (job-apply/scripts/apply_queue.py) reads and writes.
+    "applications": {
+        "title": ("Title", "title"), "status": ("Status", "select"), "channel": ("Channel", "select"),
+        "opportunity": ("Opportunity", "relation"),
     },
 }
 
@@ -67,6 +72,11 @@ OPTIONS = {
         # Open groups: the database holds more options than these (ATS names, countries); any value passes through.
         "category": {"own API": "Own API", "browser": "Browser", "script": "Script"},
         "region": {},
+    },
+    "applications": {
+        "status": {"queued": "Queued", "to-decide": "To decide", "blocked": "Blocked", "applied": "Applied",
+                   "confirmed": "Confirmed", "closed": "Closed"},
+        "channel": {"ats": "ATS", "easy-apply": "Easy Apply", "email": "E-mail", "dm": "DM", "site": "Site"},
     },
 }
 OPEN_GROUPS = {("sources", "category"), ("sources", "region")}
@@ -101,6 +111,7 @@ TEXTS = {
                        "{on} are swept, every run ({frequency} does not gate them). After a sweep, "
                        "`sources.py push <file>` writes {last_run} / {status} / {notes} back.",
     },
+    "applications": {"link_prefix": "Link: "},
 }
 
 # Property keys of a card file on disk (written by the sweep prompts) and the English aliases accepted for them.
@@ -275,6 +286,8 @@ class Db:
             return (value or {}).get("start", "")
         if kind == "checkbox":
             return bool(value)
+        if kind == "relation":
+            return [r["id"] for r in value]
         return value or ""
 
     def _family(self, key, prop):
@@ -286,7 +299,7 @@ class Db:
 
     @staticmethod
     def _empty(kind):
-        return [] if kind == "multi_select" else False if kind == "checkbox" else ""
+        return [] if kind in ("multi_select", "relation") else False if kind == "checkbox" else ""
 
     # writing a page
 
@@ -310,6 +323,8 @@ class Db:
         if kind == "date":
             return {name: {"date": {"start": value}}}
         values = [value] if isinstance(value, str) else list(value)
+        if kind == "relation":
+            return {name: {"relation": [{"id": v} for v in values]}}
         if kind in ("select", "status"):
             return {name: {kind: {"name": values[0]}}}
         return {name: {"multi_select": [{"name": v} for v in values]}}

@@ -135,10 +135,11 @@ def greenhouse(url):
 
 
 def lever(url):
-    match = re.search(r"jobs\.lever\.co/([^/]+)/([0-9a-f-]{36})", url)
+    match = re.search(r"jobs\.(eu\.)?lever\.co/([^/]+)/([0-9a-f-]{36})", url)
     if not match:
         return None
-    data = json.loads(get(f"https://api.lever.co/v0/postings/{match.group(1)}/{match.group(2)}"))
+    api = "api.eu.lever.co" if match.group(1) else "api.lever.co"
+    data = json.loads(get(f"https://{api}/v0/postings/{match.group(2)}/{match.group(3)}"))
     parts = [to_markdown(data.get("description", ""))]
     parts += [f"**{item['text']}**\n{to_markdown(item['content'])}" for item in data.get("lists", [])]
     parts.append(to_markdown(data.get("additional", "")))

@@ -237,6 +237,13 @@ class ApprovalTests(Base):
         self.assertIn("nobody approved it", err)
         self.assertIn("total: 1", out)
 
+    def test_check_of_an_ats_list_script_lists_the_whole_board_whatever_the_terms(self):
+        src = os.path.join(self.tmp, "board.txt")
+        with open(src, "w") as f:
+            f.write("ats_list https://boards.example/c\n")
+        self.call(sr.check, file=src, terms="ios")
+        self.assertEqual(self.argv_calls(), [["https://boards.example/c"]])
+
     def test_set_never_approves(self):
         src = os.path.join(self.tmp, "new.txt")
         with open(src, "w") as f:
@@ -247,6 +254,96 @@ class ApprovalTests(Base):
             sr.set_script(ns)
         self.assertIn("approval", out.getvalue())
         self.assertFalse(os.path.exists(self.approvals))
+
+
+class LinkedinReaderTests(Base):
+    """The plugin's own `linkedin_jobs` lines: no approval, the terms reach the reader, a pause is its own result."""
+
+    def fake_reader(self, out, log=True):
+        path = os.path.join(self.tmp, "fake_li.py")
+        with open(path, "w") as f:
+            f.write("import json, os, sys\nopen(os.environ.get('FAKE_ARGV_LOG', os.devnull), 'a').write("
+                    "json.dumps(sys.argv[1:]) + chr(10))\nprint(json.dumps(%r))\n" % (out,))
+        self.patches.append((sr, "LINKEDIN_JOBS", sr.LINKEDIN_JOBS))
+        sr.LINKEDIN_JOBS = path
+
+    def line_file(self, text="linkedin_jobs\n"):
+        path = os.path.join(self.tmp, "li.txt")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def test_check_passes_the_terms_to_the_plugins_own_reader_and_does_not_warn_about_approval(self):
+        self.fake_reader({"total": 1, "jobs": [{"title": "x", "link": "https://l/1"}]})
+        _, out, err = self.call(sr.check, file=self.line_file(), terms="x")
+        self.assertEqual(self.argv_calls()[0][:2], ["--terms", "x"])
+        self.assertNotIn("nobody approved", err)
+        self.assertIn("total: 1", out)
+
+    def test_set_and_approve_treat_it_like_the_other_own_reader(self):
+        src = self.line_file("linkedin_jobs location=Spain\n")
+        ns = self.opts(id="li", file=src, name=None, url=None, type=None, category=None, off=False)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sr.set_script(ns)
+        self.assertNotIn("approval", out.getvalue())
+        self.assertEqual(self.call(sr.approve, all=True)[1].strip(), "approved 0 scripts")
+        self.assertEqual(self.call(sr.approve, ids=["li"])[1].strip(), "approved 0 scripts")
+        self.assertFalse(os.path.exists(self.approvals) and "li" in json.load(open(self.approvals))["approved"])
+
+    def test_the_exemption_stays_strict(self):
+        for code in ("linkedin_jobs\nimport os\n", "linkedin_jobs\nats_list https://a.example\n", "print(1)\n"):
+            self.assertFalse(sr.own_reader(code), code)
+        with self.assertRaises(ValueError):
+            sr.own_reader("linkedin_jobs --x\n")
+
+    def test_a_paused_run_is_neither_suspect_nor_repair_nor_a_new_health_total(self):
+        self.fake_reader({"total": 0, "jobs": [{"title": "iOS Dev", "link": "https://l/1"}],
+                          "incomplete": "LinkedIn refused", "paused": "HTTP 429 twice"})
+        self.add("li", "linkedin_jobs\n")
+        health, repair = os.path.join(self.tmp, "health.json"), os.path.join(self.tmp, "repair")
+        with open(health, "w") as f:
+            json.dump({"li": {"name": "LI", "total": 90, "ok": "2026-01-01"}}, f)
+        results, out = self.run_all(health=health, repair=repair)
+        r = results["li"]
+        self.assertEqual(r["paused"], "HTTP 429 twice")
+        self.assertNotIn("suspect", r)
+        self.assertNotIn("incomplete", r)
+        self.assertEqual([j["link"] for j in r["jobs"]], ["https://l/1"])       # what was read is kept as a card
+        self.assertEqual(os.listdir(repair) if os.path.isdir(repair) else [], [])
+        self.assertEqual(json.load(open(health))["li"]["total"], 90)
+        self.assertIn("1 paused (LinkedIn)", out)
+        self.assertIn("PAUSED: LI", out)
+        self.assertIn("0 suspect", out)
+
+    def test_a_linkedin_source_that_only_failed_to_connect_is_incomplete_not_paused(self):
+        self.fake_reader({"total": 2, "jobs": [], "incomplete": "LinkedIn kept failing (HTTP 503); no pause written"})
+        self.add("li", "linkedin_jobs\n")
+        r = self.run_all()[0]["li"]
+        self.assertIn("kept failing", r["incomplete"])
+        self.assertNotIn("paused", r)
+
+    def test_the_default_time_limit_is_600_seconds_for_linkedin_and_an_explicit_one_wins(self):
+        self.assertEqual(sr.time_limit("linkedin_jobs\n"), 600)
+        self.assertEqual(sr.time_limit("# timeout: 120\nlinkedin_jobs\n"), 120)
+        self.assertEqual(sr.time_limit("ats_list https://a.example\n"), 180)
+        self.assertEqual(sr.time_limit("print(1)\n"), 180)
+
+    def test_each_line_carries_on_from_the_points_the_one_before_saved(self):
+        path = os.path.join(self.tmp, "fake_li.py")
+        with open(path, "w") as f:
+            f.write("import json, os, sys\nlog = open(os.environ['FAKE_ARGV_LOG'], 'a')\n"
+                    "log.write(os.environ.get('KINGS_RESUME', '-') + chr(10))\n"
+                    "open(os.environ['KINGS_PROGRESS'], 'a').write(json.dumps({'resume': {sys.argv[5]: None}}) + chr(10))\n"
+                    "print(json.dumps({'total': 0, 'jobs': []}))\n")
+        self.patches.append((sr, "LINKEDIN_JOBS", sr.LINKEDIN_JOBS))
+        sr.LINKEDIN_JOBS = path
+        with tempfile.TemporaryDirectory() as scratch:
+            env = sr.script_env(scratch, None, {"old": 5})
+            sr.run_code("linkedin_jobs location=A\nlinkedin_jobs location=B\n", scratch, env, "t")
+        first, second = [l.strip() for l in open(self.argv_log)]
+        self.assertEqual(json.loads(first), {"old": 5})
+        self.assertEqual(json.loads(second), {"remote": None})
 
 
 class ListCompletenessTests(Base):
