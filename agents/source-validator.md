@@ -75,15 +75,18 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    the call with `curl`. Close your tab before returning.
    Without a browser of the user at hand, the same calls are read by a headless Playwright page
    (`python3 -c "import playwright"` answers when it is installed): log its `xhr` / `fetch` responses.
-   Never install it. **Try the headless page before recording a 403 or an empty HTML as browser-only**:
-   many firewalls and Cloudflare setups refuse `curl` but let a plain Chromium in. Then find the list call
+   Never install it. When this probe cannot run (the command is denied, as in a scheduled run that allows no
+   general `python3` rule, or Playwright is missing), return verdict `pending` with that reason in `tried`:
+   never record it `browser-only` on `curl` alone. **Try the headless page before recording a 403 or an empty HTML as browser-only**:
+   many firewalls and Cloudflare setups refuse `curl` but let a plain Chromium in with no challenge page shown;
+   a challenge, even one that clears by itself, is recorded and left. Then find the list call
    (the page's `xhr` / `fetch` responses) and, when the page itself won't render, read its JS bundle for the
    hosts, ids and body shape of that call (`environment`, `API_LIST`, `serverHost`, `this.http.post`).
 5. **Rendered in a headless browser**: no call replays, but a plain headless Chromium (Playwright, when
    installed; no login, no stealth, no challenge solved) shows the whole list → `browser-only` with
    `"playwright": true` and, in `how`, the steps both a script and an agent can follow. After a headless
    page works, **request it a second time ~10 s later**: some protections let the first load in and block
-   the next; a method that only works once is not a method. Never rush a read before the block lands: that is
+   the next; a method that only works once is not a method. Never time a request to land before a block does: that is
    getting around it.
 6. Nothing works → `browser-only` with what blocked each rung. A real bot check that refuses headless too
    (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed", a human-verification page)
@@ -100,8 +103,9 @@ Generic methods found by trying rungs 4 and 5 on boards that first looked browse
 - **Encrypted list** (a value starting `U2FsdGVkX1`, CryptoJS AES): don't rebuild the crypto. Hook
   `JSON.parse` in a Playwright init script and read the opened object; filter when reading, since the page may
   rewrite the same object.
-- **Cloudflare that blocks `curl` but not headless** (Darwinbox and others): load the page, then `fetch` the API
-  from inside it.
+- **Firewall that blocks `curl` but lets headless load the page with no challenge shown** (Darwinbox and others):
+  load the page, then `fetch` the API from inside it. A challenge page, even one that clears by itself, is
+  recorded and left.
 - **Next.js**: with an App Router route blocked, `<route>.txt` returns the same content as data. When the data
   holds several lists, the first is the result and the rest are suggestions: count only the first.
 - **A career site that is a skin**: grep its HTML for ATS hosts first. An embedded ATS widget: try the ATS's own
@@ -112,15 +116,17 @@ Generic methods found by trying rungs 4 and 5 on boards that first looked browse
   copy the exact JSON body from the page's request, then it replays with `curl` and takes a big page.
 - **Supabase**: take the anon key from the page's own request, query the table once with
   `Prefer: count=exact` for the exact total.
-- **Abler**: the API answers 403 `API_PROXY_DIRECT_ACCESS_BLOCKED` to a bare call; the page sends the
-  `X-Proxy-Guard-Token` header, copied from the `__pgt` cookie the job page gives every visitor: `curl` with a
-  cookie jar, reading the token on each run.
+- **Abler**: the API answers 403 `API_PROXY_DIRECT_ACCESS_BLOCKED` to a bare call, a refusal the site states:
+  never replay the page's guard from outside it. Read the list only from inside a headless page that loads with
+  no challenge (`fetch` from the loaded page, as for Darwinbox); otherwise record it `browser-only` with the 403
+  text.
 - **Zwayam, Darwinbox and similar Angular career sites**: no rendered list, the call is in the bundle.
-- **PeopleSoft Candidate Gateway**: the firewall blocks `curl`, not headless; the grid stops at 50 rows, so a
+- **PeopleSoft Candidate Gateway**: the firewall blocks `curl` but headless loads it with no challenge; the grid stops at 50 rows, so a
   longer list is reported `incomplete` with both numbers.
 - **YM Careers**: the card button truncates long titles: read the `title` attribute and skip the
   similar-jobs cards (`.dp-sim-card`).
-- **Vercel security checkpoint**: depends on the site; try headless before recording it.
+- **Vercel security checkpoint**: a checkpoint page is a challenge: if it appears, record it and leave it. Only
+  when headless loads the list with no checkpoint shown is it a method.
 - **Ceipal and JobDiva widgets** that answer "Bot access is not allowed" or ask for a human check: record and move on.
 
 Before rung 1, read the host's `robots.txt`: a path it disallows for `*` is out for every rung; say it
@@ -158,6 +164,7 @@ names when it records the source.
 | `no-listing` | A lead whose site shows no openings and no ATS board answers for it | — |
 | `not-tech` | A lead that doesn't hire for tech and shows no listing | — |
 | `needs-browser` | A lead whose listing needs rung 4 (batch only) | — |
+| `pending` | The headless probe could not run (denied, or Playwright missing): left for a later run, never recorded | — |
 
 ## Output
 
@@ -170,6 +177,7 @@ Write `OUT`:
  "type": "<aggregator | company board | curated list | talent network | …, when clear>",
  "region": ["<regions the openings cover>"],
  "matches_today": "<openings matching TERMS seen now, or none>",
+ "tried": "<`pending` only: why the probe could not run>",
  "playwright": "<true only when rung 5 read the whole list>",
  "changed": "<REPAIR only: what the site answers differently now>",
  "notes": "<one dated line: what changed, what to watch>"}

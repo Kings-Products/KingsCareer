@@ -102,6 +102,9 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    or a page, §4b). When a validator returns, check that the files exist; its message is never the
    record. A lead with no file gets `attempts` + 1, and at 3 attempts it moves to `<queue>/failed/` and
    the report names it.
+   A `pending` verdict (the headless probe was denied, as in a scheduled run with no general `python3`
+   rule, or Playwright is missing) is not recorded: the lead stays in the queue with that reason in `tried`
+   and the report names it. Never record it `browser-only` on `curl` alone.
 3. **Record after each batch, not once at the end**: the entries of the files that batch wrote, through §4
    (the command and the pull), each with **its script (§4b) in this same run** — a source recorded on
    and left without its script is read by an agent in every sweep. Set `"recorded": true` and then

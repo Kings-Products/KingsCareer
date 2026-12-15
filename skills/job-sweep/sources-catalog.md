@@ -71,7 +71,7 @@ a source script of the line `ats_list <board URL>` runs it with no approval (see
 | Bullhorn | The public REST search (`public-rest<n>.bullhornstaffing.com/rest-services/<id>/search/JobOrder`) | no |
 | Darwinbox | Behind Cloudflare, which can block `curl` and not a headless page: load the careers page, then `fetch` its list API from inside it | no |
 | Zwayam | An Angular site that may not render headless: the host, ids and body of the list call are in the JS bundle (`environment`, `API_LIST`, `this.http.post`) | no |
-| Abler | The API answers 403 `API_PROXY_DIRECT_ACCESS_BLOCKED` to a bare call; send the `X-Proxy-Guard-Token` header with the value of the `__pgt` cookie the jobs page gives every visitor (`curl` with a cookie jar, read on each run) | no |
+| Abler | The API answers 403 `API_PROXY_DIRECT_ACCESS_BLOCKED` to a bare call, a refusal the site states: read the list only from inside a headless page that loads with no challenge (`fetch` from the loaded page), else browser-only with that 403 text | no |
 | Supabase-backed site | The page's own request carries the anon key; query the table with `Prefer: count=exact` for the total in one call | no |
 | Salesforce Experience Cloud | A guest Apex call (`/webruntime/api/apex/execute?asGuest=true`) with the JSON body copied from the page's request; replays with `curl`, pages up to 200 | no |
 | YM Careers | HTML cards; the title is the card's `title` attribute (the button text is cut); skip the similar-jobs cards (`.dp-sim-card`) | no |

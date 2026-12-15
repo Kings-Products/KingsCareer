@@ -310,7 +310,10 @@ def run_code(code, scratch, env=None, terms=""):
     the whole board; `paused` says that LinkedIn refused or is paused today: nothing else of the source is read."""
     limit = time_limit(code)
     env = dict(env or os.environ)
-    env.setdefault("KINGS_TERMS", terms)
+    if terms:
+        env["KINGS_TERMS"] = terms
+    else:
+        env.setdefault("KINGS_TERMS", terms)
     boards, reads = ats_boards(code), linkedin_reads(code)
     incomplete, paused = [], []
     if reads is not None:
