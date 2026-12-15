@@ -81,6 +81,10 @@ Note length: `rules.md` → Outreach → LinkedIn plan (300 characters with Prem
 empty → ask the user and write the answer there) — a longer
 note fails silently.
 
+A note other than the template (the user asked for one, or `rules.md` allows tailoring) says only what
+`facts.md` supports: no figure, achievement or wording of the candidate's career that isn't there, even
+as an example of the note it would write.
+
 ## 5. Send a DM
 
 Procedure: [`scripts/dm.md`](scripts/dm.md). From `/messaging/`, "New message", type the name,
