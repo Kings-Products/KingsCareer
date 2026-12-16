@@ -97,9 +97,14 @@ when it is silent, find out from the first response.
 - **Total unknown** → page serially until a page comes back empty or repeats the previous one.
 - **Rate limits.** A 429, a 403 after good pages, or a body like `error code: 1015` (Cloudflare) is
   not an empty page: wait ~20 s, retry that page once, and read the rest serially. Never take a
-  blocked page as the end of the list.
+  blocked page as the end of the list. **A second refusal ends that site for this run:** keep what was
+  read, report it `partial` with the page it stopped at, and go on with the other sites. No third try, no
+  later rounds over the refused ones: insisting only makes the block last longer, and the next run reads them first.
 - **Browser** sources: one page at a time, in your own tab.
 - A source read short of its last page is `partial`, never `ok`.
+- **Finish by your deadline.** The prompt gives the hour; with none, 45 minutes from your start. Any script
+  you write for a crawl takes that hour as its own limit and stops there. Write each card as soon as its
+  role is read, never all at the end, and hand back at the deadline with the rest as `partial`.
 - **Finish inside your turn.** Your final message is your hand-back: the caller reads your cards
   then, and in a scheduled run nothing wakes you again. A long crawl (a rate-limited API, hundreds
   of pages) runs in the foreground in slices under the shell's timeout, or in the background with a

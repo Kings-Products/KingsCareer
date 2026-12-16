@@ -36,6 +36,18 @@ def unnamed_keys():
 
 
 UNNAMED = unnamed_keys()
+
+
+def is_unnamed(key):
+    """Whether a company key names no employer: empty, the "value not in the record" text in either gender, alone or
+    after a generic word ("Empresa não informada", "Cliente não informado"), or a confidential one."""
+    folded = unicodedata.normalize("NFKD", key).encode("ascii", "ignore").decode()
+    if key in UNNAMED or (folded in UNNAMED and folded):
+        return True
+    texts = "|".join(re.escape(text[:-1]) + r"\w" for text in sorted(UNNAMED) if text)
+    return bool(re.fullmatch(rf"(?:(?:empresa|cliente|company|client|employer) )?(?:{texts}|confidencial|confidential)", folded))
+
+
 # A role + country key with at most this many matches is specific enough to need no text check.
 RARE_MATCHES = 3
 
@@ -156,13 +168,13 @@ def main():
         found, seen = [], set()
         company = company_key(card["title"], card.get("empresa") or "")
         # A staffing post with no client named shares its placeholder company with hundreds of unrelated pages.
-        unnamed = company in UNNAMED
+        unnamed = is_unnamed(company)
         for kind, value in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
             # A generic title in a country matches dozens of unrelated pages, so the posting text has to agree;
             # a rare one (few matches) is still pointed at as it is, and so is a side that names no company.
             rare = len(known[(kind, value)]) + len(in_run[(kind, value)]) <= RARE_MATCHES
             for page in known[(kind, value)]:
-                if kind == "role+country" and not rare and not unnamed and ckey_of[page["id"]] not in UNNAMED \
+                if kind == "role+country" and not rare and not unnamed and not is_unnamed(ckey_of[page["id"]]) \
                         and not same_text(card.get("description"), page_text(run, page["id"])):
                     continue
                 if page["id"] not in seen:
@@ -172,7 +184,7 @@ def main():
                 if other != os.path.basename(path) and other not in seen:
                     other_card = cards[os.path.join(run, "cards", other)]
                     if kind == "role+country" and not rare and not unnamed \
-                            and company_key(other_card["title"], other_card.get("empresa") or "") not in UNNAMED \
+                            and not is_unnamed(company_key(other_card["title"], other_card.get("empresa") or "")) \
                             and not same_text(card.get("description"), other_card.get("description")):
                         continue
                     seen.add(other)
