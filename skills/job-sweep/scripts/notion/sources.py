@@ -13,7 +13,8 @@ changed since the last pull (bodies are cached by last_edited_time).
          runner (RUNNER; its header documents the results): one entry per source with "total" and
          "jobs" after the terms and the date filter, or "error", "suspect" or "skipped". It keeps each
          source's last good total in script-health.json and leaves the broken ones in repair/, for the
-         source-repair job. --only ID… runs just those; --accept makes what they answer the new normal.
+         source-repair job. --only ID… runs just those; --accept makes what they answer the new normal
+         (an answer of 0 also needs --proof "<what the site shows>").
   script-set PAGE FILE
          Write FILE as the source page's Script section (replacing the one there) and tick "Script".
   script-clear PAGE
@@ -39,7 +40,8 @@ Python program, run with `python3 -I` in a scratch folder, that prints every ope
 {"total": <jobs on the board>, "jobs": [{"title", "link", "location", "remote", "date"}]}; the runner
 filters the terms and the date, the same way for every source.
 
-Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept] [--no-playwright]
+Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept [--proof TEXT]]
+         [--no-playwright]
        | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run]
 """
 import argparse
@@ -255,6 +257,8 @@ def run(opts):
     for flag in ("no_playwright", "accept"):
         if getattr(opts, flag):
             args.append("--" + flag.replace("_", "-"))
+    if opts.proof:
+        args += ["--proof", opts.proof]
     if opts.only:
         args += ["--only", *opts.only]
     sys.exit(subprocess.run(args).returncode)
@@ -502,6 +506,7 @@ def main():
     r.add_argument("--workers", type=int, default=16)
     r.add_argument("--only", nargs="*")
     r.add_argument("--accept", action="store_true")
+    r.add_argument("--proof", default="")
     r.add_argument("--no-playwright", action="store_true")
     c = sub.add_parser("script-clear")
     c.add_argument("page")

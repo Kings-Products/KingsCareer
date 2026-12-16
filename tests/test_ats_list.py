@@ -17,6 +17,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "skills" / "job-sweep" / "scri
 spec = importlib.util.spec_from_file_location("ats_list_under_test", SCRIPT)
 ats = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ats)
+ats.gone = lambda url: False  # it asks the board's page over the network; tests that need it patch it
 
 
 class Net:
@@ -145,6 +146,14 @@ class Readers(unittest.TestCase):
         self.assertEqual(jobs[0]["location"], "Recife, PE, Brasil")
         self.assertTrue(jobs[0]["remote"])
         self.assertIsNone(jobs[1]["location"])
+
+    def test_a_board_that_is_gone_is_not_an_empty_board(self):
+        page = '<script id="__NEXT_DATA__" type="application/json">%s</script>'
+        self.assertEqual(self.read(ats.gupy, "acme", page % '{"props":{"pageProps":{"jobs":[]}}}', "gupy.io"), [])
+        self.assertIsNone(self.read(ats.gupy, "acme", page % '{"props":{"pageProps":{}}}', "gupy.io"))
+        with mock.patch.object(ats, "gone", return_value=True) as gone:
+            self.assertIsNone(self.read(ats.lever, "acme", [], "lever"))
+        gone.assert_called_once_with("https://jobs.lever.co/acme")
 
     def test_gupy_page_without_the_blob_is_none(self):
         self.assertIsNone(self.read(ats.gupy, "acme", "<html>nothing</html>", "gupy.io"))
