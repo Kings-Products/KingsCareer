@@ -21,12 +21,11 @@ import collections, glob, json, os, re, shutil, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import profile_dir  # noqa: F401,E402
 from notion_schema import normalize_card  # noqa: E402
-from fold_cards import company as named_company, log_folds, place_free, text_key  # noqa: E402
+from fold_cards import absorb, company as named_company, log_folds, place_free, text_key  # noqa: E402
+from link_keys import company_key  # noqa: E402
 import target_rule  # noqa: E402
 
 SALARY = re.compile(r"[$€£][\d.,]+\s*(?:k\s*)?(?:a|per|/)\s*(?:month|year|hour|mês|ano)", re.I)
-SUFFIX = re.compile(r"\b(?:inc|llc|ltd|limited|corp|corporation|co|gmbh|ag|sa|s a|plc|bv|pvt|private|"
-                    r"group|grupo|holdings?|the)\b")
 
 
 def fold(text):
@@ -34,8 +33,7 @@ def fold(text):
 
 
 def company(card):
-    name = re.sub(r"[^a-z0-9 ]+", " ", fold(card.get("empresa")))
-    return re.sub(r"\s+", " ", SUFFIX.sub(" ", name)).strip()
+    return fold(company_key("", card.get("empresa") or ""))
 
 
 def company_role(card):
@@ -51,15 +49,6 @@ def move(run, path, folder, dry):
     if not dry:
         os.makedirs(os.path.join(run, folder), exist_ok=True)
         shutil.move(path, os.path.join(run, folder, os.path.basename(path)))
-
-
-def absorb(card, other):
-    places = {((c.get("pais") or None), c.get("local")) for c in card.get("copies") or []}
-    for item in [{"pais": (other.get("pais") or [None])[0], "local": other.get("local"), "link": other["link"]}] + \
-            list(other.get("copies") or []):
-        if (item.get("pais"), item.get("local")) not in places:
-            card.setdefault("copies", []).append(item)
-            places.add((item.get("pais"), item.get("local")))
 
 
 def main():

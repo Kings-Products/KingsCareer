@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Folds and drops aggregator cards a script can already decide, so the `sweep-verifier` agents only see the rest.
+"""Folds and drops cards a script can already decide, so the `sweep-verifier` agents only see the rest.
 
-Usage: fold_cards.py <run dir>      (after sweep_candidates.py; only cards with "aggregator": true)
+Usage: fold_cards.py <run dir>      (after sweep_candidates.py)
 
 An aggregator re-posts one role once per city and per feed, so a run brings dozens of copies of roles the
 Opportunities table already has. Two rules, both on the company key + the role with its place words removed
 ("Desenvolvedor iOS Pleno - Brasília" and "Desenvolvedor iOS Pleno (Remoto)" are one role):
 
   1. Same role twice in the run → one card; the others become its `copies` (country/city + link) and move
-     to <run>/cards-folded/.
+     to <run>/cards-folded/. Every folded link is kept, whatever the place. Aggregator cards only.
   2. Same role already a page in the same country, created on the run's date → the card moves to
      <run>/cards-known/, listed in known-by-role.tsv with the page. Roles are grouped by day: a page created
      on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
      (the new page mentions it as a republication). A page of that role in another country is left to the
      `sweep-verifier` agent (it may be a country copy to merge).
+
+Cards from a company's own board (and the ones left after step 1) fold the same way, but only when the company,
+the role without place words AND the posting text all match: the same role recorded the same day is one page, with
+the other links as copies. Anything less is left to the verifier.
 
 A card that names no company is never matched by its title: "iOS Developer" with no employer is any employer's
 role. It folds only into a card with the same posting text, and never into a page.
@@ -74,33 +78,60 @@ def log_folds(run, folds):
         f.writelines(f"{os.path.basename(a)}\t{os.path.basename(b)}\t{why}\n" for a, b, why in folds)
 
 
+def absorb(card, other):
+    """The folded card's link, and the copies it already held, join the kept card's `copies`: a link is never lost,
+    even when it is the same place."""
+    seen = {card.get("link")} | {c.get("link") for c in card.get("copies") or []}
+    place = {"pais": (other.get("pais") or [None])[0], "local": other.get("local"), "link": other.get("link")}
+    for item in [place] + list(other.get("copies") or []):
+        if item.get("link") not in seen:
+            seen.add(item.get("link"))
+            card.setdefault("copies", []).append(item)
+
+
+def strict_key(card):
+    """Own-board cards fold only when employer, role and text all agree; anything less is left to the verifier."""
+    name, text = company(card), text_key(card)
+    return None if name is None or text is None else (name, place_free(card), text)
+
+
+def save(path, card):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(card, f, ensure_ascii=False, indent=1)
+
+
+def fold_groups(run, items, key_fn, why, folds):
+    """Folds the cards sharing a key into the first one; returns the survivors. A card with no key stands alone."""
+    groups = collections.defaultdict(list)
+    for item in items:
+        groups[key_fn(item[1]) or object()].append(item)
+    kept = []
+    for group in groups.values():
+        path, card = group[0]
+        for other_path, other in group[1:]:
+            absorb(card, other)
+            move(run, other_path, "cards-folded")
+            folds.append((other_path, path, why(card)))
+        if len(group) > 1:
+            save(path, card)
+        kept.append((path, card))
+    return kept
+
+
 def main():
     run = sys.argv[1]
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
-        card = normalize_card(json.load(open(path, encoding="utf-8")))
-        if card.get("aggregator"):
-            cards.append((path, card))
+        cards.append((path, normalize_card(json.load(open(path, encoding="utf-8")))))
+    aggregator = [c for c in cards if c[1].get("aggregator")]
 
-    groups = collections.defaultdict(list)
-    for path, card in cards:
-        groups[key(card)].append((path, card))
     folds = []
-    kept = []
-    for items in groups.values():
-        path, card = items[0]
-        seen = {(tuple(card.get("pais") or []), card.get("local"))}
-        for other_path, other in items[1:]:
-            place = (tuple(other.get("pais") or []), other.get("local"))
-            if place not in seen:
-                seen.add(place)
-                card.setdefault("copies", []).append({"pais": (other.get("pais") or [None])[0],
-                                                      "local": other.get("local"), "link": other["link"]})
-            move(run, other_path, "cards-folded")
-            folds.append((other_path, path, "same text" if company(card) is None else "same company and role"))
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(card, f, ensure_ascii=False, indent=1)
-        kept.append((path, card))
+    kept = fold_groups(run, aggregator, key, lambda card: "same text" if company(card) is None else "same company and role", folds)
+    for path, card in kept:
+        save(path, card)
+    own = [c for c in cards if not c[1].get("aggregator")]
+    survivors = fold_groups(run, own + kept, strict_key, lambda card: "same company, role and text", folds)
+    kept = [c for c in survivors if c[1].get("aggregator")]
     log_folds(run, folds)
 
     pages = collections.defaultdict(list)
@@ -124,7 +155,7 @@ def main():
                 json.dump(card, f, ensure_ascii=False, indent=1)
     with open(os.path.join(run, "known-by-role.tsv"), "a", encoding="utf-8") as f:
         f.writelines(f"{a}\t{b}\t{c}\n" for a, b, c in known)
-    print(f"{len(cards)} aggregator cards: {len(folds)} folded into copies, {len(known)} already pages "
+    print(f"{len(cards)} cards ({len(aggregator)} aggregator): {len(folds)} folded into copies, {len(known)} already pages "
           f"(known-by-role.tsv), {len(kept) - len(known)} left for the `sweep-verifier` agent ({earlier} republish an earlier page)")
 
 

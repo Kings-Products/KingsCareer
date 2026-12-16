@@ -77,7 +77,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   already has a page in the same country; the `sweep-verifier` agent fills it for the rest. A page candidate's `created`
   (from `sweep_candidates.py`) tells the two cases apart.
 - `notes`: one line from the verifier, the fact that decided the verdict.
-- `copies`: other countries or cities of the same role found in the same run, already folded into this card.
+- `copies`: other links (another country or city, or another source) of the same role found in the same run, already
+  folded into this card; every folded link is kept, with its `pais` and `local` when it has them.
 - `restricao`: never empty, never `-`. One line, in the profile's summary language (rules.md → Targeting →
   Summary language), saying, from the text, (1) visa or sponsorship, (2) whether the candidate must already
   live or be authorized to work in the country, (3) whether they must be in or near a city, plus a time-zone
