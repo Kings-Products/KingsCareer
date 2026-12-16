@@ -16,6 +16,8 @@ since.txt          the window, written right after the folder is created
 scripts/           script-results.json from the runner, no-text.tsv
 groups/            one <group>.md per sweeper, its <group>.sources.json result and its <group>.done
 cards/             one JSON per posting (format: scripts/notion/card-format.md)
+rejected/          one <group>.tsv per sweeper: the postings it opened and dropped, with the reason
+cards-rejected/    cards the verifier skipped, after they were filed in the profile's rejected.md
 verify/            one list per verifier, with its .done
 known-by-link.tsv  cards dropped because the link is already a page
 held.tsv           cards the create script refused, with the reason
@@ -30,10 +32,11 @@ held.tsv           cards the create script refused, with the reason
 | 2 | Scripted sources | `scripts/sources_run.py run` (a Notion sources database: `scripts/notion/sources.py run`), then `scripts/notion/script_cards.py <run>` | the index's **Scripted sources** | `scripts/script-results.json`, cards, `known-by-link.tsv`, `scripts/no-text.tsv` |
 | 3 | Sweep | `source-sweeper` agents, in parallel (groups and waves: SKILL §3) | | cards; per group `.sources.json`, then `.done` |
 | 4 | Re-route | one more browser sweeper | | cards for the sources and links a sweeper without the browser could not read |
-| 5 | Candidates | `scripts/notion/sweep_candidates.py <run>` | `notion` pipeline | each card's `candidates`; same-link cards deleted and listed in `known-by-link.tsv` |
+| 5 | Held roles, then candidates | `scripts/notion/carry_held.py <run>`, then `scripts/notion/sweep_candidates.py <run>` | `notion` pipeline | cards the previous run held or failed to record, back in `cards/`; each card's `candidates`; same-link cards deleted and listed in `known-by-link.tsv` |
 | 6 | Mode and level | `scripts/notion/mode_level.py <run>` | | `modelo`, `senioridade` when the text states them; the rest in `hint` |
 | 7 | Fold and refine | `scripts/notion/fold_cards.py <run>`, then `refine_cards.py <run>` | cards with `"aggregator": true` | folded copies, `cards-known/`, `cards-not-target/`, `cards-suspect/` |
-| 8 | Verify by text | [`sweep-verifier`](../../agents/sweep-verifier.md) | every card that has `candidates` | `verdict`, `merge_into`, `previous`, the employer named; `verify/<list>.done` |
+| 8 | Verify by text | [`sweep-verifier`](../../agents/sweep-verifier.md) | every card that has `candidates` | `verdict`, `merge_into`, `reason`, `previous`, the employer named; `verify/<list>.done` |
+| 8b | File the rejected | `scripts/rejected.py collect <run>` | any pipeline | rows in the profile's `rejected.md`; `cards-rejected/` |
 | 9 | Enrich | `opportunity-analyst` in card mode, in parallel, one card each | every `new` card | the "enriched" fields of the card |
 | 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; `created` in each card; `held.tsv` |
 | 11 | Report, record, hand off | the session | | SKILL §5 and §6 |
@@ -47,7 +50,7 @@ pipeline the same order holds with what the format has:
 | 2 | The runner's `--known <pipeline file>` leaves out links already in the pipeline; `scripts/mode_level.py` and `scripts/target_rule.py filter` run on `script-results.json` (SKILL §2b). The session writes the matches as cards in the same shape |
 | 5 | `scripts/known_links.py` per link; the session looks up each remaining card's company and role in the Opportunities and Applications tables and writes the matches in `candidates` |
 | 6, 7 | `mode_level.py` and `fold_cards.py` are Notion scripts: the verifier and the analyst fill the mode and level, and merge copies |
-| 8 | Same agent, same rules, compared with the pipeline's rows |
+| 8, 8b | Same agent, same rules, compared with the pipeline's rows; the same `rejected.py collect <run>` |
 | 9 | An agent fills the card's fields; there is no page to write |
 | 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5) |
 
@@ -57,6 +60,20 @@ The script **points**, the verifier **decides**: the script's candidates are pos
 company+role matches; the verifier reads the texts. The rules (a posting's own id, never the company
 name alone; one role per posting date; copies per country are one role) are SKILL §4 and the verifier's
 agent file, once each.
+
+## Rejected postings
+
+A source lists the same old posting every day. What a run reads and drops goes to one markdown table,
+`rejected.md` in the profile folder, with the reason ([`rejected.py`](scripts/rejected.py)):
+
+| Reason | Next runs |
+|---|---|
+| `old`, `closed`, `not-target`, `evergreen` | Never read again: `script_cards.py` leaves it out and the known-link command answers `KNOWN … (rejected on …)` |
+| `blocked`, `login`, `unreadable` | Read again; given up after failing on 5 different days, and `collect` prints it for the report |
+
+It is markdown with every pipeline format, Notion included: it is the sweep's memory, not a list anyone works
+through. Who wants it in a database copies it there; the scripts read the file. Deleting a row has its posting
+judged again, and a change of **Target terms** calls for deleting the `not-target` rows.
 
 ## Checkpoints and resume
 

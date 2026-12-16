@@ -44,10 +44,14 @@ of the Opportunities and Applications tables: read the row and open its link for
    it from the posting's text, and its `title` becomes `<Company> → <Role>` with the role as the posting
    writes it, never a URL slug. The text names no employer → leave `empresa` empty: the create script
    holds the card back, and the report says so. Never guess a company from the aggregator.
-8. A role that is clearly not the profile's target (the caller's `TARGET`, when given) → `skip` and the
-   reason in `notes`. When unsure, keep it: the user decides.
+8. A posting not worth recording → `skip`, the fact in `notes` and one of these words in `reason`:
+   `not-target` (clearly not the caller's `TARGET`), `old` (older than the caller's window), `closed`,
+   `evergreen` (an ad with no date that is always open), or, when you could not read what decides it,
+   `blocked` (429, 403, a challenge), `login`, `unreadable`. **Leave the file where it is**:
+   `rejected.py collect` files it, so the first four are never read again and the others come back next run.
+   A refusal is never `old` or `closed`. When unsure, keep the card: the user decides.
 
-Write `verdict`, `merge_into`, `previous` and `copies` into the card, keep every other field, and note
+Write `verdict`, `reason`, `merge_into`, `previous` and `copies` into the card, keep every other field, and note
 in `notes` the one fact that decided it (the posting id, the duty list, the date).
 
 ## Output

@@ -17,6 +17,11 @@ caller decides; you report.
   eligibility). It comes from the profile; never apply a role of your own
 - `KNOWN` (optional) — a command that answers `KNOWN` or `NEW` for each link (the caller's
   pipeline check). Not given → every link is `NEW`; the caller dedupes
+- `REJECTED` (optional) — a file to write, `<run>/rejected/<group>.tsv`: one line per posting you **opened** and
+  did not card, `reason<TAB>link<TAB>title<TAB>source`, so the next run does not read it again. Reasons: `old`,
+  `closed`, `not-target`, `evergreen`; or, when it could not be read, `blocked` (429, 403, a challenge), `login`,
+  `unreadable`: those come back next run, so a refusal is never written as `old` or `closed`. A title dropped
+  from the list without opening it needs no line
 - `SINCE` — only roles posted or updated after this date matter
 - `RESUME` (optional, per source) — `RESUME: <partial.resume>` for a source whose script stopped midway
   after reading part of it. Continue from that point and never read the earlier part again; the roles

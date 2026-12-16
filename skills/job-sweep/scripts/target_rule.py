@@ -7,6 +7,7 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 | Ambiguous terms     | `SWIFT: ios, mobile, app`   an upper-case term that only counts with one of these words |
 | Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks (default with target terms), `no` skips them |
 | Summary language    | `English`                   language of the cards' overview and restriction lines |
+| Freshness           | `60 days`                   oldest posting worth recording (also read from `sources.md`; 60 when unset) |
 | Country aliases     | `USA, US -> United States; UK -> United Kingdom`   spellings folded into one Country option |
 
 A term matches as a whole word, case-insensitive; a space or hyphen inside it matches either.
@@ -18,7 +19,7 @@ Without Notion, the same rows filter a sweep's script results:
 drops every job whose title is not the target (`is_target_role`) and lists the dropped titles under the source's
 `not_target`; the file keeps its shape. Python 3.9+, standard library only.
 """
-import json, os, re, sys
+import datetime, json, os, re, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "notion"))
 from career_profile import profile_dir  # noqa: E402
@@ -37,7 +38,7 @@ DEFAULT_ALIASES = {"USA": "United States", "US": "United States", "U.S.": "Unite
                    "Great Britain": "United Kingdom"}
 LABELS = {"target terms": "include", "other-stack terms": "other", "excluded terms": "exclude",
           "ambiguous terms": "ambiguous", "development roles only": "dev_only", "summary language": "language",
-          "country aliases": "aliases"}
+          "country aliases": "aliases", "freshness": "freshness"}
 
 
 def term_rx(term, flags=re.I):
@@ -79,6 +80,8 @@ class Target:
         # The role-word checks are for a stack target: with nothing configured nothing is dropped.
         self.dev_only = rows["dev_only"].lower() == "yes" if "dev_only" in rows else bool(self.include)
         self.language = rows.get("language", "English")
+        age = re.search(r"(\d+)\s*(month|week)?", rows.get("freshness", ""), re.I)
+        self.max_age = int(age.group(1)) * {"month": 30, "week": 7}.get((age.group(2) or "").lower(), 1) if age else 60
         self.ambiguous = {}
         for part in re.split(r";", rows.get("ambiguous", "").replace("`", "")):
             term, _, words = part.partition(":")
@@ -92,6 +95,11 @@ class Target:
                 for alias in _terms(names):
                     if to.strip():
                         self.aliases[alias] = to.strip()
+
+    def too_old(self, date, today):
+        """A posting published more than `max_age` days before `today` (ISO dates); one with no date is not."""
+        return bool(re.match(r"\d{4}-\d{2}-\d{2}", str(date or ""))) and str(date)[:10] < (datetime.date.fromisoformat(today)
+                                               - datetime.timedelta(days=self.max_age)).isoformat()
 
     def has_target_term(self, text):
         return any_term(self.include, text)
@@ -126,6 +134,8 @@ WARNED = set()
 def load():
     path = os.path.join(profile_dir(), "rules.md")
     rows = read_rows(path)
+    if "freshness" not in rows:
+        rows.update({k: v for k, v in read_rows(os.path.join(profile_dir(), "sources.md")).items() if k == "freshness"})
     missing = [label.title() for label, key in (("target terms", "include"), ("other-stack terms", "other"),
                                                   ("excluded terms", "exclude")) if key not in rows]
     if "include" not in rows and path not in WARNED:
