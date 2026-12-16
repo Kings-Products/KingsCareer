@@ -32,11 +32,15 @@ def link_key(url):
         m = re.search(pattern, url)
         if m:
             return m.group(1)
+    url, _, fragment = url.partition("#")
     base, _, rest = url.partition("?")
-    base = re.sub(r"#.*$", "", base).rstrip("/").lower()
-    query = sorted((k.lower(), v.lower()) for k, v in parse_qsl(re.sub(r"#.*$", "", rest), keep_blank_values=True)
-                   if not is_tracking(k))
-    return base + ("?" + urlencode(query) if query else "")
+    base = base.rstrip("/").lower()
+    query = sorted((k.lower(), v.lower()) for k, v in parse_qsl(rest, keep_blank_values=True) if not is_tracking(k))
+    # A single-page portal keeps the job after the hash (`#/jobs/33712895?jobtitle=…`): that part names the posting.
+    # Any other fragment (`#apply`, `#:~:text=…`) only points to a place in the page.
+    route = fragment.partition("?")[0].rstrip("/").lower()
+    job = "#" + route if re.search(r"\d{4,}", route) and not route.startswith(":~:") else ""
+    return base + ("?" + urlencode(query) if query else "") + job
 
 
 def company_key(title, empresa=""):

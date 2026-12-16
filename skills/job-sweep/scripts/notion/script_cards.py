@@ -26,8 +26,8 @@ from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from career_profile import schema  # noqa: E402  first: it puts the folder of target_rule on the path
 import target_rule  # noqa: E402
-from career_profile import schema  # noqa: E402
 FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetch_posting.py")
 
 
