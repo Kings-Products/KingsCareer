@@ -1,4 +1,5 @@
 import contextlib, io, unittest
+from unittest import mock
 
 from notion_support import ProfileCase
 
@@ -65,6 +66,13 @@ class DedupeTest(ProfileCase):
 
     def test_unnamed_company_keys_follow_the_not_recorded_text(self):
         self.assertEqual(sweep_candidates.unnamed_keys(), {"not recorded", ""})
+
+    def test_a_generic_word_before_the_placeholder_still_names_no_company(self):
+        with mock.patch.object(sweep_candidates, "UNNAMED", {"nao informada", "n o informada", ""}):
+            for name in ("", "Não informada", "Empresa não informada", "Cliente não informado (via Ana)", "Confidencial"):
+                self.assertTrue(sweep_candidates.is_unnamed(company_key(f"{name} → iOS Developer")), name)
+            for name in ("Acme", "Acme (staffing; cliente não informado)", "Cliente Feliz", "日本の会社"):
+                self.assertFalse(sweep_candidates.is_unnamed(company_key(f"{name} → iOS Developer")), name)
 
 
 if __name__ == "__main__":

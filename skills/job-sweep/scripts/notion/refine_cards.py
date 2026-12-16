@@ -8,19 +8,20 @@ Usage: refine_cards.py <run dir> [--dry-run]      (only cards with "aggregator":
      terms. QA/testing, IT support, management, sales and other-stack-only titles move to
      <run>/cards-not-target/.
   2. Company names: "Acme", "Acme Inc." and "Acme, Inc." are one employer; cards are folded again by the
-     cleaned company + the role without place words (as fold_cards.py does).
+     cleaned company + the role without place words (as fold_cards.py does). A card with no company is
+     skipped here: only step 3 can fold it.
   3. Same text: one description re-posted under other titles or company names (staffing reposts) is one
      posting; the copies join the first card's `copies`.
   4. Job farms: an employer with many cards whose titles carry a salary ("$1,600 a month") or that posts the
      same template everywhere moves to <run>/cards-suspect/, listed in suspect.tsv for the user to look at.
 Moved cards are never deleted. Prints the count of each step.
 """
-import collections, glob, hashlib, json, os, re, shutil, sys, unicodedata
+import collections, glob, json, os, re, shutil, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import profile_dir  # noqa: F401,E402
 from notion_schema import normalize_card  # noqa: E402
-from fold_cards import place_free  # noqa: E402
+from fold_cards import company as named_company, log_folds, place_free, text_key  # noqa: E402
 import target_rule  # noqa: E402
 
 SALARY = re.compile(r"[$€£][\d.,]+\s*(?:k\s*)?(?:a|per|/)\s*(?:month|year|hour|mês|ano)", re.I)
@@ -37,13 +38,13 @@ def company(card):
     return re.sub(r"\s+", " ", SUFFIX.sub(" ", name)).strip()
 
 
+def company_role(card):
+    """None (never folded by this key) for a card that names no company: its title is any employer's role."""
+    return (company(card), fold(place_free(card))) if named_company(card) is not None and company(card) else None
+
+
 def role(card):
     return card["title"].split("→", 1)[-1]
-
-
-def text_key(card):
-    words = re.findall(r"[a-z0-9]+", fold(card.get("description")))
-    return hashlib.sha1(" ".join(words[:400]).encode()).hexdigest() if len(words) >= 60 else None
 
 
 def move(run, path, folder, dry):
@@ -76,7 +77,7 @@ def main():
             counts["not-target"] += 1
             move(run, path, "cards-not-target", dry)
 
-    for name, key in (("same-company", lambda c: (company(c), fold(place_free(c)))), ("same-text", text_key)):
+    for name, key in (("same-company", company_role), ("same-text", text_key)):
         groups, order = collections.defaultdict(list), []
         for item in kept:
             k = key(item[1])
@@ -93,6 +94,8 @@ def main():
                 absorb(card, other)
                 counts[name] += 1
                 move(run, other_path, "cards-folded", dry)
+                if not dry:
+                    log_folds(run, [(other_path, path, name)])
             kept.append((path, card))
 
     by_company = collections.defaultdict(list)
@@ -100,6 +103,8 @@ def main():
         by_company[company(item[1])].append(item)
     suspect = []
     for name, items in by_company.items():
+        if not name:
+            continue  # unrelated employers, not one with many postings
         salary = sum(bool(SALARY.search(role(c))) for _, c in items)
         if salary and (salary >= 2 or len(items) >= 5):
             suspect.append((name, len(items), salary))

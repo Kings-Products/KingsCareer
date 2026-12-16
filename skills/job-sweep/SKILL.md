@@ -179,6 +179,14 @@ to the work (a few minutes past what it should take), never one fixed long sleep
 (`pgrep -f <script>`, `ps | grep`): the waiting loop's own command line holds the script's name, so it
 matches itself and waits until its timeout, long after the work ended.
 
+**Every sweeper has a deadline: 45 minutes from its launch** (the profile may set another). Write the hour it
+ends into the prompt, with "hand back what you have by then, unread boards as `partial`". With the wave, start a
+timer in the background that ends at the deadline (a `sleep`), so something wakes the session. A sweeper still
+out when it rings gets one message to hand back now; five minutes later it is stopped, with the commands it left
+running, its cards already on disk are taken as they are and its sources are `partial`. The merge (step 4)
+starts only when no sweeper is out: **never write the report while one is still working**, because its cards
+would miss the run and the unfinished agent keeps the whole run open.
+
 **A blocked action never stops the sweep.** When a tool call is refused, or the permission check can't be
 done (an unattended run has no one to approve it), the sweeper and the session don't retry it in a loop, ask
 or stop: the source or step is reported as `blocked` with the tool and how many calls were refused, and the run
