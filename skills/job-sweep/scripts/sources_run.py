@@ -54,7 +54,11 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          source-check's "Repair the scripts" — and loses it when the script reads well again.
          --no-playwright (or KINGS_PLAYWRIGHT=off) never uses Playwright, installed or not.
          --only runs just those sources, to confirm a repair; with --accept, what they answer is the new
-         normal (the site really has fewer openings now), so it isn't a suspect again.
+         normal (the site really has fewer openings now), so it isn't a suspect again. An answer of 0 is accepted
+         only with --proof "<what the site itself shows>" (and --only with that one source).
+         A board that reads 0 openings with no such proof is "unconfirmed": after EMPTY_DAYS days it enters the
+         repair queue (kind "empty", at most EMPTY_PER_RUN new ones per run) to be looked at once. Every such board
+         is named in <out>/empty.tsv. A proof holds for PROOF_DAYS days, or until the board lists a job.
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
          approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
@@ -111,6 +115,8 @@ USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
 # An empty board is normal for a small company; these say when fewer openings look like a changed page.
 EMPTY_AFTER = 5
 DROP_AFTER, DROP_TO = 20, 0.3
+# A board that never read an opening looks healthy forever: it is confirmed once by hand, a few per run.
+EMPTY_DAYS, EMPTY_PER_RUN, PROOF_DAYS = 3, 5, 60
 
 
 def normalize(link):
@@ -448,21 +454,43 @@ def suspicion(total, last):
     return None
 
 
+def days_since(date):
+    return (datetime.date.today() - datetime.date.fromisoformat(date)).days
+
+
+def zero_entry(last, proof, today):
+    """What the health file keeps of a board that read 0 openings: since when, and the proof that it is true."""
+    if proof:
+        return {"zero_since": last.get("zero_since", today), "proof": proof, "proof_on": today}
+    kept = {"zero_since": last.get("zero_since", today)}
+    if last.get("proof_on") and days_since(last["proof_on"]) < PROOF_DAYS:
+        kept.update(proof=last["proof"], proof_on=last["proof_on"])
+    return kept
+
+
 def update_health(results, opts):
     """Marks the suspects, keeps each source's last good total, and fills the repair queue."""
     today = datetime.date.today().isoformat()
     health = load_json(opts.health, {})
+    queued = 0
     for r in results:
         if "skipped" in r or "pending-approval" in r or "paused" in r:
             continue
         last = health.get(r["id"], {})
         if "error" not in r:
-            why = None if opts.accept else suspicion(r["total"], last.get("total", 0))
+            accepted = opts.accept and (r["total"] or opts.proof)
+            why = None if accepted else suspicion(r["total"], last.get("total", 0))
             if why:
                 r["suspect"] = why
         problem = r.get("error") or r.get("suspect")
         if not problem:
-            health[r["id"]] = {"name": r["name"], "total": r["total"], "ok": today}
+            entry = {"name": r["name"], "total": r["total"], "ok": today}
+            if not r["total"]:
+                entry.update(zero_entry(last, opts.proof, today))
+                r["zero_since"] = entry["zero_since"]
+                if "proof" not in entry:
+                    r["unconfirmed"] = True
+            health[r["id"]] = entry
         if not opts.repair:
             continue
         path = os.path.join(opts.repair, r["id"] + ".json")
@@ -474,6 +502,14 @@ def update_health(results, opts):
             # A source given up on waits in failed/ for the user, not in the queue again.
             if not os.path.exists(os.path.join(opts.repair, "failed", r["id"] + ".json")):
                 save_json(path, entry)
+        elif r.get("unconfirmed"):
+            # Stays queued until someone looks at the site: reading 0 again proves nothing.
+            waiting = os.path.exists(path) or os.path.exists(os.path.join(opts.repair, "failed", r["id"] + ".json"))
+            if not waiting and queued < EMPTY_PER_RUN and days_since(r["zero_since"]) >= EMPTY_DAYS:
+                queued += 1
+                save_json(path, {"since": today, "attempts": 0, "id": r["id"], "name": r["name"], "url": r["url"],
+                                 "problem": "0 openings since %s, never confirmed on the site" % r["zero_since"],
+                                 "kind": "empty", "seen": today})
         else:
             for done in (path, os.path.join(opts.repair, "failed", r["id"] + ".json")):
                 if os.path.exists(done):
@@ -483,6 +519,9 @@ def update_health(results, opts):
 
 
 def run(opts):
+    if opts.proof and not (opts.accept and opts.only and len(opts.only) == 1):
+        print("--proof goes with --accept and --only <one source>", file=sys.stderr)
+        sys.exit(2)
     index = [s for s in load_index(opts.scripts) if s.get("active", True)]
     if opts.only:
         index = [s for s in index if s["id"] in opts.only]
@@ -539,7 +578,9 @@ def run(opts):
     again = [s for s in index if s["id"] in failed]
     if again:
         time.sleep(RETRY_PAUSE)
-        retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
+        # A lane keeps its one-at-a-time rule here too: its tenants have a host each but share one infrastructure.
+        retried = {r["id"]: r for r in by_site(again, lambda s: cluster(s) if s in lane else host(s), RETRY_WORKERS,
+                                               lambda s: one(s, failed[s["id"]]))}
         results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried
                    else r for r in results]
     results += skipped + waiting
@@ -554,6 +595,10 @@ def run(opts):
     paused = [r for r in results if "paused" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
     empty = [r for r in results if "total" in r and not r["total"] and "suspect" not in r and "paused" not in r]
+    unconfirmed = [r for r in empty if r.get("unconfirmed")]
+    with open(os.path.join(opts.out, "empty.tsv"), "w", encoding="utf-8") as f:
+        f.writelines("%s\t%s\t%s\t%s\n" % (r["name"], r["url"], r.get("zero_since", ""),
+                                           "unconfirmed" if r.get("unconfirmed") else "confirmed") for r in empty)
     not_ok = {r["id"] for r in failed + suspect + skipped + pending + incomplete + paused}
     print("%d sources by script: %d ok (%d on the second try), %d failed, %d suspect, %d skipped (no Playwright), "
           "%d pending approval, %d incomplete, %d paused (LinkedIn), %d with an empty board; %d matching jobs (%d more already in the "
@@ -561,6 +606,9 @@ def run(opts):
           % (len(results), len(results) - len(not_ok), len(recovered), len(failed), len(suspect), len(skipped),
              len(pending), len(incomplete), len(paused), len(empty), sum(len(r.get("jobs", [])) for r in results),
              sum(r.get("known", 0) for r in results), os.path.join(opts.out, "script-results.json")))
+    if unconfirmed:
+        print("%d empty boards nobody confirmed on the site yet, named in empty.tsv: %s%s"
+              % (len(unconfirmed), ", ".join(r["name"] for r in unconfirmed[:15]), "…" if len(unconfirmed) > 15 else ""))
     if partial:
         print("%d failed sources read partway: their jobs so far are kept, an agent continues from where each stopped"
               % len(partial))
@@ -737,6 +785,7 @@ def main():
     r.add_argument("--no-playwright", action="store_true")
     r.add_argument("--only", nargs="*")
     r.add_argument("--accept", action="store_true")
+    r.add_argument("--proof", default="")
     r.set_defaults(go=run)
     s = sub.add_parser("set")
     s.add_argument("--scripts", required=True)

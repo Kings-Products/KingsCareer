@@ -125,6 +125,8 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
   repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:
   the jobs it read before the refusal are cards, and the report lists the source as *LinkedIn paused*.
+- A source marked `unconfirmed` read 0 openings and nobody has checked that on the site: the runner names them
+  (`scripts/empty.tsv`) and queues a few per run for `source-check`. No agent reads them in the sweep.
 - A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
   browser sweepers, as a source without a script. It is not a problem and isn't reported as one.
 
@@ -160,7 +162,10 @@ their own, so a login problem doesn't stall the rest.
 gets **its own group and its own agent**, in parallel with the other browser agents, each in its own
 tab — two such sources of one site (a job search and a feed) are two agents, never one, running **at the same time**
 in the same logged-in profile. They don't depend on the scripts: start them while the runner (step 2b) is still
-reading, so a site's script and its browser agents read side by side. Before the
+reading, so a site's script and its browser agents read side by side. **The exception is Workday and
+Eightfold**: all their boards share a few servers that refuse parallel requests from one machine, so a sweeper that
+reads them starts only after the runner ended (`scripts/script-results.json` exists), and they all go to **one**
+sweeper, one board at a time, never split between two. Before the
 browser batch, the anchor tab goes in **the browser profile logged in to the site**:
 `list_connected_browsers`, `select_browser` on the one where the site's signed-in page opens signed in
 (the source's notes may name it), and only then `tabs_context_mcp`. Pass no assumption about the login
@@ -259,6 +264,7 @@ Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` 
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Scripts awaiting approval: <name> — new | changed (read by an agent today; the user reviews it with `pending` / `show` / `approve`)
+Empty boards not confirmed: <n> — <the names the runner printed>
 Recovered on the second try: <name> — <the first try's error> (the runner prints it as RECOVERED; a source that recovers often is worth a look)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
