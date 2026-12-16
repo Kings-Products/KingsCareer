@@ -150,6 +150,7 @@ TERMS:     <search terms>
 TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>
+REJECTED:  <run>/rejected/<group>.tsv
 ```
 
 Sources that need the user's logged-in browser (talent platforms, paid lists) go in a group of
@@ -232,7 +233,7 @@ markdown one.
 
 **Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
-`sweep_candidates.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
+`sweep_candidates.py`, `carry_held.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
 `create_opportunities.py`) and the Notion client they share, plus `sources.py` for sources kept in a Notion
 database (pull to the markdown page, push, run the scripts). Three ways to use them:
 
@@ -254,6 +255,7 @@ New and relevant: <n>
 For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
+Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Scripts awaiting approval: <name> — new | changed (read by an agent today; the user reviews it with `pending` / `show` / `approve`)
@@ -269,6 +271,10 @@ records it before the next run. A script to repair goes to `source-check` → **
 (§4c): right after the sweep when the profile schedules it, otherwise offer it in the report. A profile with a **Sweep reports folder** gets the report written
 there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
 is the unit a stopped run resumes from.
+
+**Remember what was rejected.** `python3 -I scripts/rejected.py collect <run>`, once the verifiers are in, files
+every posting the run read and dropped in the profile's `rejected.md`, with the reason, so no later run reads it
+again ([`pipeline-order.md`](pipeline-order.md), "Rejected postings"). Never in Notion, whatever the pipeline.
 
 **Remember what was found.** In a markdown pipeline, every card reported as new or for the user is
 recorded in the **Opportunities** table (`pipeline-keeper`, `EVENT: opportunity`, status `open`,

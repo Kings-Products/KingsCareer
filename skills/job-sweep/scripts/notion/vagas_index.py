@@ -7,7 +7,8 @@
                             local, or same company + role)
   vagas_index.py --known <link> [<link> ...]
                             offline, link only: prints "KNOWN <link> <title>" for each link whose key is already the
-                            Link or Post of a page, "NEW <link>" otherwise. A sweeper runs it before fetching a
+                            Link or Post of a page, or that an earlier run read and rejected (rejected.py),
+                            "NEW <link>" otherwise. A sweeper runs it before fetching a
                             posting's text, so a posting already in Notion costs nothing
   vagas_index.py --check <title> <link> [country] [local]
                             offline lookup in the written index: prints "DUPLICATE <title>" (exit 1) or "NEW" (exit 0)
@@ -22,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import data_source, profile_dir, schema  # noqa: E402
 from link_keys import company_key, link_key, role_key  # noqa: E402,F401  (other scripts import them from here)
+from rejected import ledger  # noqa: E402
 
 
 def out_path():
@@ -137,9 +139,10 @@ def known_links():
 
 
 def known(links):
-    pages = known_links()
+    pages, rejected = known_links(), ledger()
     for link in links:
-        title = pages.get(link_key(link))
+        key = link_key(link)
+        title = pages.get(key) or ("(rejected on %s: %s)" % rejected[key] if key in rejected else None)
         print(f"KNOWN {link} {title}" if title else f"NEW {link}")
 
 

@@ -10,7 +10,8 @@ posting's literal text from fetch_posting.py. A company board names the company;
 leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
 as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
 is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
-target_rule.py) is dropped here, as a sweeper would.
+target_rule.py) is dropped here, as a sweeper would. A link an earlier run rejected (rejected.py) is only counted,
+and a posting older than the profile's Freshness is filed there as `old`, with no card.
 Prints the counts.
 """
 import concurrent.futures
@@ -27,6 +28,7 @@ from urllib.parse import urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from career_profile import schema  # noqa: E402  first: it puts the folder of target_rule on the path
+import rejected  # noqa: E402
 import target_rule  # noqa: E402
 FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetch_posting.py")
 
@@ -95,14 +97,26 @@ def main():
     other = [(r, j) for r, j in jobs if target.other_stack_only(j["title"])]
     jobs = [(r, j) for r, j in jobs if (r, j) not in other]
     seen = known([j["link"] for _, j in jobs]) if jobs else set()
+
+    def drop(source, job):
+        """Whether the job needs no reading: rejected on an earlier run, or too old by the list's own date."""
+        if rejected.link_key(job["link"]) in ledger:
+            counts["rejected"] += 1
+            return True
+        if target.too_old(job.get("date"), day):
+            old.append(("old", job["link"], job["title"], source["name"]))
+            return True
+        return False
+
     os.makedirs(os.path.join(run, "cards"), exist_ok=True)
-    counts = {"matching": len(jobs) + len(other), "other_stack": len(other), "known": 0, "cards": 0, "no_text": 0}
+    counts = {"matching": len(jobs) + len(other), "other_stack": len(other), "known": 0, "rejected": 0, "old": 0, "cards": 0, "no_text": 0}
+    day, ledger, old = rejected.run_date(run), rejected.ledger(), []
     with open(os.path.join(run, "known-by-link.tsv"), "a") as known_log:
         for source, job in jobs:
-            if job["link"] in seen:
+            if job["link"] in seen and rejected.link_key(job["link"]) not in ledger:
                 known_log.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
                 counts["known"] += 1
-    todo = [(s, j) for s, j in jobs if j["link"] not in seen]
+    todo = [(s, j) for s, j in jobs if not drop(s, j) and j["link"] not in seen]
     texts = fetch_all(list(dict.fromkeys(j["link"] for _, j in todo)))
     with open(os.path.join(run, "scripts", "no-text.tsv"), "w") as no_text:
         for source, job in todo:
@@ -110,6 +124,9 @@ def main():
             if not posting:
                 no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
                 counts["no_text"] += 1
+                continue
+            if target.too_old(posting.get("posted_at"), day):
+                old.append(("old", job["link"], job["title"], source["name"]))
                 continue
             board = source.get("type") == names.option("type", "board")
             # A job board that lists many employers names each one in the job's own "company" field.
@@ -126,8 +143,10 @@ def main():
                 card["aggregator"] = True
             json.dump(card, open(os.path.join(run, "cards", card["slug"] + ".json"), "w"), ensure_ascii=False, indent=1)
             counts["cards"] += 1
+    rejected.record(old, day)
+    counts["old"] = len(old)
     print(f"{counts['matching']} matching jobs from scripts: {counts['other_stack']} another stack only, "
-          f"{counts['known']} already in Notion, "
+          f"{counts['known']} already in Notion, {counts['rejected']} rejected on an earlier run, {counts['old']} too old, "
           f"{counts['cards']} cards written, {counts['no_text']} without text (scripts/no-text.tsv)")
 
 
