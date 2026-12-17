@@ -241,6 +241,7 @@ other way round.
 ## 5. Report
 
 ```
+Sources read: <read>/<active>   (active sources whose last run is this run's date)
 New and relevant: <n>
   <company> — <role> | <location / eligibility> | <pay> | <posted> | <source> | <link>
 For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
@@ -258,7 +259,9 @@ the profile has one), and note sources whose access changed (a URL that moved, a
 failing) right there — the next run depends on it. A source a sweeper couldn't read (empty without
 a browser, blocked, moved) goes to `source-check`, which finds the cheapest way to read it and
 records it before the next run. A script to repair goes to `source-check` → **Repair the scripts**
-(§4c): right after the sweep when the profile schedules it, otherwise offer it in the report. A profile with a **Sweep reports folder** gets the report written
+(§4c): right after the sweep when the profile schedules it, otherwise offer it in the report. The report's first line comes from the page once the last runs are written (after the pull, when the
+profile has one): `python3 -I scripts/sources_read.py <run date> <sources page>`, with `--active-col` and
+`--last-run-col` when the page names those columns in another language. A profile with a **Sweep reports folder** gets the report written
 there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
 is the unit a stopped run resumes from.
 
