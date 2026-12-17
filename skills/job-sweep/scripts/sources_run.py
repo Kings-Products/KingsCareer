@@ -203,12 +203,12 @@ def ats_boards(code):
     """The board URLs of a script made only of `ats_list <URL>` lines; None when it is any other code.
     Raises ValueError for an `ats_list` line whose argument is not a single http(s) URL, so nothing that
     could become an option or a second argument ever reaches the reader."""
-    lines = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
-    if not lines or not all(l.split(None, 1)[0] == "ats_list" for l in lines):
+    lines = [line.strip() for line in code.splitlines() if line.strip() and not line.strip().startswith("#")]
+    if not lines or not all(line.split(None, 1)[0] == "ats_list" for line in lines):
         return None
     boards = []
-    for l in lines:
-        arg = l[len("ats_list"):].strip()
+    for line in lines:
+        arg = line[len("ats_list"):].strip()
         if not BOARD_URL.fullmatch(arg):
             raise ValueError("ats_list takes one http(s) URL, got: %s" % arg[:80])
         boards.append(arg)
@@ -222,14 +222,14 @@ def linkedin_reads(code):
     """The (location, mode) of each line of a script made only of `linkedin_jobs` lines, which run the plugin's own
     LinkedIn reader; None when it is any other code. Raises ValueError for a line with anything else on it (another
     option, a second argument, a shell character), so nothing but a location text and a mode reaches the reader."""
-    lines = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
-    if not lines or not all(l.split(None, 1)[0] == "linkedin_jobs" for l in lines):
+    lines = [line.strip() for line in code.splitlines() if line.strip() and not line.strip().startswith("#")]
+    if not lines or not all(line.split(None, 1)[0] == "linkedin_jobs" for line in lines):
         return None
     reads = []
-    for l in lines:
-        found = LINKEDIN_LINE.fullmatch(l)
+    for line in lines:
+        found = LINKEDIN_LINE.fullmatch(line)
         if not found:
-            raise ValueError("linkedin_jobs takes only location=<text> and mode=<remote|hybrid|on-site|any>, got: %s" % l[:80])
+            raise ValueError("linkedin_jobs takes only location=<text> and mode=<remote|hybrid|on-site|any>, got: %s" % line[:80])
         reads.append((found.group("location") or "Worldwide", found.group("mode") or "remote"))
     return reads
 
@@ -760,9 +760,9 @@ def main():
             a.add_argument("ids", nargs="*")
             a.add_argument("--all", action="store_true")
         a.set_defaults(go=go)
-    l = sub.add_parser("list")
-    l.add_argument("--scripts", required=True)
-    l.set_defaults(go=list_scripts)
+    parser = sub.add_parser("list")
+    parser.add_argument("--scripts", required=True)
+    parser.set_defaults(go=list_scripts)
     opts = args.parse_args()
     opts.go(opts)
 

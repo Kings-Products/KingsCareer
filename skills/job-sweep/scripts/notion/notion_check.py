@@ -8,7 +8,8 @@ Usage: notion_check.py [opportunities|sources|applications ...]     (default: ev
 
 Exit 0 when everything configured matches, 1 otherwise. Optional databases without an id are skipped.
 """
-import os, sys
+import os
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import career_profile  # noqa: E402

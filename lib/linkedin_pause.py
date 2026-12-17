@@ -67,7 +67,7 @@ def read(path, today=None):
     except OSError:
         return None
     if lines and lines[0].strip() == today:
-        return today, " ".join(l.strip() for l in lines[1:] if l.strip())
+        return today, " ".join(line.strip() for line in lines[1:] if line.strip())
     return None
 
 

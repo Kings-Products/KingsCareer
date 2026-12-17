@@ -9,7 +9,8 @@ Order, first match wins:
 The value is the profile folder or its index (README.md, or any .md file inside the folder). Relative paths
 in a CLAUDE.md line are read from that file's folder. Never raises, never prints.
 """
-import os, re
+import os
+import re
 
 DEFAULT = "~/.kings-ai/career"
 _LINE = re.compile(r"^\s*(?:[-*]\s*)?`?CAREER_PROFILE(?:`:|:`|:)\s*(.+?)\s*$")

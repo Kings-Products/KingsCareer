@@ -1,5 +1,10 @@
 """Shared fixtures for the Notion script tests: a temporary profile and page builders. No network, no real profile."""
-import json, os, shutil, sys, tempfile, unittest
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "job-sweep", "scripts")
 NOTION = os.path.join(SCRIPTS, "notion")

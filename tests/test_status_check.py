@@ -6,13 +6,12 @@ import io
 import json
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from notion_support import ProfileCase, rt, select, title, url
+from notion_support import ProfileCase, select, title, url
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("status_check", ROOT / "skills" / "opportunity-log" / "scripts" / "status_check.py")

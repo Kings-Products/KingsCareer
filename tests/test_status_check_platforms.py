@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from test_status_check import REC, TODAY, answers, status_check, verdict
+from test_status_check import REC, TODAY, status_check, verdict
 
 
 def board(ids):

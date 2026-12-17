@@ -17,7 +17,7 @@ def files(*suffixes):
 def frontmatter(text):
     """The `key: value` lines between the first two `---` lines (no nesting needed here)."""
     m = re.match(r"---\n(.*?)\n---\n", text, re.S)
-    return dict(l.split(":", 1) for l in m.group(1).splitlines() if ":" in l and not l.startswith(" ")) if m else {}
+    return dict(line.split(":", 1) for line in m.group(1).splitlines() if ":" in line and not line.startswith(" ")) if m else {}
 
 
 def skill_names(root=ROOT):

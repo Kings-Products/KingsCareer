@@ -1,4 +1,7 @@
-import os, subprocess, sys, unittest
+import os
+import subprocess
+import sys
+import unittest
 from unittest import mock
 
 import notion_support  # noqa: F401  puts the Notion scripts on the path

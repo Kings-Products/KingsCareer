@@ -66,7 +66,7 @@ def fetch_all(links):
     """Texts by link; what fails the first time is tried once more, one request per site, after a pause."""
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         texts = dict(zip(links, pool.map(fetch_politely, links)))
-    missing = [l for l in links if not texts[l]]
+    missing = [link for link in links if not texts[link]]
     if missing:
         time.sleep(RETRY_PAUSE)
         global PER_SITE

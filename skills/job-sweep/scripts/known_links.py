@@ -11,7 +11,9 @@ in a row counts: the Link column, a note, an external id cell.
 
 Python 3.9+, standard library only.
 """
-import os, re, sys
+import os
+import re
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)

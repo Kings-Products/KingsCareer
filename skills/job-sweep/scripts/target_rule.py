@@ -18,7 +18,10 @@ Without Notion, the same rows filter a sweep's script results:
 drops every job whose title is not the target (`is_target_role`) and lists the dropped titles under the source's
 `not_target`; the file keeps its shape. Python 3.9+, standard library only.
 """
-import json, os, re, sys
+import json
+import os
+import re
+import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "notion"))
 from career_profile import profile_dir  # noqa: E402

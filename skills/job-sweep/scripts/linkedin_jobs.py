@@ -100,7 +100,9 @@ def parse(page, term, remote):
         m = re.search(r"urn:li:jobPosting:(\d+)", card)
         if not m:
             continue
-        pick = lambda pattern: clean((re.search(pattern, card, re.S) or [None, ""])[1])
+        def pick(pattern):
+            return clean((re.search(pattern, card, re.S) or [None, ""])[1])
+
         jobs.append({"title": pick(r'base-search-card__title">(.*?)</h3>'),
                      "company": pick(r'base-search-card__subtitle">(.*?)</h4>'),
                      "link": "https://www.linkedin.com/jobs/view/%s/" % m.group(1),

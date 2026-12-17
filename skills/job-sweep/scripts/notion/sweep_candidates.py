@@ -18,7 +18,14 @@ created on the run's date can absorb the card (a country copy to merge), and an 
 The posting texts of existing pages are fetched once, in parallel, before the comparison (a first pass only
 collects which pages it will need), and cached in <run>/bodies/.
 """
-import collections, glob, json, os, re, subprocess, sys, unicodedata
+import collections
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,7 +79,7 @@ def similar(a, b):
 
 def lines(text):
     """The posting's own sentences, normalized, without the short ones that every posting shares."""
-    return {re.sub(r"[^a-z0-9áéíóúâêôãõç]+", " ", l.lower()).strip() for l in (text or "").splitlines() if len(l.strip()) > 40}
+    return {re.sub(r"[^a-z0-9áéíóúâêôãõç]+", " ", line.lower()).strip() for line in (text or "").splitlines() if len(line.strip()) > 40}
 
 
 def same_text(a, b):

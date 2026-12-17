@@ -4,7 +4,9 @@ Writes only when the KingsScript log folder already exists ($KINGS_HOME/logs, de
 in its own format: "[date time] [source #pid] message". Never creates the folder, never raises, never prints:
 a run is the same with or without it.
 """
-import datetime, os, time
+import datetime
+import os
+import time
 
 _DIR = os.path.join(os.path.expanduser(os.environ.get("KINGS_HOME") or "~/.kingsScripts"), "logs")
 

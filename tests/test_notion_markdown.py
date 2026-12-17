@@ -1,6 +1,11 @@
 """The markdown route: shared keys, the known-link command, the target filter on script results, and the
 template and skills that tell a person without Notion what to do."""
-import contextlib, io, json, os, re, unittest
+import contextlib
+import io
+import json
+import os
+import re
+import unittest
 
 from notion_support import ProfileCase
 

@@ -461,7 +461,7 @@ def cmd_check(args):
 
 def read_results(path):
     with open(path, encoding="utf-8") as f:
-        return [json.loads(l) for l in f if l.strip()]
+        return [json.loads(line) for line in f if line.strip()]
 
 
 def transition(record):

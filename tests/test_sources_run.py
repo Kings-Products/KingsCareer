@@ -7,7 +7,6 @@ import io
 import json
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -99,7 +98,7 @@ class Base(unittest.TestCase):
         if not os.path.exists(self.argv_log):
             return []
         with open(self.argv_log) as f:
-            return [json.loads(l) for l in f]
+            return [json.loads(line) for line in f]
 
 
 class ApprovalTests(Base):
@@ -342,7 +341,7 @@ class LinkedinReaderTests(Base):
         with tempfile.TemporaryDirectory() as scratch:
             env = sr.script_env(scratch, None, {"old": 5})
             sr.run_code("linkedin_jobs location=A\nlinkedin_jobs location=B\n", scratch, env, "t")
-        first, second = [l.strip() for l in open(self.argv_log)]
+        first, second = [line.strip() for line in open(self.argv_log)]
         self.assertEqual(json.loads(first), {"old": 5})
         self.assertEqual(json.loads(second), {"remote": None})
 

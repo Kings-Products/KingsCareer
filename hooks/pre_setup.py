@@ -11,7 +11,10 @@ not retried for a few minutes. The profile folder is found by lib/career_profile
   pre_setup.py           refresh now          pre_setup.py --clean   remove the copies
   pre_setup.py --path    print the cache folder
 """
-import json, os, sys, time
+import json
+import os
+import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lib"))

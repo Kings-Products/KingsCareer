@@ -1,6 +1,8 @@
 """One Notion API call through the `ntn` CLI, with a timeout, a pause between calls and retries on rate limits
 and server errors — inside Notion's limit of about 3 requests per second."""
-import json, subprocess, time
+import json
+import subprocess
+import time
 
 PAUSE = 0.4
 

@@ -1,4 +1,8 @@
-import importlib, os, sys, types, unittest
+import importlib
+import os
+import sys
+import types
+import unittest
 
 from notion_support import OPP_ID, ProfileCase
 

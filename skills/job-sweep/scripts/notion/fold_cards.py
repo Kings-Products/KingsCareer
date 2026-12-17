@@ -16,7 +16,14 @@ Opportunities table already has. Two rules, both on the company key + the role w
      `sweep-verifier` agent (it may be a country copy to merge).
 Nothing is deleted: moved cards stay readable.
 """
-import collections, glob, json, os, re, shutil, sys, unicodedata
+import collections
+import glob
+import json
+import os
+import re
+import shutil
+import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, role_key, run_date  # noqa: E402

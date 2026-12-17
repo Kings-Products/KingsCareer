@@ -93,7 +93,7 @@ class ScriptApprovalSetting(unittest.TestCase):
 
     def test_the_template_asks_by_default_and_the_flows_read_the_setting(self):
         rules = (ROOT / "profile-template/rules.md").read_text()
-        row = next(l for l in rules.split("\n") if l.startswith("| " + self.NAME))
+        row = next(line for line in rules.split("\n") if line.startswith("| " + self.NAME))
         self.assertIn("`ask` (default", row)
         for rel in ("skills/source-check/SKILL.md", "skills/job-sweep/script-contract.md"):
             text = " ".join((ROOT / rel).read_text().split())

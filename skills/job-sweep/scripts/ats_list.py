@@ -343,7 +343,7 @@ def traffit(host):
             total = int(m.group(1)) if m else None
         for j in items:
             a = j.get("advert") or {}
-            where = "; ".join(", ".join(x for x in (l.get("locality"), l.get("country")) if x) for l in a.get("locations") or [])
+            where = "; ".join(", ".join(x for x in (loc.get("locality"), loc.get("country")) if x) for loc in a.get("locations") or [])
             out.append(job(a.get("name"), j["url"], where or None, (j.get("options") or {}).get("remote") in ("1", 1, True),
                            j.get("valid_start")))
         if not items or (total is not None and len(out) >= total):

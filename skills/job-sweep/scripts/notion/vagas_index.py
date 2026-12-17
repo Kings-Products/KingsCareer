@@ -16,7 +16,13 @@ A posting is the same when its link key matches (the job id inside the URL, trac
 company-less role + country + local match: aggregators (aggregators, reposts) publish the
 same role under another company name, so the company alone never proves a posting is new.
 """
-import collections, datetime, json, os, re, subprocess, sys
+import collections
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
