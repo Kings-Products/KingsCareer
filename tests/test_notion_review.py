@@ -1,11 +1,14 @@
 """Regression tests for the review of the Notion scripts: keys, target defaults, null columns, compatible types."""
-import contextlib, io, json, os, unittest
+import contextlib
+import io
+import json
+import os
+import unittest
 from unittest import mock
 
 from notion_support import OPP_ID, SRC_ID, ProfileCase, live, ms, rt, select, title, url
 
 import create_opportunities as create
-import notion_check
 import notion_schema
 import sources
 import sweep_candidates

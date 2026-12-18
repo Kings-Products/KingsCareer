@@ -1,4 +1,6 @@
-import json, os, unittest
+import json
+import os
+import unittest
 from unittest import mock
 
 from notion_support import OPP_ID, SRC_ID, ProfileCase, ms, rt, select, title, url
@@ -146,7 +148,9 @@ class ModeLevelTest(ProfileCase):
                                  {"title": "Dev", "description": "on-site or remote"})
         with mock.patch("sys.argv", ["mode_level.py", run]), mock.patch("sys.stdout"):
             notion_mode_level.main()
-        read = lambda n: json.load(open(os.path.join(folder, f"{n}.json")))
+        def read(n):
+            return json.load(open(os.path.join(folder, f"{n}.json")))
+
         self.assertEqual((read(0)["modelo"], read(0)["senioridade"]), ("Híbrido", "Pleno"))
         self.assertEqual(read(1)["modelo"], "Híbrido")
         self.assertNotIn("modelo", read(2))

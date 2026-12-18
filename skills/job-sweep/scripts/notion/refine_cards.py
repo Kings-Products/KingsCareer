@@ -15,7 +15,15 @@ Usage: refine_cards.py <run dir> [--dry-run]      (only cards with "aggregator":
      same template everywhere moves to <run>/cards-suspect/, listed in suspect.tsv for the user to look at.
 Moved cards are never deleted. Prints the count of each step.
 """
-import collections, glob, hashlib, json, os, re, shutil, sys, unicodedata
+import collections
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import profile_dir  # noqa: F401,E402

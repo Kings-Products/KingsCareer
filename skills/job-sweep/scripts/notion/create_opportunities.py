@@ -20,7 +20,12 @@ or when its link, which enrichment may have swapped for the employer's original,
 (`held: "known link <page id>"`); both are printed as HOLD and listed in <run>/held.tsv. Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.
 """
-import datetime, glob, json, os, re, sys
+import datetime
+import glob
+import json
+import os
+import re
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import index_items, link_key, local_date, run_date  # noqa: E402

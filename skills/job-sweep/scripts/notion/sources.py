@@ -169,7 +169,9 @@ def pull(out_path):
         items.append(row)
     save_scripts(items)
 
-    opt = lambda group, value: names.option(group, value)
+    def opt(group, value):
+        return names.option(group, value)
+
     order = [opt("status", s) for s in STATUS_ORDER]
     rank = {s: i for i, s in enumerate(order)}
     items.sort(key=lambda r: (rank.get(r["status"], len(rank)), r["type"], r["name"].lower()))
@@ -284,7 +286,7 @@ def script_set(page_id, file):
     names = schema("sources")
     code = open(file, encoding="utf-8").read().strip()
     drop_script(page_id)
-    shell = all(l.strip().startswith("ats_list ") for l in code.splitlines() if l.strip())
+    shell = all(line.strip().startswith("ats_list ") for line in code.splitlines() if line.strip())
     # A rich_text item holds at most 2000 characters
     chunks = [{"type": "text", "text": {"content": code[i:i + 2000]}} for i in range(0, len(code), 2000)]
     api(f"v1/blocks/{page_id}/children", "PATCH", {"children": [

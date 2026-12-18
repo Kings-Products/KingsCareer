@@ -1,7 +1,9 @@
-import json, os, unittest
+import json
+import os
+import unittest
 from unittest import mock
 
-from notion_support import OPP_ID, ProfileCase, ms, rt, select, title, url
+from notion_support import OPP_ID, ProfileCase
 
 import create_opportunities as create
 

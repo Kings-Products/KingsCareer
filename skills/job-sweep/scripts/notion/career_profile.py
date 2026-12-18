@@ -5,7 +5,10 @@ differ from the plugin's Notion template, what their properties and options are 
     {"data_sources": {"opportunities": "<data source id>", "sources": "<data source id>"},
      "names": {...}}                      # optional, see notion_schema.py
 """
-import json, os, re, sys
+import json
+import os
+import re
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The scripts one folder up (link_keys, target_rule, known_links) are imported by name from here.

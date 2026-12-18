@@ -1,4 +1,6 @@
-import contextlib, io, unittest
+import contextlib
+import io
+import unittest
 
 from notion_support import ProfileCase
 

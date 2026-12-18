@@ -162,7 +162,7 @@ class Resume(Tmp):
                                 progress=progress)
         self.assertTrue(all("keywords=welder" in u for u in fake.urls))
         self.assertIn("start=20", fake.urls[0])
-        lines = [json.loads(l) for l in open(progress)]
+        lines = [json.loads(line) for line in open(progress)]
         self.assertEqual(lines[-1]["resume"], {W + "welder": None, W + "nurse": None})
         self.assertEqual(lines[0]["jobs"][0]["title"], "Welder")
 
@@ -170,7 +170,7 @@ class Resume(Tmp):
         fake = Fake({("welder", 0): page(card(1, "Welder")), ("welder", 10): page(card(2, "Welder"))})
         progress = os.path.join(self.tmp, "progress.jsonl")
         self.read(fake, ["welder"], progress=progress)
-        steps = [json.loads(l)["resume"][W + "welder"] for l in open(progress)]
+        steps = [json.loads(line)["resume"][W + "welder"] for line in open(progress)]
         self.assertEqual(steps, [10, 20, None])
 
 
@@ -319,13 +319,13 @@ class NoNamedSourcesBesidesLinkedIn(unittest.TestCase):
     def test_the_template_lists_only_linkedin_sources(self):
         text = (ROOT / "profile-template/sources.md").read_text()
         table = text[text.index("## LinkedIn sources"):].split("\n## ")[0]
-        names = [l.split("|")[1].strip() for l in table.split("\n") if l.startswith("|")][2:]
+        names = [line.split("|")[1].strip() for line in table.split("\n") if line.startswith("|")][2:]
         self.assertEqual(len(names), 3)
         self.assertTrue(all(n.startswith("LinkedIn") for n in names), names)
 
     def test_the_catalog_has_only_linkedin_and_the_platforms(self):
         text = (ROOT / "skills/job-sweep/sources-catalog.md").read_text()
-        sections = [l[3:] for l in text.split("\n") if l.startswith("## ")]
+        sections = [line[3:] for line in text.split("\n") if line.startswith("## ")]
         self.assertEqual(len(sections), 2, sections)
         self.assertTrue(sections[0].startswith("LinkedIn"))
         self.assertTrue(sections[1].startswith("Reading a job board"))

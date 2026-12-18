@@ -4,7 +4,6 @@ from unittest import mock
 from notion_support import OPP_ID, SRC_ID, ProfileCase, live
 
 import notion_check
-import notion_schema
 from notion_schema import Db
 
 
@@ -24,7 +23,7 @@ class CheckTest(unittest.TestCase):
         data = {OPP_ID: matching("opportunities"), SRC_ID: matching("sources"), app_id: matching("applications")}
         lines, ok = notion_check.check(data.get, {"opportunities": OPP_ID, "sources": SRC_ID, "applications": app_id})
         self.assertTrue(ok)
-        self.assertEqual([l.split(": ")[-1] for l in lines], ["ok", "ok", "ok"])
+        self.assertEqual([line.split(": ")[-1] for line in lines], ["ok", "ok", "ok"])
 
     def test_the_applications_database_is_optional(self):
         data = {OPP_ID: matching("opportunities"), SRC_ID: matching("sources")}

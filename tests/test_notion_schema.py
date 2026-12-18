@@ -1,6 +1,6 @@
 import unittest
 
-from notion_support import live, ms, rt, select, title, url
+from notion_support import ms, rt, select, title, url
 
 import notion_schema
 from notion_schema import Db, SchemaError, normalize_card

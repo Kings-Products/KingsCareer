@@ -120,7 +120,7 @@ class DiscoveryLog(unittest.TestCase):
         said = self.cli("sites", self.log, companies, "--sources", sources, "--out", self.dir / "leads.json").stdout
         self.assertIn("1 leads, 1 known by domain, 1 without a website", said)
         leads = self.out("leads.json")
-        self.assertEqual([(l["name"], l["website"]) for l in leads], [("Acme", "https://www.acme.example.com/")])
+        self.assertEqual([(lead["name"], lead["website"]) for lead in leads], [("Acme", "https://www.acme.example.com/")])
         self.assertEqual([self.company(c)["stage"] for c in ("acme", "initech", "globex")], ["site", "known", "no-site"])
 
     def test_sites_does_not_reopen_a_company_that_already_has_a_verdict(self):

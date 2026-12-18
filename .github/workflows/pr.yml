@@ -19,6 +19,7 @@ jobs:
     uses: Kings-Platform/KingsActions/.github/workflows/plugin-pipeline.yml@v2
     with:
       audit-min-severity: low
+      python-lint: true
       eval: true
       eval-paths: |
         skills/**
