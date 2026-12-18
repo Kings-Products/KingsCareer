@@ -125,6 +125,8 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
   repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:
   the jobs it read before the refusal are cards, and the report lists the source as *LinkedIn paused*.
+- A source marked `unconfirmed` read 0 openings and nobody has checked that on the site: the runner names them
+  (`scripts/empty.tsv`) and queues a few per run for `source-check`. No agent reads them in the sweep.
 - A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
   browser sweepers, as a source without a script. It is not a problem and isn't reported as one.
 
@@ -150,6 +152,7 @@ TERMS:     <search terms>
 TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>
+REJECTED:  <run>/rejected/<group>.tsv
 ```
 
 Sources that need the user's logged-in browser (talent platforms, paid lists) go in a group of
@@ -159,7 +162,10 @@ their own, so a login problem doesn't stall the rest.
 gets **its own group and its own agent**, in parallel with the other browser agents, each in its own
 tab — two such sources of one site (a job search and a feed) are two agents, never one, running **at the same time**
 in the same logged-in profile. They don't depend on the scripts: start them while the runner (step 2b) is still
-reading, so a site's script and its browser agents read side by side. Before the
+reading, so a site's script and its browser agents read side by side. **The exception is Workday and
+Eightfold**: all their boards share a few servers that refuse parallel requests from one machine, so a sweeper that
+reads them starts only after the runner ended (`scripts/script-results.json` exists), and they all go to **one**
+sweeper, one board at a time, never split between two. Before the
 browser batch, the anchor tab goes in **the browser profile logged in to the site**:
 `list_connected_browsers`, `select_browser` on the one where the site's signed-in page opens signed in
 (the source's notes may name it), and only then `tabs_context_mcp`. Pass no assumption about the login
@@ -178,6 +184,14 @@ background (a script over many links, a crawl) waits on **a file that work write
 to the work (a few minutes past what it should take), never one fixed long sleep. Never wait by process name
 (`pgrep -f <script>`, `ps | grep`): the waiting loop's own command line holds the script's name, so it
 matches itself and waits until its timeout, long after the work ended.
+
+**Every sweeper has a deadline: 45 minutes from its launch** (the profile may set another). Write the hour it
+ends into the prompt, with "hand back what you have by then, unread boards as `partial`". With the wave, start a
+timer in the background that ends at the deadline (a `sleep`), so something wakes the session. A sweeper still
+out when it rings gets one message to hand back now; five minutes later it is stopped, with the commands it left
+running, its cards already on disk are taken as they are and its sources are `partial`. The merge (step 4)
+starts only when no sweeper is out: **never write the report while one is still working**, because its cards
+would miss the run and the unfinished agent keeps the whole run open.
 
 **A blocked action never stops the sweep.** When a tool call is refused, or the permission check can't be
 done (an unattended run has no one to approve it), the sweeper and the session don't retry it in a loop, ask
@@ -224,7 +238,7 @@ markdown one.
 
 **Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
-`sweep_candidates.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
+`sweep_candidates.py`, `carry_held.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
 `create_opportunities.py`) and the Notion client they share, plus `sources.py` for sources kept in a Notion
 database (pull to the markdown page, push, run the scripts). Three ways to use them:
 
@@ -247,9 +261,11 @@ New and relevant: <n>
 For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
+Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Scripts awaiting approval: <name> — new | changed (read by an agent today; the user reviews it with `pending` / `show` / `approve`)
+Empty boards not confirmed: <n> — <the names the runner printed>
 Recovered on the second try: <name> — <the first try's error> (the runner prints it as RECOVERED; a source that recovers often is worth a look)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
@@ -264,6 +280,10 @@ profile has one): `python3 -I scripts/sources_read.py <run date> <sources page>`
 `--last-run-col` when the page names those columns in another language. A profile with a **Sweep reports folder** gets the report written
 there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
 is the unit a stopped run resumes from.
+
+**Remember what was rejected.** `python3 -I scripts/rejected.py collect <run>`, once the verifiers are in, files
+every posting the run read and dropped in the profile's `rejected.md`, with the reason, so no later run reads it
+again ([`pipeline-order.md`](pipeline-order.md), "Rejected postings"). Never in Notion, whatever the pipeline.
 
 **Remember what was found.** In a markdown pipeline, every card reported as new or for the user is
 recorded in the **Opportunities** table (`pipeline-keeper`, `EVENT: opportunity`, status `open`,

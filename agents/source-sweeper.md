@@ -17,6 +17,11 @@ caller decides; you report.
   eligibility). It comes from the profile; never apply a role of your own
 - `KNOWN` (optional) — a command that answers `KNOWN` or `NEW` for each link (the caller's
   pipeline check). Not given → every link is `NEW`; the caller dedupes
+- `REJECTED` (optional) — a file to write, `<run>/rejected/<group>.tsv`: one line per posting you **opened** and
+  did not card, `reason<TAB>link<TAB>title<TAB>source`, so the next run does not read it again. Reasons: `old`,
+  `closed`, `not-target`, `evergreen`; or, when it could not be read, `blocked` (429, 403, a challenge), `login`,
+  `unreadable`: those come back next run, so a refusal is never written as `old` or `closed`. A title dropped
+  from the list without opening it needs no line
 - `SINCE` — only roles posted or updated after this date matter
 - `RESUME` (optional, per source) — `RESUME: <partial.resume>` for a source whose script stopped midway
   after reading part of it. Continue from that point and never read the earlier part again; the roles
@@ -97,9 +102,14 @@ when it is silent, find out from the first response.
 - **Total unknown** → page serially until a page comes back empty or repeats the previous one.
 - **Rate limits.** A 429, a 403 after good pages, or a body like `error code: 1015` (Cloudflare) is
   not an empty page: wait ~20 s, retry that page once, and read the rest serially. Never take a
-  blocked page as the end of the list.
+  blocked page as the end of the list. **A second refusal ends that site for this run:** keep what was
+  read, report it `partial` with the page it stopped at, and go on with the other sites. No third try, no
+  later rounds over the refused ones: insisting only makes the block last longer, and the next run reads them first.
 - **Browser** sources: one page at a time, in your own tab.
 - A source read short of its last page is `partial`, never `ok`.
+- **Finish by your deadline.** The prompt gives the hour; with none, 45 minutes from your start. Any script
+  you write for a crawl takes that hour as its own limit and stops there. Write each card as soon as its
+  role is read, never all at the end, and hand back at the deadline with the rest as `partial`.
 - **Finish inside your turn.** Your final message is your hand-back: the caller reads your cards
   then, and in a scheduled run nothing wakes you again. A long crawl (a rate-limited API, hundreds
   of pages) runs in the foreground in slices under the shell's timeout, or in the background with a

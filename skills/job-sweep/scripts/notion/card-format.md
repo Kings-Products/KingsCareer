@@ -69,7 +69,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   `text`; bold section titles as `**Title**`, bullets as `- item`, one paragraph per line. Never summarized.
 - `verdict`: `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
   whose page was created on the run's date: `merge_into` = that page id, the card's link and country become
-  a row of its links-by-country table), `skip` (not the target, too old — the file is deleted). Roles are
+  a row of its links-by-country table), `skip` (not worth recording, with `reason`: `old`, `closed`, `not-target`,
+  `evergreen`, or `blocked`, `login`, `unreadable` when it could not be read; `rejected.py collect` files it). Roles are
   grouped by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
   `previous`; a `merge` into an earlier page is turned into that by the create script.
 - `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
@@ -77,7 +78,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   already has a page in the same country; the `sweep-verifier` agent fills it for the rest. A page candidate's `created`
   (from `sweep_candidates.py`) tells the two cases apart.
 - `notes`: one line from the verifier, the fact that decided the verdict.
-- `copies`: other countries or cities of the same role found in the same run, already folded into this card.
+- `copies`: other links (another country or city, or another source) of the same role found in the same run, already
+  folded into this card; every folded link is kept, with its `pais` and `local` when it has them.
 - `restricao`: never empty, never `-`. One line, in the profile's summary language (rules.md → Targeting →
   Summary language), saying, from the text, (1) visa or sponsorship, (2) whether the candidate must already
   live or be authorized to work in the country, (3) whether they must be in or near a city, plus a time-zone

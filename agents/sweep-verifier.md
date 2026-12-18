@@ -25,6 +25,11 @@ of the Opportunities and Applications tables: read the row and open its link for
 1. **Compare by text, not by title.** A recruiting agency or a work marketplace reuses one title for
    different roles, and one employer reposts a role with a new job id. Same duties, requirements and
    place → the same role. A shared title with different text → different roles.
+   A candidate with reason `same text` was pointed at only because the posting text matches, under another
+   company name or none: a repost of one employer's role is the same role, but **two staffing agencies posting
+   one client's role stay two pages**, each agency being its own employer. Same text and the text shows
+   one employer (a brand and its parent, a name variant, or a card that names none) → the same role; two
+   different agencies → `new`.
 2. **The same link or posting id** as a candidate → `duplicate`: delete the card file.
 3. **The same role, and the candidate's page was created on `RUN_DATE`** (its `created`) — a copy for
    another country or city → `merge`, `merge_into` = that page's id. The create script adds the copy's
@@ -39,10 +44,14 @@ of the Opportunities and Applications tables: read the row and open its link for
    it from the posting's text, and its `title` becomes `<Company> → <Role>` with the role as the posting
    writes it, never a URL slug. The text names no employer → leave `empresa` empty: the create script
    holds the card back, and the report says so. Never guess a company from the aggregator.
-8. A role that is clearly not the profile's target (the caller's `TARGET`, when given) → `skip` and the
-   reason in `notes`. When unsure, keep it: the user decides.
+8. A posting not worth recording → `skip`, the fact in `notes` and one of these words in `reason`:
+   `not-target` (clearly not the caller's `TARGET`), `old` (older than the caller's window), `closed`,
+   `evergreen` (an ad with no date that is always open), or, when you could not read what decides it,
+   `blocked` (429, 403, a challenge), `login`, `unreadable`. **Leave the file where it is**:
+   `rejected.py collect` files it, so the first four are never read again and the others come back next run.
+   A refusal is never `old` or `closed`. When unsure, keep the card: the user decides.
 
-Write `verdict`, `merge_into`, `previous` and `copies` into the card, keep every other field, and note
+Write `verdict`, `reason`, `merge_into`, `previous` and `copies` into the card, keep every other field, and note
 in `notes` the one fact that decided it (the posting id, the duty list, the date).
 
 ## Output

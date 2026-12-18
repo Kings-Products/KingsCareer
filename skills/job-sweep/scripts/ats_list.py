@@ -28,6 +28,7 @@ import datetime
 import email.utils
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -42,6 +43,13 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/
 def get(url, *extra):
     out = subprocess.run(["curl", "-s", "--compressed", "-m", "25", "-A", UA, *extra, url], capture_output=True, text=True).stdout
     return out
+
+
+def gone(url):
+    """Whether the board's own page answers 404: some APIs give an empty list for a board that no longer exists."""
+    code = subprocess.run(["curl", "-s", "-L", "-o", os.devnull, "-w", "%{http_code}", "-m", "25", "-A", UA, url],
+                          capture_output=True, text=True).stdout
+    return code.strip() in ("404", "410")
 
 
 def get_with_headers(url, *extra):
@@ -97,6 +105,8 @@ def lever(slug, api="api.lever.co"):
             return out or None
         out += [job(j["text"], j["hostedUrl"], (j.get("categories") or {}).get("location"),
                     j.get("workplaceType") == "remote", j.get("createdAt")) for j in d]
+        if not out and gone("https://%s/%s" % (api.replace("api.", "jobs.", 1), slug)):
+            return None
         if len(d) < 100:
             return out
         skip += 100
@@ -147,7 +157,9 @@ def gupy(slug):
     m = re.search(r'id="__NEXT_DATA__"[^>]*>(.*?)</script>', get(f"https://{slug}.gupy.io/"), re.S)
     if not m:
         return None
-    jobs = json.loads(m.group(1))["props"]["pageProps"].get("jobs") or []
+    jobs = json.loads(m.group(1))["props"]["pageProps"].get("jobs")
+    if jobs is None:
+        return None   # the "not found" page of a board that is gone carries no list, an empty board an empty one
     out = []
     for j in jobs:
         w = j.get("workplace") or {}

@@ -10,7 +10,9 @@ other card gets a `candidates` list:
 an existing page or another card of the same run with the same link key, the same company + role, the
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
 a level word or a place: "[Platform] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
-or any other page of the same named company. A card with an empty list is new for sure; the `sweep-verifier` agent only compares
+or any other page of the same named company. The same long posting text under another company name (or on a card
+with no company) is a candidate too, with reason "same text": among the run's cards, and against the pages whose text
+is already in <run>/bodies/ (no page is fetched for it). A card with an empty list is new for sure; the `sweep-verifier` agent only compares
 the cards that have candidates. Each page candidate carries its `created` date: roles are grouped by day, so a page
 created on the run's date can absorb the card (a country copy to merge), and an earlier one only becomes the card's
 `previous` (a republication gets its own page). Prints a summary: how many cards, how many with candidates.
@@ -18,7 +20,7 @@ created on the run's date can absorb the card (a country copy to merge), and an 
 The posting texts of existing pages are fetched once, in parallel, before the comparison (a first pass only
 collects which pages it will need), and cached in <run>/bodies/.
 """
-import collections, glob, json, os, re, subprocess, sys, unicodedata
+import collections, functools, glob, json, os, re, subprocess, sys, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +38,18 @@ def unnamed_keys():
 
 
 UNNAMED = unnamed_keys()
+
+
+def is_unnamed(key):
+    """Whether a company key names no employer: empty, the "value not in the record" text in either gender, alone or
+    after a generic word ("Empresa não informada", "Cliente não informado"), or a confidential one."""
+    folded = unicodedata.normalize("NFKD", key).encode("ascii", "ignore").decode()
+    if key in UNNAMED or (folded in UNNAMED and folded):
+        return True
+    texts = "|".join(re.escape(text[:-1]) + r"\w" for text in sorted(UNNAMED) if text)
+    return bool(re.fullmatch(rf"(?:(?:empresa|cliente|company|client|employer) )?(?:{texts}|confidencial|confidential)", folded))
+
+
 # A role + country key with at most this many matches is specific enough to need no text check.
 RARE_MATCHES = 3
 
@@ -70,6 +84,7 @@ def similar(a, b):
     return bool(wa and wb) and len(wa & wb) / min(len(wa), len(wb)) >= 2 / 3
 
 
+@functools.lru_cache(maxsize=None)
 def lines(text):
     """The posting's own sentences, normalized, without the short ones that every posting shares."""
     return {re.sub(r"[^a-z0-9áéíóúâêôãõç]+", " ", l.lower()).strip() for l in (text or "").splitlines() if len(l.strip()) > 40}
@@ -79,6 +94,16 @@ def same_text(a, b):
     """At least 60% of the shorter posting's lines appear in the other one."""
     la, lb = lines(a), lines(b)
     return bool(la and lb) and len(la & lb) / min(len(la), len(lb)) >= 0.6
+
+
+# Fewer own lines than this and a shared line or two proves nothing across employers.
+MIN_LINES = 5
+
+
+def reposted_text(a, b):
+    """The same long posting text, whatever the company name says: a repost under another name, or on a card that
+    names no company. Only a pointer for the verifier."""
+    return min(len(lines(a)), len(lines(b))) >= MIN_LINES and same_text(a, b)
 
 
 # Page bodies fetched side by side; Notion allows about 3 requests per second.
@@ -102,6 +127,16 @@ def page_text(run, page_id):
             heading = schema("opportunities").text("description")
             f.write(out[out.find(heading):] if heading in out else "")
     return open(cache, encoding="utf-8").read()
+
+
+def cached_texts(run, items):
+    """page id -> the text already saved in <run>/bodies/; pages not cached are skipped, nothing is fetched."""
+    out = {}
+    for item in items:
+        path = os.path.join(run, "bodies", item["id"] + ".md")
+        if os.path.exists(path):
+            out[item["id"]] = open(path, encoding="utf-8").read()
+    return out
 
 
 def main():
@@ -152,17 +187,19 @@ def main():
         for k in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
             in_run[k].append(os.path.basename(path))
 
+    cached = {}
+
     def candidates(path, card):
         found, seen = [], set()
         company = company_key(card["title"], card.get("empresa") or "")
         # A staffing post with no client named shares its placeholder company with hundreds of unrelated pages.
-        unnamed = company in UNNAMED
+        unnamed = is_unnamed(company)
         for kind, value in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
             # A generic title in a country matches dozens of unrelated pages, so the posting text has to agree;
             # a rare one (few matches) is still pointed at as it is, and so is a side that names no company.
             rare = len(known[(kind, value)]) + len(in_run[(kind, value)]) <= RARE_MATCHES
             for page in known[(kind, value)]:
-                if kind == "role+country" and not rare and not unnamed and ckey_of[page["id"]] not in UNNAMED \
+                if kind == "role+country" and not rare and not unnamed and not is_unnamed(ckey_of[page["id"]]) \
                         and not same_text(card.get("description"), page_text(run, page["id"])):
                     continue
                 if page["id"] not in seen:
@@ -172,7 +209,7 @@ def main():
                 if other != os.path.basename(path) and other not in seen:
                     other_card = cards[os.path.join(run, "cards", other)]
                     if kind == "role+country" and not rare and not unnamed \
-                            and company_key(other_card["title"], other_card.get("empresa") or "") not in UNNAMED \
+                            and not is_unnamed(company_key(other_card["title"], other_card.get("empresa") or "")) \
                             and not same_text(card.get("description"), other_card.get("description")):
                         continue
                     seen.add(other)
@@ -199,6 +236,13 @@ def main():
             found.append({"kind": "notion", "id": item["id"], "title": item["title"], "link": item["link"],
                           "pais": item["country"], "local": item["local"], "status": item["status"],
                           "created": item["created"], "reason": reason})
+        # The same text under another company name, or with no company: neither key above reaches it.
+        for item in items:
+            if item["id"] not in seen and item["id"] in cached and reposted_text(card.get("description"), cached[item["id"]]):
+                seen.add(item["id"])
+                found.append({"kind": "notion", "id": item["id"], "title": item["title"], "link": item["link"],
+                              "pais": item["country"], "local": item["local"], "status": item["status"],
+                              "created": item["created"], "reason": "same text"})
         # Cards of the same run are compared too: a posting reached twice in one sweep has no page yet.
         for other, other_card in cards.items():
             name = os.path.basename(other)
@@ -207,6 +251,11 @@ def main():
             if similar(card["title"], other_card["title"]) or same_text(card.get("description"), other_card.get("description")):
                 seen.add(name)
                 found.append({"kind": "card", "file": name, "title": other_card["title"], "reason": "company+similar role"})
+        for other, other_card in cards.items():
+            name = os.path.basename(other)
+            if other != path and name not in seen and reposted_text(card.get("description"), other_card.get("description")):
+                seen.add(name)
+                found.append({"kind": "card", "file": name, "title": other_card["title"], "reason": "same text"})
         return found
 
     # First pass: which page texts the comparison will read; fetch them all at once, then compare for real.
@@ -217,6 +266,7 @@ def main():
     wanted, WANTED = sorted(WANTED), None
     with ThreadPoolExecutor(FETCH_WORKERS) as pool:
         list(pool.map(lambda page_id: page_text(run, page_id), wanted))
+    cached.update(cached_texts(run, items))
     print(f"{len(wanted)} page texts fetched")
 
     with_candidates = 0

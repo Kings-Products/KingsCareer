@@ -102,6 +102,8 @@ sweep.
   in the script's top comment). The first page alone is not a list.
 - Send a browser User-Agent; time out each request at 25 s; retry a 429 or a 5xx twice with a short
   wait.
+- **A board that is gone is not an empty board**: a 404, a "not found" page or an answer without the list is an
+  error (`{"error": "404"}`), never `"total": 0`. Zero is only for a page that shows it has no openings.
 - On failure print `{"error": "<why>"}` and exit 1 — never a partial list presented as complete.
 - **A script that reads many pages saves its progress**, so a failure loses nothing. The runner sets
   these environment variables:
@@ -169,9 +171,10 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
 | `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |
 | `paused` | The LinkedIn reader was refused, or the LinkedIn pause file holds today's date. Never `suspect`, even with a total of 0 | Its jobs read before the refusal are kept as cards; **no agent reads the source today**, the report lists it as *LinkedIn paused* | Nothing: no repair entry, and the health total is not touched |
+| `unconfirmed` | It answered 0 openings and nobody has checked that on the site yet; named in `empty.tsv` | Nothing: the board counts as read | After 3 days, the repair queue (kind `empty`, 5 new ones per run), to be confirmed once; the proof holds for 60 days |
 | `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest | Nothing to repair unless it keeps happening |
 
-With `--repair <folder>`, each `error` and `suspect` leaves `<folder>/<id>.json` (the problem, since
+With `--repair <folder>`, each `error`, `suspect` and due `unconfirmed` leaves `<folder>/<id>.json` (the problem, since
 when, the last good total, the attempts). `source-check` → **Repair the scripts** works through that
 folder after the sweep, and the file goes away as soon as the script reads well again — repaired or
 because the site came back.
