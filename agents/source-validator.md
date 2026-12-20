@@ -106,15 +106,35 @@ A platform rule below doesn't skip the ladder: before following a known ATS rule
 browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's slug.
 
 - **Workday**: the tenant is the `tenant:` value in the page's HTML and can differ from the host's name
-  (`acme-corp` vs `acme_corp`); a 422 means the wrong tenant, and then `ats_list` (which takes it from the
-  host) does not serve: write its own script. The POST needs no special header. A 429 from several checks at once
-  is transient: check one at a time, and a big tenant once, by term, not a full read.
+  (`acme-corp` vs `acme_corp`); a 422 means the wrong tenant: give `ats_list` the
+  `https://<host>/wday/cxs/<tenant>/<site>/jobs` URL, which names it. The POST needs no special header. The host
+  limits per IP, often with a Cloudflare page instead of JSON: **parallel requests only reach the 429 sooner**, so
+  check one board at a time, with a gap between calls and 30–90 s waits after a refusal, never a burst. A big
+  tenant is read once, **by search term** (`searchText`, 20 a page, capped at 1000 per search), not by a full read.
+- **Workable**: probing slugs that do not exist ends in a 429 ("too many requests") after a few; probe it last,
+  and count a board through `apply.workable.com/<slug>/llms.txt` or `/jobs.md`, which avoid the throttled API. An
+  empty board can be a dormant account: it is still a source. **A shared board** (one account posting for many
+  client employers, usually a recruiting agency) has no employer field: take the employer from the description
+  ("About X"), leave it empty for "our client" (never the agency's name), and when the lead is one client living on
+  that board, record it as shared with the client's name as the filter and low confidence.
+- **Probes that answer 200 for any slug** (BambooHR, InHire, SmartRecruiters, Workable, JazzHR): judge by the body
+  (a `result` list, `totalFound` > 0, a tenant answer), never by the status code, and check the board's own
+  company name against the lead.
+- **A huge board** (thousands of openings, an agency's or an aggregator's feed): never read it to the end. If it
+  lists newest first (prove it on pages 1, 2, 3 and a late one), the method is "read back to the sweep's date
+  window and stop at the first older posting" (`KINGS_SINCE`), serial with a gap, with waits on a 429; if it filters
+  on the server, search by the run's terms. A full read of such a list ends in a 429 and fails.
 - **Encrypted list** (a value starting `U2FsdGVkX1`, CryptoJS AES): don't rebuild the crypto. Hook
   `JSON.parse` in a Playwright init script and read the opened object; filter when reading, since the page may
   rewrite the same object.
 - **Firewall that blocks `curl` but lets headless load the page with no challenge shown** (Darwinbox and others):
   load the page, then `fetch` the API from inside it. A challenge page, even one that clears by itself, is
   recorded and left.
+- **A single-page site with no job cards**: capture its `xhr` / `fetch` responses in headless before concluding
+  there is no list (a third-party POST API often carries it: replay it with the captured body, since a GET may 404);
+  a "view jobs" button with no `href` is clicked in headless and the new tab's host is the board; the JS bundle's
+  `/api/…/jobs` paths and base URLs are another way in. A route list in the bundle that has no careers route proves
+  there is none.
 - **Next.js**: with an App Router route blocked, `<route>.txt` returns the same content as data. When the data
   holds several lists, the first is the result and the rest are suggestions: count only the first.
 - **A career site that is a skin**: grep its HTML for ATS hosts first. An embedded ATS widget: try the ATS's own
@@ -146,6 +166,21 @@ in `notes`.
 Python's `urllib` may fail on certificates here: use `curl`. A wrong slug often answers 200 with
 an empty list — an empty answer is only "no openings" when the page agrees.
 
+## A second look before the last verdict
+
+Before `browser-only`, `no-listing`, `dead` or `not-tech` is written, once more, cheaply:
+
+- The headless page's own list call (rung 4): a 403 or an empty shell to `curl` is not the verdict.
+- The **real domain**: a parked or look-alike domain, a brand that differs from the legal name (drop `Ltd`, `GmbH`,
+  `S.r.l.`), a country TLD (`<name>.<cc>`), a `careers.<domain>` or `jobs.<domain>` subdomain. Read it off an
+  aggregator posting (its employer link, the recruiter's email domain) or a search snippet.
+- The ATS behind the page: grep an aggregator posting's apply link and the careers page's scripts and links for ATS
+  hosts, and web-search `<company> careers job board` or the exact role title: the board often shows up there.
+  When the evidence names a board, record it even if the lead's name differs (a brand posts on its parent's board).
+- On a WordPress site, `/wp-json/wp/v2/types` lists a job post type.
+
+Search tools can be rate-limited too ("no links found" is a limit, not a miss): repeat it later.
+
 ## Pagination — always
 
 Every method states how its list pages, tested, never guessed:
@@ -156,7 +191,8 @@ Every method states how its list pages, tested, never guessed:
   where the total lives (a field, a last-page link, a count on another page), the stop condition,
   and whether pages 2..N can be fetched in parallel. Fetch page 2 and the last page and count them;
   then fetch a burst of ~40 pages in parallel and say whether the site rate-limits it (429, 403,
-  `error code: 1015`) — if it does, the method says "serial" or the safe parallel cap.
+  `error code: 1015`) — if it does, the method says "serial" or the safe parallel cap. Skip the burst on a host
+  known to limit per IP (Workday, Workable): fetch 3 to 5 pages one at a time with a gap, and say "serial".
 
 A method without its pagination sentence is incomplete: the caller won't record it.
 

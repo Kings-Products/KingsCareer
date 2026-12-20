@@ -16,7 +16,8 @@ When the reader could not list the whole board (a page of a paged list failed, a
 
 Platforms read: Greenhouse, Lever (EU too), Ashby, Workable, InHire, Gupy, SmartRecruiters, Recrutei, Solides, Quickin,
 BambooHR, Rippling, Recruitee, Breezy, Teamtailor (JSON feed, else RSS), Workday, Eightfold, Traffit, Oracle Cloud (Candidate
-Experience), Manatal and Gem. The catalog (`sources-catalog.md`) says how to find a board's slug and what to watch for.
+Experience), Manatal and Gem. A Workday board is read serially, with a gap and long waits when the host refuses; a URL
+of the form `https://<host>/wday/cxs/<tenant>/<site>/jobs` names a tenant that differs from the host's first label. The catalog (`sources-catalog.md`) says how to find a board's slug and what to watch for.
 
 --terms matches whole words in the title, case-insensitive ("ios" never matches "Bios"); without it
 every job is listed. --since drops jobs whose date is older; a job without a date is kept (Gupy and
@@ -52,10 +53,10 @@ def get_with_headers(url, *extra):
     return head, body
 
 
-def get_json(url, *extra):
+def get_json(url, *extra, waits=(0, 2, 6)):
     # Boards rate-limit bursts (a sweep calls many of them in parallel) with an empty or HTML body,
     # so a board is only reported as not answering after two retries with growing waits.
-    for wait in (0, 2, 6):
+    for wait in waits:
         time.sleep(wait)
         try:
             return json.loads(get(url, *extra))
@@ -408,6 +409,12 @@ def gem(slug):
 # Workday filters on the server: the board can hold thousands of jobs, so each term is searched
 # (paged by 20) instead of listing everything; the board's size comes from one empty search.
 SEARCH = []
+# Tenant named by the URL (`/wday/cxs/<tenant>/<site>`); it can differ from the host's first label.
+TENANT = []
+# Workday hosts answer 429 (often a Cloudflare page, not JSON) once a rate of calls per IP is passed, however the
+# calls are spread: parallel requests only reach it sooner. So: one call at a time, a gap between calls, long waits.
+WORKDAY_GAP = 1.5
+WORKDAY_WAITS = (0, 30, 90)
 
 
 def workday_posted(text):
@@ -426,11 +433,12 @@ def workday_posted(text):
 
 def workday(board):
     host, site = board.split("/", 1)
-    api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{site}/jobs"
+    api = f"https://{host}/wday/cxs/{(TENANT or [host.split('.')[0]])[0]}/{site}/jobs"
 
     def page(text, offset, limit=20):
         body = json.dumps({"appliedFacets": {}, "limit": limit, "offset": offset, "searchText": text})
-        return get_json(api, "-X", "POST", "-H", "Content-Type: application/json", "-d", body)
+        time.sleep(WORKDAY_GAP)
+        return get_json(api, "-X", "POST", "-H", "Content-Type: application/json", "-d", body, waits=WORKDAY_WAITS)
 
     first = page("", 0, 1)
     if not isinstance(first, dict) or "total" not in first:
@@ -524,6 +532,7 @@ def main():
         host, rest = board.split("/", 1)
         board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?", "", rest)
         SEARCH[:] = terms
+        TENANT[:] = re.findall(r"wday/cxs/([\w-]+)/", a.url)[:1]
     del INCOMPLETE[:]
     jobs = reader(board)
     board_total = None

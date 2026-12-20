@@ -222,11 +222,16 @@ class Workday(unittest.TestCase):
     def setUp(self):
         ats.SEARCH[:] = []
         self.addCleanup(ats.SEARCH.clear)
+        ats.TENANT[:] = []
+        self.addCleanup(ats.TENANT.clear)
+        patcher = mock.patch.object(ats.time, "sleep")
+        self.sleeps = patcher.start()
+        self.addCleanup(patcher.stop)
 
     @staticmethod
     def router(total, titles=None):
         """A Workday search: answers each page of 20 from `total` generated postings, or the matching `titles`."""
-        def get_json(url, *extra):
+        def get_json(url, *extra, waits=()):
             body = json.loads(extra[extra.index("-d") + 1])
             rows = titles(body["searchText"]) if titles else ["Job %d" % i for i in range(total)]
             window = rows[body["offset"]:body["offset"] + body["limit"]]
@@ -259,6 +264,42 @@ class Workday(unittest.TestCase):
         with mock.patch.object(ats, "get_json", self.router(1500)):
             jobs, total = ats.workday(self.BOARD)
         self.assertEqual((len(jobs), total), (1000, 1500))
+
+
+    def test_every_call_waits_a_gap_and_a_refusal_is_retried_with_long_waits(self):
+        seen = []
+
+        def get_json(url, *extra, waits=()):
+            seen.append(waits)
+            return {"total": 1, "jobPostings": []}
+        with mock.patch.object(ats, "get_json", get_json):
+            ats.workday(self.BOARD)
+        self.assertTrue(all(w == ats.WORKDAY_WAITS and w[1] >= 30 for w in seen))
+        self.sleeps.assert_any_call(ats.WORKDAY_GAP)
+
+    def test_the_tenant_named_by_the_url_wins_over_the_host_label(self):
+        calls = []
+
+        def get_json(url, *extra, waits=()):
+            calls.append(url)
+            return {"total": 0, "jobPostings": []}
+        ats.TENANT[:] = ["acme_corp"]
+        with mock.patch.object(ats, "get_json", get_json):
+            ats.workday(self.BOARD)
+        self.assertEqual(calls[0], "https://acme.wd1.myworkdayjobs.com/wday/cxs/acme_corp/External/jobs")
+
+    def test_the_command_line_reads_the_tenant_from_an_api_url(self):
+        calls = []
+
+        def get_json(url, *extra, waits=()):
+            calls.append(url)
+            return {"total": 0, "jobPostings": []}
+        out = io.StringIO()
+        argv = ["ats_list.py", "https://acme.wd1.myworkdayjobs.com/wday/cxs/acme_corp/External/jobs"]
+        with mock.patch.object(ats, "get_json", get_json), mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(out):
+            ats.main()
+        self.assertIn("/wday/cxs/acme_corp/External/jobs", calls[0])
 
 
 class CommandLine(unittest.TestCase):

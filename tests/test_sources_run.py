@@ -397,10 +397,11 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
         self.assertEqual(len(ats.INCOMPLETE), 1)
 
-        def workday_page(url, *a):
+        def workday_page(url, *a, **kw):
             body = json.loads(a[a.index("-d") + 1])
             return {"total": 1500, "jobPostings": [{"title": "t", "externalPath": "/j/%d" % body["offset"]}]}
         ats.get_json = workday_page
+        ats.WORKDAY_GAP = 0
         del ats.INCOMPLETE[:]
         jobs, total = ats.workday("acme.wd1.myworkdayjobs.com/site")
         self.assertEqual(total, 1500)
