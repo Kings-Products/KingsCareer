@@ -79,8 +79,7 @@ a source script of the line `ats_list <board URL>` runs it with no approval (see
 | WordPress job plugin | `/wp-json/wp/v2/job-listings` (or the plugin's post type), not the paged site search, which reorders between pages; behind Cloudflare open it with `page.goto` | no |
 | Next.js App Router | A blocked route often answers as `<route>.txt`; with several lists in the data, the first is the result and the rest are suggestions | no |
 | CryptoJS-encrypted list | The list is a `U2FsdGVkX1…` string: hook `JSON.parse` in a Playwright init script and read the opened object, filtering when reading | no |
-| Ceipal, JobDiva | Widgets that answer "Bot access is not allowed" or ask for a human check: browser access or off (`captcha`), never worked around | no |
+| Ceipal, JobDiva | Widgets that answer "Bot access is not allowed" or ask for a human check: a real barrier, off (`captcha`) | no |
 
-A platform with no public list at all is read by its sitemap or its page, and what only a logged-in browser or a challenge
-answers is not read by script (`source-check` records it as browser access): a challenge, a login or a paywall is never
-worked around.
+A platform with no public list at all is read by its sitemap or its page, and what only a logged-in browser answers is not read by script
+(`source-check` records it as browser access). What counts as a real barrier is the access policy in the `source-validator` agent.
