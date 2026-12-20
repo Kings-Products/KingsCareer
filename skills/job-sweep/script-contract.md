@@ -147,11 +147,11 @@ sweep.
   the OS keychain** (through a command the profile names), never written in the script or the sources
   store: a script is shared text, and a cookie in it is a working login for anyone who reads it. Such a
   cookie expires: print `{"error": "session expired"}` when the site answers with its login page.
-  Never type a password, never solve a CAPTCHA or a "verify you are human" challenge — a source behind
-  one is recorded **off** with that reason, and its tab is left open for the user.
-- **`robots.txt` is read first**: a path it disallows for `*` has no script, of any form — unless the
-  user allowed that source in the profile (its notes say so); the script then stays as light as the
-  agent's read would be: few parallel requests, a pause on HTTP 429.
+  Never type a password. What counts as a real barrier (a CAPTCHA, a login, a refusal of automation, a
+  paywall) and what does not (`robots.txt` alone, a check the page passes by itself) is the access policy in
+  the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
+- **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
+  stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
 - **Time limit**: the runner stops a script after 180 s (600 s for `linkedin_jobs` lines). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
@@ -177,7 +177,7 @@ reached. `check` runs the script's code (see Approval above). Then store it wher
 
 A stored script is pending until the user approves it (`show`, then `approve`).
 
-A source behind a login or a challenge has no script and is recorded accordingly.
+A source behind a real barrier has no script and is recorded accordingly.
 
 ## When a script stops reading
 

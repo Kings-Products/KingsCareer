@@ -185,7 +185,7 @@ or stop: the source or step is reported as `blocked` with the tool and how many 
 goes on with what can still be read. Report, triage and queue are written with whatever was read.
 
 When every sweeper is in, the sources a sweeper **without** the browser couldn't read (a JS-only
-page, empty HTML, a 403 or a bot challenge) go to one more browser sweeper **in the same run**, so
+page, empty HTML, a 403 or a check) go to one more browser sweeper **in the same run**, so
 today's roles aren't lost; `source-check` then finds a cheaper access for the next run.
 
 ## 4. Merge and dedupe

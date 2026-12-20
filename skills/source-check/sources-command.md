@@ -52,7 +52,7 @@ own options:
 | `browser-only` | Readable only in a browser, and not worth an agent per run for this search |
 | `captcha` | A CAPTCHA or "verify you are human" challenge on the listing — never solved |
 | `login` | The listing only opens logged in |
-| `robots` | `robots.txt` forbids reading the listing |
+| `robots` | `robots.txt` forbids the listing and the profile's "Respect robots.txt" rule is `yes` |
 | `down` | The site or the listing is gone |
 | `no-listing` | No public list of openings (a form, "send your CV", a dashboard) |
 | `split` | Replaced by one source per company or unit |

@@ -82,8 +82,8 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    Never install it. When this probe cannot run (the command is denied, as in a scheduled run that allows no
    general `python3` rule, or Playwright is missing), return verdict `pending` with that reason in `tried`:
    never record it `browser-only` on `curl` alone. **Try the headless page before recording a 403 or an empty HTML as browser-only**:
-   many firewalls and Cloudflare setups refuse `curl` but let a plain Chromium in with no challenge page shown;
-   a challenge, even one that clears by itself, is recorded and left. Then find the list call
+   many firewalls and Cloudflare setups refuse `curl` but let a plain Chromium in, with or without a self-clearing
+   check (see the access policy below). Then find the list call
    (the page's `xhr` / `fetch` responses) and, when the page itself won't render, read its JS bundle for the
    hosts, ids and body shape of that call (`environment`, `API_LIST`, `serverHost`, `this.http.post`).
 5. **Rendered in a headless browser**: no call replays, but a plain headless Chromium (Playwright, when
@@ -92,9 +92,8 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    page works, **request it a second time ~10 s later**: some protections let the first load in and block
    the next; a method that only works once is not a method. Never time a request to land before a block does: that is
    getting around it.
-6. Nothing works → `browser-only` with what blocked each rung. A real bot check that refuses headless too
-   (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed", a human-verification page)
-   is recorded as such (`captcha` or `browser-only`, with what it said) and left: never got around.
+6. Nothing works → `browser-only` with what blocked each rung. A real barrier (access policy below) is
+   recorded as such, with what it said, and left.
    Before recording a source off because a widget refuses bots, look for another public listing: another
    ATS host, a sitemap, `wp-json`, or the company in LinkedIn's guest job search. List what was checked in
    `notes`.
@@ -128,8 +127,7 @@ browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's
   `JSON.parse` in a Playwright init script and read the opened object; filter when reading, since the page may
   rewrite the same object.
 - **Firewall that blocks `curl` but lets headless load the page with no challenge shown** (Darwinbox and others):
-  load the page, then `fetch` the API from inside it. A challenge page, even one that clears by itself, is
-  recorded and left.
+  load the page, then `fetch` the API from inside it.
 - **A single-page site with no job cards**: capture its `xhr` / `fetch` responses in headless before concluding
   there is no list (a third-party POST API often carries it: replay it with the captured body, since a GET may 404);
   a "view jobs" button with no `href` is clicked in headless and the new tab's host is the board; the JS bundle's
@@ -156,15 +154,37 @@ browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's
   longer list is reported `incomplete` with both numbers.
 - **YM Careers**: the card button truncates long titles: read the `title` attribute and skip the
   similar-jobs cards (`.dp-sim-card`).
-- **Vercel security checkpoint**: a checkpoint page is a challenge: if it appears, record it and leave it. Only
-  when headless loads the list with no checkpoint shown is it a method.
-- **Ceipal and JobDiva widgets** that answer "Bot access is not allowed" or ask for a human check: record and move on.
+- **Vercel security checkpoint**: a checkpoint that clears by itself is no barrier; one that stays is.
+- **Ceipal and JobDiva widgets** that answer "Bot access is not allowed" or ask for a human check: a real refusal: record and move on.
 
-Before rung 1, read the host's `robots.txt`: a path it disallows for `*` is out for every rung; say it
-in `notes`.
+Before rung 1, read the host's `robots.txt` and note what it says; it only blocks when the profile
+respects robots.txt (access policy below).
 
 Python's `urllib` may fail on certificates here: use `curl`. A wrong slug often answers 200 with
 an empty list — an empty answer is only "no openings" when the page agrees.
+
+## Access policy (the one home)
+
+What counts as a barrier when reading a source. Every other file points here.
+
+**Not a barrier: read normally**
+- `robots.txt` text alone. It is advisory: a `Disallow` or a "no automation" line does not stop a source. The
+  profile can choose otherwise: `rules.md` → Discovery → "Respect robots.txt" `yes` makes a path disallowed for
+  `*` out for every rung and every script (record `robots`, say it in `notes`); `no` or empty means advisory.
+- A JS check or interstitial the page passes by itself in a normal or headless browser with no action (a
+  "checking your browser" screen that loads the page after a few seconds). Loading it like a browser is not
+  getting around anything.
+- A 403 to `curl` that a real browser load passes.
+
+**A real barrier: record the source off with its reason, never get around it**
+- A CAPTCHA, or any challenge that needs a human action (a Turnstile or hCaptcha widget to click, an image
+  puzzle) → `captcha`; the tab stays open for the user.
+- A login wall → `login`. A paywall → `paid`.
+- An explicit technical refusal of automation or AI (a widget answering "Bot access is not allowed", a block
+  page that stays blocked on a second load) → `browser-only` or `captcha`, with what it said.
+
+**Never add stealth or evasion** (fingerprint spoofing, captcha solvers, proxy rotation, other headers made to
+look like a person, timing a request to land before a block) to pass a real barrier.
 
 ## A second look before the last verdict
 
@@ -242,5 +262,5 @@ Reply with one line per source or lead: `<name>: <verdict> — <method in a few 
 ## Never
 
 - Log in, create an account, apply, or message anyone
-- Get around a CAPTCHA, a Cloudflare challenge, a paywall or `robots.txt` — report it instead
+- Get around a real barrier (access policy above) — report it instead
 - Report a method you didn't run, or a count you didn't compare

@@ -99,6 +99,7 @@ when it is silent, find out from the first response.
   not an empty page: wait ~20 s, retry that page once, and read the rest serially. Never take a
   blocked page as the end of the list.
 - **Browser** sources: one page at a time, in your own tab.
+- **Barriers.** `robots.txt` alone and a check the page passes by itself are not barriers; a CAPTCHA, a login, a paywall or a stated refusal of automation is: report the source, never get around it (the access policy is in the `source-validator` agent).
 - A source read short of its last page is `partial`, never `ok`.
 - **Finish inside your turn.** Your final message is your hand-back: the caller reads your cards
   then, and in a scheduled run nothing wakes you again. A long crawl (a rate-limited API, hundreds

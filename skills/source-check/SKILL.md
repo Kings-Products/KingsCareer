@@ -59,14 +59,13 @@ times more.
 validator tries a headless Chromium (Playwright, when installed), reads the list call the page makes, and
 repeats the request ~10 s later (some protections let the first load in, then block). Earlier validators
 recorded many sources as browser-only after the first 403, and a second look found a script for most of
-them; the platform traps are in the `source-validator` agent. What stays browser-only or off is a real bot
-check that refuses headless too (Turnstile, hCaptcha, Akamai, a widget answering "Bot access is not allowed"):
-recorded, never worked around.
+them; the platform traps are in the `source-validator` agent. What stays browser-only or off is a real barrier, as the access policy in the `source-validator` agent
+defines it (not `robots.txt` alone, not a check the page passes by itself): recorded, never worked around.
 
 **The browser pass is part of the check, never optional.** A lead that comes back `needs-browser`,
-or that a batch couldn't read with `curl` (a Cloudflare challenge, a 403), is validated again on its
+or that a batch couldn't read with `curl` (a Cloudflare page, a 403), is validated again on its
 own, as a `SOURCE`, with the browser — a real browser often opens what `curl` can't, and its rung 4
-may still find an API call to replay. **A CAPTCHA or a "verify you are human" challenge in the
+may still find an API call to replay. **A CAPTCHA or any challenge needing a human action in the
 browser is never solved:** the tab is left open for the user, and the source is recorded **off** with
 the reason `captcha` and the detail in its notes (what it asks, the date) — a challenge on the first
 visit will show on every run. The user switches it back on if it turns out to be a one-off. With a **Source queue** in the profile, don't do it in this
@@ -282,7 +281,7 @@ they're new), and what is the user's to decide (a login, a paywall, a test the a
 
 ## What this skill never does
 
-- Log in, create accounts, or get around a CAPTCHA, a challenge or a paywall
+- Log in, create accounts, or get around a real barrier (access policy in the `source-validator` agent)
 - With script approval on `ask`: approve a script (only the user does, after reading it), or run `check` on one in an unattended run
 - Record a method nobody ran, or move a source to the browser without trying the API first
 - Write a role to the pipeline — that's `job-sweep` and `opportunity-log`
