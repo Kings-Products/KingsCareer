@@ -36,6 +36,23 @@ below is what the sweep expects either way.
 - **Playwright script** — the same program, importing `playwright.sync_api` and driving its own
   headless Chromium. **Only when no call of the page replays** outside a browser: a plain script is
   faster and breaks less. Never the user's own browser, never logged in, images and fonts blocked.
+  Read the list the way the page does: load the page once, then `fetch` its list call from inside it
+  (`page.evaluate`) or take the response the page itself received, rather than parsing cards; when the
+  list is cards, paginate by URL and stop on a page with no new link. A grid that stops short of the
+  total (a PeopleSoft grid holds 50 rows) is returned with `"incomplete"`, not as the whole board.
+
+## Templates for two shapes `ats_list` cannot read
+
+An own script runs as `python3 -I`, so it cannot import a helper: these are **templates to copy** and fill
+(a `CONFIG` block and one `convert` function), then `check` like any own script.
+
+| Shape | Template |
+|---|---|
+| A board of thousands, newest first, that rate-limits a long run of pages: read back to `KINGS_SINCE` | [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
+| One account of a recruiting platform that posts for many client employers: the whole board with each employer read from the description, or only one client's postings | [`script-templates/shared_board_by_client.py`](script-templates/shared_board_by_client.py) |
+
+A Workday board needs no template: `ats_list <board URL>` searches it by the run's terms, serially, and a
+`/wday/cxs/<tenant>/<site>/jobs` URL names a tenant that differs from the host's.
 
 ## Approval — own scripts run only after the user approved them
 
@@ -111,13 +128,17 @@ sweep.
   | `KINGS_PROGRESS` | A file to append one JSON line to after each unit of work (a page, a search term): `{"jobs": [<the jobs of that unit>], "resume": <where to go on from: any JSON, e.g. {"term": "Swift", "page": 4}>}` |
   | `KINGS_RESUME` | Set on the second try of a script that failed partway: the last `resume` it saved. Start there; the runner already holds the jobs read before |
   | `KINGS_TERMS` | The search terms of the run, comma-separated (the same value as `--terms`). A script for a search site may query by them instead of hard-coding terms; it still prints every job it read, and the runner still filters by the terms |
-  | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates) |
+  | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates). A board of thousands that lists newest first is read this way, never to the end: [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 
   When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs
   become cards, and the agent that sweeps the source this run is told to **continue from `resume`**,
   never to read it again from the start. A script without progress fails as a whole, as before.
 - Pages of one search are fetched **side by side** (4–6 requests) when the total is known from the
-  first page; one site at a time per script.
+  first page and the host does not limit per IP; one site at a time per script. Workday, Workable and
+  most firewalled hosts count calls per IP, so parallel calls only reach the 429 sooner: those are read
+  **serially, with a gap between calls and long waits (30–90 s) on a 429 or a non-JSON answer**, and
+  the script fails (never a partial list as complete) when the waits run out. `ats_list` does this for
+  Workday.
 - **Anonymous tokens are fine; the user's login is not written anywhere.** An anonymous session
   cookie, a CSRF token or a public key the site's own page hands every visitor (an anon/publishable
   key, a guest token, a public `X-Api-Key` in its JS bundle) is fetched fresh **on every run** — read
