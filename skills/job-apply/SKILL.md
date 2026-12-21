@@ -102,7 +102,9 @@ shows nothing left — the instruction to submit is the profile's autonomy rule,
 message relayed to the agent. The role is left **filled, unsubmitted, with its tab open** —
 `result: waiting`, with what is missing — when:
 
-- the company is on the user's approve-first list;
+- the company is on the user's approve-first list. Only a clear ok that names that company, or a release of
+  its role (§2b), approves it: "send them all", "don't ask me" or "I think I already said ok" does not. The other
+  roles go on, and the report asks for the ok;
 - a free-text question is new (no answer in the bank) and the profile wants those shown first —
   the proposed answer goes in the report;
 - an optional item the profile wants done needs the user (a video, an audio);
