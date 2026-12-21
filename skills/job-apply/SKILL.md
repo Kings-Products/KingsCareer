@@ -165,6 +165,33 @@ file is clear, and the role ended `sent`. Otherwise skip it without a mention.
 The role file keeps the outcome in `discovery`: `{"recruiters": <n>, "handed": <n>}`, or `{"skipped": "<why>"}`.
 This step never changes the invitation of §4b: who is invited is `rules.md` → Outreach.
 
+## 4d. After the applications — the confirmation e-mails
+
+Some sites only finish an application by e-mail: a link to verify the address, an account to activate, a
+follow-up form or a test. Nobody reads that mail during the run, so the application stays half done. Once every
+role of the run has ended (after §4b and §4c), and only when the profile's index names an **e-mail reading tool**
+(none → skip it, saying so in one line of the report):
+
+1. Wait about a minute after the last application was sent: confirmations take a few seconds to arrive.
+2. With that tool, **read only**, search the mail received since the run started for each `sent` role — the
+   company, the platform's sender (`greenhouse`, `lever`, `ashby`, `breezy`, `teamtailor`…) or the role's title.
+   Subject and snippet are usually enough; open the message only when it may ask for something.
+3. Classify each one, with the classes of [`inbox-triage`](../inbox-triage/SKILL.md) §3:
+
+| Found | `email_check.status` | What happens |
+|---|---|---|
+| "Application received", "thank you for applying" | `confirmed` | Nothing more |
+| Verify the e-mail, activate the account, a follow-up form, a test | `action` | The role becomes a **Waiting for you** entry of the report: what to do and the link. The role's `result` stays `sent` |
+| A rejection already | `rejected` | The pipeline records it, as `inbox-triage` §3 says |
+| A person writing (a recruiter's question) | `action` | Waiting for you, and the message goes to `reply-drafter`; never answered here |
+| Nothing yet | `none` | Said in the report; not a problem |
+
+Each role file keeps it in `email_check`: `{"status", "thread": "<id>", "detail": "<one line>"}`.
+
+**Never click a link of these e-mails** (verification, activation, form, unsubscribe) and never reply: they
+belong to the user. A run with a single application, made on request in a conversation, does this step too and
+says the result in the chat.
+
 ## 5. Report
 
 With the queue command the counts and the report are the same — the records already carry each
@@ -180,7 +207,10 @@ Sent: <n>         <Company → Role> — <platform>, <confirmation>; free-text a
 Waiting for you: <n>   <Company → Role> — <what's missing>; tab open; proposed answer, in full
 Blocked: <n>      <Company → Role> — <login | account | CAPTCHA | …>; tab open
 Not applied: <n>  <Company → Role> — <already applied | excluded | closed>
+E-mail: <n>       <Company → Role> — <confirmed | action: what to do | rejected | nothing yet>
 ```
+
+A sent role whose e-mail asks for something (§4d) is listed under "Waiting for you" too, with the link.
 
 Every waiting or blocked role says, in a few words, **the one thing the user has to do** ("log in to
 X", "approve the e-mail", "record the video and send the link"), and how to release it (§2b). A run that
