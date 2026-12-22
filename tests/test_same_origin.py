@@ -10,6 +10,7 @@ from unittest import mock
 from notion_support import ProfileCase
 
 import create_opportunities as create
+import fold_cards
 import sweep_candidates
 import vagas_index
 
@@ -131,6 +132,18 @@ class CandidatesTest(SweepCase):
         self.put(a=card(verdict=None, via=None), b=card(verdict=None))
         self.candidates([])
         self.assertEqual((self.files(), self.read("a")["via"]), (["a.json"], [JOBICY]))
+
+
+class FoldTest(SweepCase):
+    def test_two_confirmed_origins_in_one_place_stay_two_jobs(self):
+        base = {"aggregator": True, "verdict": None, "pais": ["Peru"], "local": "Lima"}
+        self.put(a=card(**base), b=card(**base, link=ORIGIN[:-1] + "9"), c=card(**{**base, "pais": ["Chile"], "local": "Santiago"}),
+                 d=card(**{**base, "verdict": "same-origin"}))
+        with mock.patch.object(fold_cards, "index_items", lambda: []), mock.patch("sys.argv", ["fold_cards.py", self.run_dir]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            fold_cards.main()
+        self.assertEqual(self.files(), ["a.json", "b.json", "d.json"])
+        self.assertEqual([c["pais"] for c in self.read("a")["copies"]], ["Chile"])
 
 
 class IndexTest(ProfileCase):

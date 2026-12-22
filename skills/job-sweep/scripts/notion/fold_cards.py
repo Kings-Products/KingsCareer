@@ -14,6 +14,8 @@ Opportunities table already has. Two rules, both on the company key + the role w
      on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
      (the new page mentions it as a republication). A page of that role in another country is left to the
      `sweep-verifier` agent (it may be a country copy to merge).
+A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
+only the copies for other places fold. `same-origin` cards already have their page and are left alone.
 Nothing is deleted: moved cards stay readable.
 """
 import collections
@@ -51,6 +53,11 @@ def key(card):
     return fold(company_key(card["title"])), place_free(card)
 
 
+def confirmed(card):
+    """The card's link is the page where one applies, so its id tells this job from any other."""
+    return (card.get("origin") or {}).get("status") in ("found", "direct")
+
+
 def move(run, path, folder):
     os.makedirs(os.path.join(run, folder), exist_ok=True)
     shutil.move(path, os.path.join(run, folder, os.path.basename(path)))
@@ -61,7 +68,7 @@ def main():
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
         card = normalize_card(json.load(open(path, encoding="utf-8")))
-        if card.get("aggregator"):
+        if card.get("aggregator") and card.get("verdict") != "same-origin":
             cards.append((path, card))
 
     groups = collections.defaultdict(list)
@@ -74,6 +81,10 @@ def main():
         seen = {(tuple(card.get("pais") or []), card.get("local"))}
         for other_path, other in items[1:]:
             place = (tuple(other.get("pais") or []), other.get("local"))
+            if place in seen and confirmed(card) and confirmed(other):
+                kept.append((other_path, other))
+                continue
+            card["via"] = list(dict.fromkeys((card.get("via") or []) + (other.get("via") or [])))
             if place not in seen:
                 seen.add(place)
                 card.setdefault("copies", []).append({"pais": (other.get("pais") or [None])[0],
@@ -94,7 +105,7 @@ def main():
         countries = set(card.get("pais") or []) | {c.get("pais") for c in card.get("copies") or []}
         match = [p for p in pages.get(key(card), []) if any(c and c in p["country"] for c in countries)]
         today = [p for p in match if p["created"] == day]
-        if today:
+        if today and not confirmed(card):
             known.append((os.path.basename(path), today[0]["id"], today[0]["title"]))
             move(run, path, "cards-known")
         elif match and not card.get("previous"):
