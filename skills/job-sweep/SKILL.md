@@ -195,8 +195,15 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    role, with every country and link kept.
    **One role per posting date.** A role whose record was made on an earlier day (an earlier run), open or
    closed, is not reopened nor extended: the posting found today is recorded again as its own entry, which
-   names the earlier one as a republication. Only copies found the same day join one record. The same link
-   (the same posting id) is still a duplicate, never recorded twice.
+   names the earlier one as a republication. Only copies found the same day join one record.
+   **Same origin, same job.** The origin is the page where a person really applies: the employer's hiring system or
+   its own site, never the aggregator that pointed there. A card is compared by its origin, so a job seen through
+   three aggregators is one record. An origin already recorded is never recorded twice: the record gains the new
+   link and, when it was closed and the posting answers open again, it is reopened. Two origins with their own ids
+   are two jobs, even with the same text (copies per country found the same day still share one record).
+   **No way to apply, no record.** A posting whose origin nobody could reach (a CAPTCHA, a dead Apply button, a paid
+   plan) is listed in the report with the reason. A free account or a login at the origin is not a block: the job is
+   recorded as any other, and the user signs in when applying.
 2. Check every card against the pipeline — Notion opportunities when the pipeline format is
    `notion`; the markdown **Opportunities** and Applications tables otherwise — and against the
    Outreach table. Match by the
@@ -217,6 +224,11 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 5. **A card that may duplicate a role is decided by its text.** The candidates a script points at go to
    the [`sweep-verifier`](../../agents/sweep-verifier.md) agent, which reads the texts (never only the
    titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps.
+
+6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
+   the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
+   sites it must not open. What it could not settle, and the briefing of every new card, goes to the
+   [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin.
 
 **The order of a scripted sweep** — which script or agent runs when, what each leaves on disk, and how a
 stopped run resumes — is in [`pipeline-order.md`](pipeline-order.md), for a Notion pipeline and for a

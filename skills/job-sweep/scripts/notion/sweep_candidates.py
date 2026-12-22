@@ -5,7 +5,10 @@ Usage: sweep_candidates.py <run dir>      (the folder holding cards/*.json; see 
 
 Reads every card and the whole Opportunities table once. A card whose link (or post) is already the Link or
 Post of a page is the same posting for sure: its file is deleted here and listed in <run>/known-by-link.tsv,
-with no agent involved; so is a second card with the same link inside the run (the first one stays). Every
+with no agent involved; so is a second card with the same link inside the run (the first one stays). The link is
+the posting's origin once `origin.py` ran, so an aggregator's copy is caught here too: when the page doesn't know the
+aggregator's link yet, or is closed while the posting showed up again, the card stays with `verdict: "same-origin"`
+and the create script updates that page. Every
 other card gets a `candidates` list:
 an existing page or another card of the same run with the same link key, the same company + role, the
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
@@ -122,12 +125,14 @@ def main():
 
     # Same link = same posting: decided here, without the `sweep-verifier` agent. A repeated title with another link is
     # not dropped (two openings can share a title), it goes on to the candidate checks below.
-    page_by_link = {}
+    closed = {schema("opportunities").option("status", key) for key in ("closed", "expired")}
+    page_by_link, page_links = {}, collections.defaultdict(set)
     for item in items:
         for key in (item["lkey"], link_key(item["post"]), *item["copies"].split()):
             if key:
                 page_by_link.setdefault(key, item)
-    first_in_run, dropped = {}, []
+                page_links[item["id"]].add(key)
+    first_in_run, dropped, same_origin = {}, [], 0
     for path, card in list(cards.items()):
         name = os.path.basename(path)
         card_keys = {link_key(card.get("link") or ""), link_key(card.get("post") or "")} - {""}
@@ -137,6 +142,19 @@ def main():
                 first_in_run[key] = (name, card["title"])
             continue
         page = page_by_link.get(match)
+        extra = [u for u in card.get("via") or [] if link_key(u)]
+        if page and (page["status"] in closed or any(link_key(u) not in page_links[page["id"]] for u in extra)):
+            card.update(verdict="same-origin", merge_into=page["id"], candidates=[])
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(card, f, ensure_ascii=False, indent=1)
+            same_origin += 1
+            del cards[path]
+            continue
+        if not page and extra:
+            # The first card of the run keeps the links of its copies: the next sweep then knows them all.
+            first_path = os.path.join(run, "cards", first_in_run[match][0])
+            first = cards[first_path]
+            first["via"] = list(dict.fromkeys((first.get("via") or []) + extra))
         same = (page["id"], page["title"]) if page else ("card:" + first_in_run[match][0], first_in_run[match][1])
         dropped.append((name, card["title"], *same))
         os.remove(path)
@@ -233,7 +251,8 @@ def main():
         with_candidates += bool(found)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(card, f, ensure_ascii=False, indent=1)
-    print(f"{len(dropped)} cards dropped as already known by link (known-by-link.tsv), {len(cards)} left: "
+    print(f"{len(dropped)} cards dropped as already known by link (known-by-link.tsv), {same_origin} to add to their page "
+          f"(same-origin), {len(cards)} left: "
           f"{with_candidates} with duplicate candidates, {len(cards) - with_candidates} clearly new")
 
 
