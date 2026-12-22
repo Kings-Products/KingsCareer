@@ -507,6 +507,8 @@ class BehaviourTests(Base):
             before = len(f.read())
         with open(os.path.join(self.tmp, "out", "finished.jsonl"), "a") as f:
             f.write('\n[["ios", null, "x"], {"id": "a", "jo')
+        with open(os.path.join(self.tmp, "out", "finished.jsonl"), "ab") as f:
+            f.write(b"caf\xc3")
         results, _ = self.run_all()
         self.assertIn("error", results["broken"])
         with open(tries) as f:
@@ -566,6 +568,53 @@ class BehaviourTests(Base):
         progress.start("Slow Board", 1200)
         state = sr.load_json(os.path.join(self.tmp, "p.json"), {})
         self.assertEqual((state["reading"], state["patience"]), (["Slow Board"], 1200))
+        progress.start("Quick Board", 180)
+        self.assertEqual(progress.state["patience"], 1200)
+
+    def test_a_paused_source_is_read_again_by_the_run_that_goes_on(self):
+        finished = sr.Finished(os.path.join(self.tmp, "f.jsonl"), {"a": "x"}, argparse.Namespace(terms="ios", since=None, only=None))
+        finished.add({"id": "a", "jobs": [], "paused": "today"}, 1)
+        self.assertFalse(os.path.exists(finished.path))
+
+    def test_stalled_counts_from_the_last_source_not_from_the_call(self):
+        state = {"read": 1, "total": 3, "pid": 1, "reading": ["Slow"], "patience": 6000, "moved": time.time() - 7000}
+        self.assertEqual(self.wait_for(state, at_most=0)[0], 3)
+        self.assertEqual(self.wait_for(dict(state, moved=time.time() - 6000), at_most=0)[0], 4)
+
+    def test_a_malformed_line_is_the_error_of_its_source_only(self):
+        self.assertEqual(sr.most_time("ats_list acme extra\n"), sr.SCRIPT_TIMEOUT)
+        self.assertEqual(sr.most_time("ats_list https://jobs.lever.co/a\nats_list https://jobs.lever.co/b\n"), 2 * sr.SCRIPT_TIMEOUT)
+
+    def test_a_detached_run_leads_its_own_group_and_is_not_started_twice(self):
+        self.approve_add("a", "import time\ntime.sleep(30)\n")
+        out = os.path.join(self.tmp, "out")
+        argv = ["sources_run.py", "run", "--scripts", self.scripts, "--out", out, "--terms", "ios",
+                "--approvals", self.approvals, "--no-playwright", "--detach"]
+        with mock.patch.object(sys, "argv", argv):
+            self.call(sr.run, detach=True)
+            pid = self.progress()["pid"]
+            self.addCleanup(lambda: os.killpg(pid, 9))
+            self.assertEqual(os.getpgid(pid), pid)
+            self.assertIn("already running", self.call(sr.run, detach=True)[1])
+        self.assertEqual(self.progress()["pid"], pid)
+
+    def test_a_plain_run_drops_the_log_of_an_earlier_one(self):
+        self.add("a", "ats_list https://jobs.lever.co/a\n")
+        log = os.path.join(self.tmp, "out", "run.log")
+        os.makedirs(os.path.dirname(log))
+        open(log, "w").close()
+        self.run_all()
+        self.assertFalse(os.path.exists(log))
+
+    def test_a_blocked_ip_ends_the_workday_boards_early(self):
+        with open(sr.ATS_LIST, "w") as f:
+            f.write('import os\nopen(os.environ["FAKE_ARGV_LOG"], "a").write("x")\nprint(\'{"error": "blocked"}\')\n')
+        for i in range(30):
+            self.add("w%d" % i, "ats_list https://w%d.wd1.myworkdayjobs.com/x\n" % i)
+        results, _ = self.run_all()
+        with open(self.argv_log) as f:
+            self.assertLessEqual(len(f.read()), 2 * (sr.REFUSED_IN_A_ROW + sr.WORKDAY_READERS))
+        self.assertTrue(all("error" in r for r in results.values()))
 
     def wait_for(self, state, alive=True, **kw):
         os.makedirs(os.path.join(self.tmp, "out"), exist_ok=True)
@@ -646,12 +695,13 @@ class BehaviourTests(Base):
         order = sr.spread([("a", i) for i in range(4)] + [("b", i) for i in range(2)], lambda s: s[0])
         self.assertEqual([s[0] for s in order], ["a", "b", "a", "a", "b", "a"])
         self.assertEqual(sr.spread([], len), [])
-        for i in range(9):
+        for i in (0, 3, 6, 1, 4, 7, 2, 5, 8):
             self.add("w%d" % i, "ats_list https://w%d.wd%d.myworkdayjobs.com/x\n" % (i, i % 3))
-        now, most, lock, real = [0], [0], threading.Lock(), sr.run_one
+        now, most, lock, real, first = [0], [0], threading.Lock(), sr.run_one, []
 
         def one(*a):
             with lock:
+                first.append(int(a[0]["id"][1]) % 3)
                 now[0] += 1
                 most[0] = max(most[0], now[0])
             time.sleep(0.02)
@@ -662,6 +712,7 @@ class BehaviourTests(Base):
         with mock.patch.object(sr, "run_one", one):
             results, _ = self.run_all()
         self.assertEqual(len(results), 9)
+        self.assertEqual(set(first[:3]), {0, 1, 2})
         self.assertLessEqual(most[0], sr.WORKDAY_READERS)
 
     def test_the_retry_reads_a_workday_cluster_one_board_at_a_time(self):

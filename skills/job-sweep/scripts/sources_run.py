@@ -125,6 +125,7 @@ OTHER_SOURCES = "Other sources"
 WORKDAY = re.compile(r"\b(wd\d+)\.myworkday(?:jobs|site)\.com", re.I)
 LANE = re.compile(r"%s|([\w-]+\.eightfold\.ai)" % WORKDAY.pattern, re.I)
 WORKDAY_READERS = 4
+REFUSED_IN_A_ROW = 8  # then the block is on this IP, and waiting minutes on each board left would take hours
 OWN_FRONT = 10  # a cluster with this many boards is shown on its own in the progress
 WORKDAY_TIMEOUT = 1200  # ats_list hands back what it read well before this; it only stops a reader that hangs
 FINISHED_FOR = 24 * 3600  # a stopped run older than this is not gone on with: its boards have changed
@@ -206,6 +207,14 @@ def read_progress(scratch):
                 if "resume" in step:
                     resume = step["resume"]
     return list(jobs.values()), resume
+
+
+def most_time(code):
+    """The seconds the whole script may take: the limit is per line."""
+    try:
+        return time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or [code])
+    except ValueError:
+        return SCRIPT_TIMEOUT  # a malformed line: run_one says what is wrong with it
 
 
 def time_limit(code):
@@ -448,6 +457,7 @@ class Progress:
                 front["read"] += 1
                 front["minutes"] = max(front.get("minutes", 0), done[source_id])
         self.state["fronts"] = sorted(self.fronts.values(), key=lambda f: (f["name"] == OTHER_SOURCES, f["name"]))
+        self.state["moved"] = time.time()
         self.started = time.time() - 60 * max(done.values(), default=0)
         self.save()
 
@@ -471,6 +481,7 @@ class Progress:
     def retry(self, total):
         with self.lock:
             self.state["retry"] = {"read": 0, "total": total}
+            self.state["moved"] = time.time()
             self.save()
 
     def start(self, name, limit=0):
@@ -484,6 +495,7 @@ class Progress:
     def done(self, name, source_id=None, failed=False):
         with self.lock:
             self.state["reading"].remove(name)
+            self.state["moved"] = time.time()
             self.state.get("retry", self.state)["read"] += 1
             front = self.fronts.get(self.of.get(source_id))
             if front:
@@ -509,7 +521,8 @@ class Finished:
         try:
             if time.time() - os.path.getmtime(path) > FINISHED_FOR:
                 os.remove(path)
-            with open(path, encoding="utf-8") as f:
+            # A write cut inside a character must not make the whole file unreadable.
+            with open(path, encoding="utf-8", errors="replace") as f:
                 lines = f.read().split("\n")
         except OSError:
             return
@@ -526,8 +539,8 @@ class Finished:
         return [*self.settings, digest(self.codes[source_id])]
 
     def add(self, result, minutes):
-        # A failure is read again by the run that goes on.
-        if self.only or "error" in result:
+        # A failure is read again by the run that goes on, and so is LinkedIn: the pause may be over by then.
+        if self.only or "error" in result or "paused" in result:
             return
         with self.lock, open(self.path, "a", encoding="utf-8") as f:
             f.write("\n" + json.dumps([self.key(result["id"]), result, minutes], ensure_ascii=False))
@@ -573,7 +586,7 @@ def detach(opts):
 
 def wait(opts):
     path, log = os.path.join(opts.out, "run-progress.json"), os.path.join(opts.out, "run.log")
-    started, last, moved = time.time(), None, time.time()
+    started = time.time()
     while True:
         state = load_json(path, {})
         count = "%s of %s sources" % (state.get("read"), state.get("total"))
@@ -591,9 +604,7 @@ def wait(opts):
                 sys.exit(2)
             print("STOPPED before the end, at %s: run the same command again, it goes on from there (log: %s)" % (count, log))
             sys.exit(3)
-        done = [state.get("read"), state.get("retry")]
-        if done != last:
-            last, moved = done, time.time()
+        moved = state.get("moved", started)
         if time.time() - moved > max(opts.stalled * 60, state.get("patience", 0) * 1.1):
             print("STALLED at %s: nothing finished for %d min; reading: %s. Stop it with its scripts, "
                   "`kill -- -%d`, then run the same command again"
@@ -731,13 +742,21 @@ def run(opts):
             fresh = [j for j in r["jobs"] if normalize(j.get("link") or "") not in known]
             r.update(jobs=fresh, known=r["known"] + len(r["jobs"]) - len(fresh))
 
+    refused = [0]
+
     def one(source, earlier=None):
         name = source.get("name", source["id"])
         code = codes[source["id"]]
-        progress.start(name, time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or [code]))
-        result = {"error": "stopped"}
+        progress.start(name, most_time(code))
+        result, is_workday = {"error": "stopped"}, WORKDAY.search(code)
         try:
-            result = run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
+            if is_workday and refused[0] >= REFUSED_IN_A_ROW:
+                result = {"id": source["id"], "name": name, "url": source.get("url", ""), "type": source.get("type", ""),
+                          "error": "not tried: Workday answered none of the last %d boards" % REFUSED_IN_A_ROW}
+            else:
+                result = run_one(source, code, opts.terms, opts.since, known, earlier)
+                if is_workday:
+                    refused[0] = refused[0] + 1 if "error" in result else 0
         finally:
             progress.done(name, source["id"], "error" in result)
         finished.add(result, progress.minutes())
@@ -773,7 +792,8 @@ def run(opts):
         browser = []
     plain = [s for s in index if not USES_PLAYWRIGHT.search(codes[s["id"]])]
     # Workday and Eightfold refuse a crowd from one IP, so they are read apart from the other sources.
-    workday = spread([s for s in plain if WORKDAY.search(codes[s["id"]])], cluster)
+    workday = spread([s for s in plain if WORKDAY.search(codes[s["id"]])],
+                     lambda s: WORKDAY.search(codes[s["id"]]).group(1).lower())
     lane = [s for s in plain if LANE.search(codes[s["id"]]) and not WORKDAY.search(codes[s["id"]])]
     apart = {s["id"] for s in workday + lane}
     others = [s for s in plain if s["id"] not in apart]
@@ -798,6 +818,7 @@ def run(opts):
     again = [s for s in index if s["id"] in failed]
     if again:
         progress.retry(len(again))
+        refused[0] = 0
         time.sleep(RETRY_PAUSE)
         retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
         results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried
