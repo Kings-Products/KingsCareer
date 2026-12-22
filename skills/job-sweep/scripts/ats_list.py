@@ -525,7 +525,7 @@ BOARDS = [
     (r"([\w-]+)\.recruitee\.com", "Recruitee", recruitee),
     (r"([\w-]+)\.breezy\.hr", "Breezy", breezy),
     (r"([\w.-]+\.teamtailor\.com)", "Teamtailor", teamtailor),
-    (r"([\w-]+\.wd\d+\.myworkdayjobs\.com/(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?[\w-]+)", "Workday", workday),
+    (r"([\w-]+\.wd\d+\.myworkdayjobs\.com/(?:wday/cxs/[\w-]+/|[a-z]{2}(?:-[A-Z]{2})?/)?[\w-]+)", "Workday", workday),
 ]
 
 
@@ -545,9 +545,10 @@ def main():
         return 2
     terms = [t.strip() for t in a.terms.split(",") if t.strip()]
     if ats == "Workday":
-        # The board is "host/site": drop the API prefix or a locale segment the URL carried
+        # The board is "host/site": drop the API prefix or a locale segment the URL carried (a site after the API prefix
+        # may have two letters itself)
         host, rest = board.split("/", 1)
-        board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?", "", rest)
+        board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/|[a-z]{2}(?:-[A-Z]{2})?/(?=.))", "", rest)
         SEARCH[:] = fewest(terms)
         TENANT[:] = re.findall(r"wday/cxs/([\w-]+)/", a.url)[:1]
     del INCOMPLETE[:]

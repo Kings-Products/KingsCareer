@@ -350,6 +350,18 @@ class Workday(unittest.TestCase):
             ats.main()
         self.assertIn("/wday/cxs/acme_corp/External/jobs", calls[0])
 
+    def test_a_site_of_two_letters_is_not_taken_for_a_locale(self):
+        for url, site in (("wday/cxs/acme/NW/jobs", "NW"), ("en-US/NW", "NW"), ("NW", "NW"), ("en-US/External", "External")):
+            calls = []
+
+            def get_json(url, *extra, waits=()):
+                calls.append(url)
+                return {"total": 0, "jobPostings": []}
+            with mock.patch.object(ats, "get_json", get_json), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(sys, "argv", ["ats_list.py", "https://acme.wd1.myworkdayjobs.com/" + url]):
+                ats.main()
+            self.assertEqual(calls[0], "https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/%s/jobs" % site)
+
 
 class CommandLine(unittest.TestCase):
     GREENHOUSE = {"jobs": [
