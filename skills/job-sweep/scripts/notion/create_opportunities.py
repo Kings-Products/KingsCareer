@@ -263,7 +263,7 @@ def merge_target_date(page_id, created_on):
 def page_of(card, page_by_link):
     """The page this card's posting already is, by its link or its post, or None."""
     keys = (link_key(card.get("link") or ""), link_key(card.get("post") or ""))
-    pages = [page_by_link[k] for k in keys if k and k in page_by_link]
+    pages = [page for k in keys if k for page in page_by_link.get(k, [])]
     return next((p for p in pages if same_job(card.get("link"), card["title"], p["title"])), None)
 
 
@@ -308,7 +308,7 @@ def main():
     for item in items:
         for key in (item["lkey"], link_key(item["post"]), *item["copies"].split()):
             if key:
-                page_by_link.setdefault(key, item)
+                page_by_link.setdefault(key, []).append(item)
     day = run_date(run)
     created_on = {item["id"]: item["created"] for item in items}
     by_id = {item["id"]: item for item in items}
@@ -354,9 +354,10 @@ def main():
                 key = link_key(card.get("link") or "")
                 if card["verdict"] == "new" and key:
                     # Another card of this run may lead to the same posting: it joins this page.
-                    page_by_link[key] = {"id": card["created"]["id"], "title": card["title"], "url": card["created"]["url"], "lkey": key,
-                                         "post": card.get("post") or "", "status": "",
-                                         "copies": " ".join(link_key(u) for u in card.get("via") or [])}
+                    page_by_link.setdefault(key, []).append({
+                        "id": card["created"]["id"], "title": card["title"], "url": card["created"]["url"], "lkey": key,
+                        "post": card.get("post") or "", "status": "",
+                        "copies": " ".join(link_key(u) for u in card.get("via") or [])})
                 done += 1
                 print(f"{card['verdict']:5} {card['title']} → {card['created'].get('url') or card['created']}")
             except Exception as error:
