@@ -37,6 +37,8 @@ jobs:
       private-names: ${{ secrets.PRIVATE_NAMES }}
       anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
       claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # Turns the Self-update job on: a CI-only PR of the Kings Agent merges itself after Result.
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
   # Beside the pipeline and never a required check: a drawing that fails must not hold a merge.
   actions-flow-diff:
