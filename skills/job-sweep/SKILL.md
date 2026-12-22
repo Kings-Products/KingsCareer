@@ -109,7 +109,7 @@ scripts/sources_run.py wait --out <run>/scripts`, in the background:
 | 3 | Stopped before the end, or no source finished for 15 min or for the longest time one being read may take (it names them) | `STOPPED`: the same `run` command goes on from the sources already read. `STALLED`: stop it with the `kill` it prints, then the same command |
 | 2 | It ended before reading anything (no active script, an unreadable approvals file) | Read what it printed and fix that; running it again gives the same answer |
 
-While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live, and `fronts` splits them into the groups read side by side (each
+While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live, and `fronts` splits them into the groups the report names (each
 big Workday cluster, the small ones, the other sources) with the minutes each took. Name them in the report: the
 slowest front is the time of the whole step. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are

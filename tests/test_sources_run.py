@@ -9,6 +9,8 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -611,7 +613,7 @@ class BehaviourTests(Base):
         self.assertEqual(sr.load_json(health, {})["a"]["total"], 500)
 
     def test_fronts_split_the_progress_and_count_a_recovered_source_as_read(self):
-        with mock.patch.object(sr, "OWN_LANE", 2):
+        with mock.patch.object(sr, "OWN_FRONT", 2):
             for name, cluster in (("a", "wd1"), ("b", "wd1"), ("c", "wd3")):
                 self.add(name, "ats_list https://%s.%s.myworkdayjobs.com/x\n" % (name, cluster))
             self.add("d", "ats_list https://jobs.lever.co/d\n")
@@ -640,10 +642,32 @@ class BehaviourTests(Base):
                      'f"https://{tenant}.wd5.myworkdayjobs.com"', "https://A.WD5.MyWorkdayJobs.com/x"):
             self.assertEqual(sr.LANE.search(code).group(1).lower(), "wd5", code)
 
-    def test_workday_clusters_are_lanes_and_the_retry_keeps_them(self):
+    def test_workday_clusters_are_spread_over_the_run_and_read_by_few(self):
+        order = sr.spread([("a", i) for i in range(4)] + [("b", i) for i in range(2)], lambda s: s[0])
+        self.assertEqual([s[0] for s in order], ["a", "b", "a", "a", "b", "a"])
+        self.assertEqual(sr.spread([], len), [])
+        for i in range(9):
+            self.add("w%d" % i, "ats_list https://w%d.wd%d.myworkdayjobs.com/x\n" % (i, i % 3))
+        now, most, lock, real = [0], [0], threading.Lock(), sr.run_one
+
+        def one(*a):
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(0.02)
+            result = real(*a)
+            with lock:
+                now[0] -= 1
+            return result
+        with mock.patch.object(sr, "run_one", one):
+            results, _ = self.run_all()
+        self.assertEqual(len(results), 9)
+        self.assertLessEqual(most[0], sr.WORKDAY_READERS)
+
+    def test_the_retry_reads_a_workday_cluster_one_board_at_a_time(self):
         lanes = []
         real = sr.by_site
-        own = mock.patch.object(sr, "OWN_LANE", 2)
+        own = mock.patch.object(sr, "OWN_FRONT", 2)
         own.start()
         self.addCleanup(own.stop)
         for name, cluster in (("a", "wd1"), ("a2", "wd1"), ("b", "wd5"), ("c", "wd3")):
@@ -651,7 +675,7 @@ class BehaviourTests(Base):
             self.approve_add(name, "# %s\nprint('no json')\n" % url, url=url)
         with mock.patch.object(sr, "by_site", lambda src, key, *a: (lanes.append({key(s) for s in src}), real(src, key, *a))[1]):
             self.run_all()
-        self.assertEqual(lanes, [{"Workday wd1", "Workday (other servers)"}] * 2)
+        self.assertEqual(lanes, [set(), {"Workday wd1", "Workday (other servers)"}])
 
     def test_normalize_ignores_session_and_view_parameters(self):
         base = sr.normalize("https://careers.example.com/job?id=1")

@@ -52,9 +52,9 @@ An own script runs as `python3 -I`, so it cannot import a helper: these are **te
 | One account of a recruiting platform that posts for many client employers: the whole board with each employer read from the description, or only one client's postings | [`script-templates/shared_board_by_client.py`](script-templates/shared_board_by_client.py) |
 
 **A Workday board never gets an own script** when `ats_list` reads it: an own one that lists the whole board, or
-waits several seconds a page, holds up every other Workday board (the limit is per IP, over all of them). It needs no template: `ats_list <board URL>`
+waits several seconds a page, holds up every other Workday board. It needs no template: `ats_list <board URL>`
 searches it by the run's terms, one call per term every 15 s, and prints `total: null` (nobody counted the board). The
-runner reads each big cluster (wd1, wd5…) in a lane of its own and the small ones in one more, side by side. A
+runner has a few readers for all the Workday boards, spreading each cluster (wd1, wd5…) over the whole run. A
 `/wday/cxs/<tenant>/<site>/jobs` URL names a tenant that differs from the host's.
 
 ## Approval — own scripts run only after the user approved them

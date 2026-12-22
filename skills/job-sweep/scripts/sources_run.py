@@ -119,11 +119,13 @@ RETRY_PAUSE = 20
 RETRY_WORKERS = 8
 WAIT_POLL = 15
 OTHER_SOURCES = "Other sources"
-# Workday refuses more than a few calls a minute, whatever the board: each of its clusters (wd1, wd5…) is read one
-# board at a time, side by side with the others, and the small clusters share one lane. An Eightfold host counts its own.
+# Workday refuses more than a few calls a minute. Measured on 132 boards: one reader got ~3 calls a minute through, one
+# reader per cluster (wd1, wd5…) ~11 together, but a big cluster left alone at the end almost stopped. So a few readers
+# share all the boards, in an order that spreads each cluster over the whole run. An Eightfold host counts its own calls.
 WORKDAY = re.compile(r"\b(wd\d+)\.myworkday(?:jobs|site)\.com", re.I)
 LANE = re.compile(r"%s|([\w-]+\.eightfold\.ai)" % WORKDAY.pattern, re.I)
-OWN_LANE = 10  # a cluster with this many boards has a lane of its own
+WORKDAY_READERS = 4
+OWN_FRONT = 10  # a cluster with this many boards is shown on its own in the progress
 WORKDAY_TIMEOUT = 1200  # ats_list hands back what it read well before this; it only stops a reader that hangs
 FINISHED_FOR = 24 * 3600  # a stopped run older than this is not gone on with: its boards have changed
 # Each Playwright script opens a browser of its own.
@@ -612,6 +614,15 @@ def by_site(sources, key, workers, one):
         return [r for done in pool.map(lambda group: [one(s) for s in group], groups.values()) for r in done]
 
 
+def spread(sources, key):
+    """The sources in an order where each group is spread evenly from the first to the last."""
+    groups = {}
+    for s in sources:
+        groups.setdefault(key(s), []).append(s)
+    placed = [((i + 0.5) / len(g), n, s) for n, g in enumerate(groups.values()) for i, s in enumerate(g)]
+    return [s for _, _, s in sorted(placed, key=lambda x: x[:2])]
+
+
 def playwright_ready(allowed):
     """Whether Playwright scripts can run here: allowed, installed, and with a browser that opens."""
     if not allowed or os.environ.get("KINGS_PLAYWRIGHT", "").strip().lower() in ("off", "0", "no", "none"):
@@ -743,7 +754,7 @@ def run(opts):
         if found.group(2):
             return found.group(2).lower()
         name = found.group(1).lower()
-        return "Workday " + (name if len(clusters_of[name]) >= OWN_LANE else "(other servers)")
+        return "Workday " + (name if len(clusters_of[name]) >= OWN_FRONT else "(other servers)")
 
     def front(source):
         return cluster(source) if WORKDAY.search(codes[source["id"]]) else OTHER_SOURCES
@@ -761,19 +772,23 @@ def run(opts):
                     "type": s.get("type", ""), "skipped": "Playwright not available"} for s in browser]
         browser = []
     plain = [s for s in index if not USES_PLAYWRIGHT.search(codes[s["id"]])]
-    # Workday and Eightfold refuse parallel requests from one IP, so they run in sequential lanes of their own.
-    lane = [s for s in plain if LANE.search(codes[s["id"]])]
-    others = [s for s in plain if s not in lane]
+    # Workday and Eightfold refuse a crowd from one IP, so they are read apart from the other sources.
+    workday = spread([s for s in plain if WORKDAY.search(codes[s["id"]])], cluster)
+    lane = [s for s in plain if LANE.search(codes[s["id"]]) and not WORKDAY.search(codes[s["id"]])]
+    apart = {s["id"] for s in workday + lane}
+    others = [s for s in plain if s["id"] not in apart]
     progress = Progress(os.path.join(opts.out, "run-progress.json"),
                         len(plain) + len(browser) + len(finished.results), len(finished.results),
                         {s["id"]: front(s) for s in everyone if s["id"] not in {x["id"] for x in skipped}},
                         finished.minutes)
     with concurrent.futures.ThreadPoolExecutor(opts.workers) as pool, \
-            concurrent.futures.ThreadPoolExecutor(2) as side, \
+            concurrent.futures.ThreadPoolExecutor(1) as side, \
+            concurrent.futures.ThreadPoolExecutor(WORKDAY_READERS) as readers, \
             concurrent.futures.ThreadPoolExecutor(PLAYWRIGHT_WORKERS) as browsers:
         clusters = side.submit(by_site, lane, cluster, max(1, len(lane)), one)
+        boards = [readers.submit(one, s) for s in workday]
         rendered = [browsers.submit(one, s) for s in browser]
-        results = list(pool.map(one, others)) + clusters.result() + [r.result() for r in rendered]
+        results = list(pool.map(one, others)) + clusters.result() + [r.result() for r in boards + rendered]
 
     # Most failures of a big run are a board refusing the crowd: once more, quietly, before calling it broken.
     # A script that saved its progress resumes where it stopped instead of reading the source again.
