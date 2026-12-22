@@ -49,6 +49,8 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          read ones after the filters, so they become cards, and the second try resumes there (KINGS_RESUME)
          instead of reading the source again. Scripts get KINGS_PROGRESS (a file to append progress to) and
          KINGS_SINCE (the --since date) in the environment; see the contract.
+         While it runs, OUT/run-progress.json says how far it is: {"read": <sources done>, "total": <sources to
+         run>}, plus "retry": {"read", "total"} during the second try, so a report can show it live.
          --health FILE keeps each source's last good total between runs (what "suspect" compares with).
          --repair DIR gets one <id>.json per source with an "error" or a "suspect" — the queue of
          source-check's "Repair the scripts" — and loses it when the script reads well again.
@@ -87,6 +89,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -401,6 +404,34 @@ def run_one(source, code, terms, since, known, earlier=None):
     return result
 
 
+class Progress:
+    """How many sources are done, in a small file rewritten after each one. It only informs: a write that
+    fails never stops the run."""
+
+    def __init__(self, path, total):
+        self.path, self.lock = path, threading.Lock()
+        self.state = {"read": 0, "total": total}
+        self.save()
+
+    def save(self):
+        try:
+            with open(self.path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(self.state, f)
+            os.replace(self.path + ".tmp", self.path)
+        except OSError:
+            pass
+
+    def retry(self, total):
+        with self.lock:
+            self.state["retry"] = {"read": 0, "total": total}
+            self.save()
+
+    def done(self):
+        with self.lock:
+            self.state.get("retry", self.state)["read"] += 1
+            self.save()
+
+
 def by_site(sources, key, workers, one):
     """Runs the sources of one site one after another and the sites side by side."""
     groups = {}
@@ -504,7 +535,9 @@ def run(opts):
     index = [s for s in index if states[s["id"]] == "trusted"]
 
     def one(source, earlier=None):
-        return run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
+        result = run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
+        progress.done()
+        return result
 
     def cluster(source):
         found = LANE.search(codes[source["id"]])
@@ -524,6 +557,7 @@ def run(opts):
     # IP, so they run in a sequential lane of their own.
     lane = [s for s in plain if LANE.search(codes[s["id"]])]
     others = [s for s in plain if s not in lane]
+    progress = Progress(os.path.join(opts.out, "run-progress.json"), len(plain) + len(browser))
     with concurrent.futures.ThreadPoolExecutor(opts.workers) as pool, \
             concurrent.futures.ThreadPoolExecutor(2) as side, \
             concurrent.futures.ThreadPoolExecutor(PLAYWRIGHT_WORKERS) as browsers:
@@ -538,6 +572,7 @@ def run(opts):
     first_error = {r["id"]: r["error"] for r in results if "error" in r}
     again = [s for s in index if s["id"] in failed]
     if again:
+        progress.retry(len(again))
         time.sleep(RETRY_PAUSE)
         retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
         results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried

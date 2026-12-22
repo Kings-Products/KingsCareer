@@ -433,6 +433,32 @@ class BehaviourTests(Base):
             results, _ = self.run_all(terms="ios,swift")
         self.assertEqual(results["search"]["jobs"][0]["title"], "ios,swift")
 
+    def progress(self):
+        with open(os.path.join(self.tmp, "out", "run-progress.json")) as f:
+            return json.load(f)
+
+    def test_progress_counts_every_source_run_and_the_second_try(self):
+        self.add("a", "ats_list https://jobs.lever.co/a\n")
+        self.approve_add("broken", "print('no json')\n")
+        self.add("waiting", "print('never run')\n")
+        self.run_all()
+        self.assertEqual(self.progress(), {"read": 2, "total": 2, "retry": {"read": 1, "total": 1}})
+
+    def test_progress_moves_while_the_run_is_on(self):
+        seen = []
+        real = sr.Progress.save
+        with mock.patch.object(sr.Progress, "save", lambda p: (real(p), seen.append(self.progress()["read"]))):
+            for name in ("a", "b", "c"):
+                self.add(name, "ats_list https://jobs.lever.co/%s\n" % name)
+            self.run_all()
+        self.assertEqual(seen, [0, 1, 2, 3])
+
+    def test_a_progress_that_cannot_be_written_never_stops_the_run(self):
+        self.add("a", "ats_list https://jobs.lever.co/a\n")
+        os.makedirs(os.path.join(self.tmp, "out", "run-progress.json"))
+        results, _ = self.run_all()
+        self.assertEqual(results["a"]["total"], 3)
+
     def test_normalize_ignores_session_and_view_parameters(self):
         base = sr.normalize("https://careers.example.com/job?id=1")
         for extra in ("locale=en_US", "jsessionid=ABC", "sessionid=9", "page=2", "sort=date", "q=ios", "query=ios",

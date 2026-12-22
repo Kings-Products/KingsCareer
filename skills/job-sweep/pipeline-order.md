@@ -13,7 +13,7 @@ folder). A resumed run keeps its first day's name.
 
 ```
 since.txt          the window, written right after the folder is created
-scripts/           script-results.json from the runner, no-text.tsv
+scripts/           script-results.json from the runner (run-progress.json while it runs), no-text.tsv
 groups/            one <group>.md per sweeper, its <group>.sources.json result and its <group>.done
 cards/             one JSON per posting (format: scripts/notion/card-format.md)
 verify/            one list per verifier, with its .done
