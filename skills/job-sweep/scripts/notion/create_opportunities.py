@@ -12,12 +12,19 @@ For each card in <run dir>/cards/*.json (format: card-format.md):
                     page created on the run's date takes a merge; a `merge_into` page from an earlier date
                     (a repost, a closed or expired page included) is never reopened, the card becomes a new
                     page instead, with that page as its `previous`.
+  verdict "same-origin" → no page: the posting's origin already is a page (`merge_into`, or found by the link). The
+                    aggregator links in `via` become rows of its links table, whatever the page's day, and a closed
+                    page is set to active again, only when the posting itself answers open now.
+  `via`             the aggregator links that led to the posting: rows of the new page's links table too, so the next
+                    sweep recognizes them.
+  `apply`           written by the `posting-briefer` agent. Anything but "ok", or an origin nobody confirmed, is never
+                    a page: listed with the reason in <run>/not-recorded.tsv.
   `previous`        (a page id, or a list) an earlier page of the same role: the new page's body opens with
                     "Republished from: <mention of that page>".
-Cards already carrying `created` are skipped, so a second run never duplicates. A "new" card is held
-back, never created, when it has no company (`held: "no company"`: back to the `sweep-verifier` agent, which names it)
-or when its link, which enrichment may have swapped for the employer's original, is already a page
-(`held: "known link <page id>"`); both are printed as HOLD and listed in <run>/held.tsv. Requests go one at a time
+Cards already carrying `created` are skipped, so a second run never duplicates. A "new" card with no company is held
+back (`held: "no company"`: back to the `sweep-verifier` agent, which names it), printed as HOLD and listed in
+<run>/held.tsv. One whose link, which a later step may have swapped for the original posting, is already a page is
+handled as "same-origin". Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.
 """
 import datetime
@@ -26,15 +33,19 @@ import json
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "opportunity-log", "scripts"))
 from vagas_index import index_items, link_key, local_date, run_date  # noqa: E402
+from link_keys import same_job  # noqa: E402
 import notion_blocks  # noqa: E402  (the shared Markdown to Notion converter)
 from notion_blocks import bullet, paragraph, rich  # noqa: E402,F401  (other scripts import them from here)
 
 from notion_api import api  # noqa: E402
 from career_profile import data_source, schema  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
+import status_check  # noqa: E402
 import target_rule  # noqa: E402
 
 DRY = False
@@ -164,9 +175,10 @@ def create(card):
     description = description_blocks(card)
     children.append(heading(texts.text("description")))
     children.append({"type": "synced_block", "synced_block": {"synced_from": None, "children": description[:90]}})
-    if card.get("copies"):
+    if card.get("copies") or card.get("via"):
         rows = [((", ".join(card.get("pais") or []) or card.get("local") or "-"), card.get("link"))]
-        rows += [(c.get("local") or c.get("pais") or "-", c.get("link")) for c in card["copies"]]
+        rows += [(c.get("local") or c.get("pais") or "-", c.get("link")) for c in card.get("copies") or []]
+        rows += [(site(url), url) for url in card.get("via") or []]
         children += links_section(rows, texts)
     if DRY:
         return {"id": "dry-run", "url": "", "blocks": len(children) + len(description)}
@@ -180,19 +192,56 @@ def create(card):
     return {"id": page["id"], "url": page["url"]}
 
 
+def site(url):
+    return urlsplit(url).netloc.removeprefix("www.")
+
+
+def still_open(card):
+    """The posting itself answers open now, by the status check's own rules (its ATS's API, or its page). A link that
+    may still be an aggregator's proves nothing: those keep showing closed postings."""
+    if card.get("apply") != "ok" and (card.get("origin") or {}).get("status") not in ("found", "direct"):
+        return False
+    return status_check.verdict({"title": card["title"], "link": card["link"]})[0] == "open"
+
+
+def add_links(page_id, rows, names):
+    """Rows added to the page's links table; the table is made when the page has none."""
+    blocks = api(f"/v1/blocks/{page_id}/children?page_size=100")["results"]
+    table = next((b for b in blocks if b["type"] == "table"), None)
+    if table:
+        api(f"/v1/blocks/{table['id']}/children", "PATCH", {"children": [
+            {"type": "table_row", "table_row": {"cells": [cell(where), cell(url[-60:], url)]}} for where, url in rows]})
+    else:
+        api(f"/v1/blocks/{page_id}/children", "PATCH", {"children": links_section(rows, names)})
+
+
+def same_origin(card, item):
+    """The posting is already a page: remember the links that led to it and, when it is open again, reopen the page."""
+    names = names_of_opportunities()
+    known = {item["lkey"], link_key(item["post"]), *item["copies"].split()}
+    rows = [(site(u), u) for u in card.get("via") or [] if link_key(u) and link_key(u) not in known]
+    done = {"id": item["id"], "url": item.get("url") or "", "same_origin": True, "links_added": len(rows)}
+    if DRY:
+        return done
+    if rows:
+        add_links(item["id"], rows, names)
+        item["copies"] = " ".join([item["copies"], *(link_key(u) for _, u in rows)]).strip()
+    if item["status"] in (names.option("status", "closed"), names.option("status", "expired")) and still_open(card):
+        item["status"] = names.option("status", "active")
+        props = names.payload("status", item["status"])
+        props.update(names.payload("checked_on", datetime.date.today().isoformat()))
+        api(f"/v1/pages/{item['id']}", "PATCH", {"properties": props})
+        done["reopened"] = True
+    return done
+
+
 def merge(card):
     names = names_of_opportunities()
     target = card["merge_into"]
     where = card.get("local") or ", ".join(card.get("pais") or []) or "-"
     if DRY:
         return {"id": target, "url": "", "merged": True}
-    blocks = api(f"/v1/blocks/{target}/children?page_size=100")["results"]
-    table = next((b for b in blocks if b["type"] == "table"), None)
-    if table:
-        api(f"/v1/blocks/{table['id']}/children", "PATCH",
-            {"children": [{"type": "table_row", "table_row": {"cells": [cell(where), cell(card['link'][-60:], card['link'])]}}]})
-    else:
-        api(f"/v1/blocks/{target}/children", "PATCH", {"children": links_section([(where, card["link"])], names)})
+    add_links(target, [(where, card["link"])] + [(site(u), u) for u in card.get("via") or []], names)
     page = api(f"/v1/pages/{target}")
     countries = names.get(page["properties"], "country")
     new = [c for c in countries_of(card.get("pais") or []) if c not in countries]
@@ -211,15 +260,26 @@ def merge_target_date(page_id, created_on):
     return local_date(api(f"/v1/pages/{page_id}")["created_time"])
 
 
-def held_reason(card, page_by_link):
-    """Why a "new" card must not become a page, or None."""
-    if not (card.get("empresa") or "").strip():
-        return "no company"
-    for url in (card.get("link"), card.get("post")):
-        page = page_by_link.get(link_key(url or ""))
-        if page:
-            return "known link " + page
+def page_of(card, page_by_link):
+    """The page this card's posting already is, by its link or its post, or None."""
+    keys = (link_key(card.get("link") or ""), link_key(card.get("post") or ""))
+    pages = [page for k in keys if k for page in page_by_link.get(k, [])]
+    return next((p for p in pages if same_job(card.get("link"), card["title"], p["title"])), None)
+
+
+def no_way_to_apply(card):
+    """Why nobody could apply through this card's link, or None. A card swept without the origin step has neither field."""
+    if card.get("apply"):
+        return None if card["apply"] == "ok" else card["apply"]
+    if (card.get("origin") or {}).get("status") in ("agent", "gone", "paused"):
+        return "origin not confirmed: " + card["origin"].get("why", "")
     return None
+
+
+def without_itself(card):
+    """`via` holds only other addresses: the posting's own link among them would list the page twice."""
+    own = link_key(card.get("link") or "")
+    card["via"] = list(dict.fromkeys(u for u in card.get("via") or [] if u and link_key(u) != own))
 
 
 def as_lists(card):
@@ -248,15 +308,18 @@ def main():
     for item in items:
         for key in (item["lkey"], link_key(item["post"]), *item["copies"].split()):
             if key:
-                page_by_link.setdefault(key, item["id"])
+                page_by_link.setdefault(key, []).append(item)
     day = run_date(run)
     created_on = {item["id"]: item["created"] for item in items}
-    done = failed = held = 0
+    by_id = {item["id"]: item for item in items}
+    done = failed = held = refused = 0
     held_log = open(os.path.join(run, "held.tsv"), "a", encoding="utf-8")
+    refused_log = open(os.path.join(run, "not-recorded.tsv"), "w", encoding="utf-8")
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
         card = normalize_card(json.load(open(path, encoding="utf-8")))
         as_lists(card)
-        if card.get("created") or card.get("verdict") not in ("new", "merge"):
+        without_itself(card)
+        if card.get("created") or card.get("verdict") not in ("new", "merge", "same-origin"):
             continue
         if card["verdict"] == "merge" and merge_target_date(card["merge_into"], created_on) != day:
             # Grouped by day: an earlier page of the role is mentioned, never merged into or reopened.
@@ -265,7 +328,17 @@ def main():
             card["previous"] = list(dict.fromkeys(previous + [card.pop("merge_into")]))
             card["verdict"] = "new"
             print(f"NEW   {card['title']}: merge target is from an earlier day, created as a republication")
-        reason = held_reason(card, page_by_link) if card["verdict"] == "new" else None
+        item = None
+        if card["verdict"] != "merge":
+            item = by_id.get(card.get("merge_into")) or page_of(card, page_by_link)
+            card["verdict"] = "same-origin" if item else "new"
+        why = None if item else no_way_to_apply(card)
+        if why:
+            refused += 1
+            print(f"NO    {card['title']}: {why}")
+            refused_log.write(f"{os.path.basename(path)}\t{card['title']}\t{card.get('link') or ''}\t{why}\n")
+            continue
+        reason = "no company" if card["verdict"] == "new" and not (card.get("empresa") or "").strip() else None
         if reason:
             held += 1
             card["held"] = reason
@@ -274,7 +347,17 @@ def main():
         else:
             card.pop("held", None)
             try:
-                card["created"] = merge(card) if card["verdict"] == "merge" else create(card)
+                if item:
+                    card["created"] = same_origin(card, item)
+                else:
+                    card["created"] = merge(card) if card["verdict"] == "merge" else create(card)
+                key = link_key(card.get("link") or "")
+                if card["verdict"] == "new" and key:
+                    # Another card of this run may lead to the same posting: it joins this page.
+                    page_by_link.setdefault(key, []).append({
+                        "id": card["created"]["id"], "title": card["title"], "url": card["created"]["url"], "lkey": key,
+                        "post": card.get("post") or "", "status": "",
+                        "copies": " ".join(link_key(u) for u in card.get("via") or [])})
                 done += 1
                 print(f"{card['verdict']:5} {card['title']} → {card['created'].get('url') or card['created']}")
             except Exception as error:
@@ -285,7 +368,8 @@ def main():
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(card, f, ensure_ascii=False, indent=1)
     held_log.close()
-    print(f"{done} written, {held} held (held.tsv), {failed} failed{' (dry run)' if DRY else ''}")
+    refused_log.close()
+    print(f"{done} written, {held} held (held.tsv), {refused} with no way to apply (not-recorded.tsv), {failed} failed{' (dry run)' if DRY else ''}")
     sys.exit(1 if failed else 0)
 
 

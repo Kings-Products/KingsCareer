@@ -43,8 +43,9 @@ flowchart TB
         direction LR
         A["Scripted sources<br/>sources_run.py, no model"] --> C["Cards"]
         B["Other sources<br/>source-sweeper agents"] --> C
-        C --> D["Duplicates<br/>pipeline check by link and text"]
-        D --> E["Enrich and record<br/>opportunity-analyst · pipeline"]
+        C --> O["Origin of each posting<br/>origin.py, no model"]
+        O --> D["Duplicates<br/>pipeline check by origin and text"]
+        D --> E["Read at the origin and record<br/>posting-briefer · pipeline"]
         E --> F{"Fits the rules?"}
         F -- "yes" --> Q["Application queue"]
         F -- "for you to decide" --> U(["You"])
@@ -229,6 +230,7 @@ The skills hand the heavy work to agents with narrow tools:
 | [`job-screener`](agents/job-screener.md) | Sonnet | Reads a posting and returns a structured card; read-only browser |
 | [`source-sweeper`](agents/source-sweeper.md) | Sonnet | Reads a group of sources, confirms each role is open, returns cards |
 | [`sweep-verifier`](agents/sweep-verifier.md) | Sonnet | Decides from the posting's text whether a sweep card is a role the pipeline already has; names the employer |
+| [`posting-briefer`](agents/posting-briefer.md) | Haiku | Follows a new sweep card to the page where one really applies, checks that origin against the pipeline and writes the card's briefing from it |
 | [`source-validator`](agents/source-validator.md) | Sonnet | Finds and tests the cheapest way to read one source |
 | [`linkedin-reader`](agents/linkedin-reader.md) | Sonnet | Reads LinkedIn pages for `source-discovery`, read-only |
 | [`form-filler`](agents/form-filler.md) | Session | Fills one ATS form and stops before submit |

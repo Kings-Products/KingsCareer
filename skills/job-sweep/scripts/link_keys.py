@@ -2,7 +2,7 @@
 the job id inside a link, the company without suffixes, the role without the company.
 Standard library only."""
 import re
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
 # Query parameters that only say where a click came from, the session, or how a list was shown (language, page,
@@ -54,9 +54,25 @@ def company_key(title, empresa=""):
     return re.sub(r"[\W_]+", " ", company).strip()
 
 
+LIST = re.compile(r"^(/[a-z]{2}(-[a-z]{2})?)?(/(careers?|jobs?|vagas|carreiras?|vacancies|join-us|open-positions))*/?$", re.I)
+
+
+def is_list(url):
+    """A home page or a whole careers list: nothing in the address says which job."""
+    parts = urlsplit(url)
+    return not parts.query and not parts.fragment and bool(LIST.search(parts.path))
+
+
 def role_key(title):
     """The role without the company: 'Acme → Dev iOS (Remote)' -> 'dev ios remote'. Requisition codes
     ('| REF#304707', '[Job-32308]', 'Req 1234') are dropped: a repost often adds or changes only that."""
     role = title.split("→", 1)[-1].lower()
     role = re.sub(r"\b(?:ref|req|job|id)\s*[#:-]?\s*\d+|\b\d{4,}\b", " ", role)
     return re.sub(r"[^a-z0-9]+", " ", role).strip()
+
+
+def same_job(link, title, other_title):
+    """Whether two records with this one link are one job. An address that is a whole careers page (or a spot in it,
+    `/careers#ios`) is shared by every job of the company, so there the role has to be the same too."""
+    page = (link or "").split("#")[0]
+    return not is_list(page) or role_key(title) == role_key(other_title)

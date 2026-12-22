@@ -6,8 +6,9 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 | Step | Who | Fields it writes |
 |---|---|---|
 | 1. Sweep | `source-sweeper` agents | everything under "found", plus `description` (the posting's literal text) |
+| 1b. Origin | [`origin.py`](../origin.py) | `origin`, and `link` + `via` when it found the posting's origin |
 | 2. Candidates | `sweep_candidates.py` | `candidates` |
-| 3. Verify + enrich | [`sweep-verifier`](../../../../agents/sweep-verifier.md) → `opportunity-analyst` (card mode) | `verdict`, `merge_into`, `previous`, `notes`, and everything under "enriched" |
+| 3. Verify + enrich | [`sweep-verifier`](../../../../agents/sweep-verifier.md) → [`posting-briefer`](../../../../agents/posting-briefer.md) | `verdict`, `merge_into`, `previous`, `notes`, `apply`, and everything under "enriched" |
 | 4. Create | `create_opportunities.py` | `created` |
 
 The keys below are the ones on disk (the sweep prompts write them); each also accepts the English alias in the
@@ -29,6 +30,10 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   "criacao": "2026-10-23",
   "description_header": "Senior iOS Engineer — São Paulo · Remote",
   "description": "**About the role**\n- Build …",
+
+  "via": ["https://jobicy.com/jobs/163264-ios-engineer"],
+  "origin": {"status": "found", "url": "https://…", "hops": ["https://jobicy.com/…"], "why": "…"},
+  "apply": "ok",
 
   "candidates": [
     {"kind": "notion", "id": "3f68…", "title": "Acme → Senior iOS Engineer", "link": "…", "pais": "Brasil",
@@ -67,7 +72,15 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   in the report, not created.
 - `description`: the posting's own text, literal, in its own language — `fetch_posting.py` returns it as
   `text`; bold section titles as `**Title**`, bullets as `- item`, one paragraph per line. Never summarized.
-- `verdict`: `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
+- `link`: the posting's **origin**, the page where one really applies (the employer's hiring system or site). `via`: the
+  aggregator links that led there; the create script keeps them in the page's links table, so the next sweep knows them.
+- `origin.status`: `direct` (the card's link was already the origin), `found` (another page was; `link` changed), `agent`
+  (the script could not tell: the `posting-briefer` agent opens the browser; `candidates` inside it are the company's own
+  copies of the role, one per place), `gone`, `paused`.
+- `apply`: `ok`, `gone`, `paused`, `needs-browser`, `no way to apply` or `blocked: <why>`. Only `ok` becomes a page; a login or a free
+  account at the origin is `ok`, with `needs an account` in `notes`.
+- `verdict`: `same-origin` (the origin is already a page: its links table gains `via`, and a closed page is reopened when
+  the posting answers open), `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
   whose page was created on the run's date: `merge_into` = that page id, the card's link and country become
   a row of its links-by-country table), `skip` (not the target, too old — the file is deleted). Roles are
   grouped by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with

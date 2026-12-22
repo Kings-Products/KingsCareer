@@ -2,13 +2,14 @@
 """Index of the Notion Opportunities table, for the daily sweep's duplicate check.
 
   vagas_index.py            write ../vagas-index.tsv (title, company, link, post, country, local, link key, role key,
-                            the link keys of the page's links-by-country table)
+                            the link keys of the page's links-by-country table, open or closed)
   vagas_index.py --dupes    also print the likely duplicates already in the table (same link key, same role + country +
                             local, or same company + role)
   vagas_index.py --known <link> [<link> ...]
                             offline, link only: prints "KNOWN <link> <title>" for each link whose key is already the
                             Link or Post of a page, "NEW <link>" otherwise. A sweeper runs it before fetching a
-                            posting's text, so a posting already in Notion costs nothing
+                            posting's text, so a posting already in Notion costs nothing. The Link of a closed
+                            page answers NEW: the posting may have opened again, and the create step reopens that page
   vagas_index.py --check <title> <link> [country] [local]
                             offline lookup in the written index: prints "DUPLICATE <title>" (exit 1) or "NEW" (exit 0)
 
@@ -136,7 +137,9 @@ def known_links():
         lines = index.readlines()
     for line in lines:
         f = line.rstrip("\n").split("\t")
-        for key in (f[6], link_key(f[3]), *(f[8].split() if len(f) > 8 else [])):
+        # An aggregator's link of a closed page stays known: aggregators keep showing closed postings.
+        reopened = len(f) > 9 and f[9] == "closed"
+        for key in ("" if reopened else f[6], link_key(f[3]), *(f[8].split() if len(f) > 8 else [])):
             if key:
                 known.setdefault(key, f[0])
     return known
@@ -175,10 +178,14 @@ def main():
         check(*sys.argv[2:6])
         return
     items = index_items()
+    names = schema("opportunities")
+    closed = {names.option("status", key) for key in ("closed", "expired")}
+    for item in items:
+        item["open"] = "closed" if item["status"] in closed else "open"
     with open(out_path(), "w", encoding="utf-8") as f:
         for i in items:
             f.write("\t".join(i[k].replace("\t", " ") for k in
-                              ("title", "company", "link", "post", "country", "local", "lkey", "rkey", "copies")) + "\n")
+                              ("title", "company", "link", "post", "country", "local", "lkey", "rkey", "copies", "open")) + "\n")
     print(f"{out_path()}: {len(items)} postings")
     if "--dupes" not in sys.argv:
         return

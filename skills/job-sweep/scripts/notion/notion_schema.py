@@ -240,10 +240,13 @@ class Db:
         return self.texts[key]
 
     def option(self, group, value):
-        """The database's option name for a canonical value; anything else passes through."""
+        """The database's option name for a canonical value, or for its own name in another case ('híbrido' would become
+        a second option); anything else passes through."""
         if isinstance(value, str):
             value = INPUT_ALIASES.get((self.db, group), {}).get(value, value)
-            return self.groups[group].get(value, value)
+            if value in self.groups[group]:
+                return self.groups[group][value]
+            return next((name for name in self.groups[group].values() if name and name.lower() == value.lower()), value)
         return value
 
     def option_key(self, group, name):
