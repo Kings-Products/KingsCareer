@@ -34,7 +34,8 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          text file whose links are already in the pipeline (the markdown pipeline page, for instance) —
          a job whose link is there is counted in "known" and left out of "jobs".
          Every entry without a plain result says why, and those sources go to an agent this run:
-         "error" (failed twice: the failures run once more, few at a time, after the rest), "suspect" (it
+         "error" (failed twice: the failures run once more, few at a time, after the rest; with
+         "not_tried": true, Workday was refusing everything and the board was not read), "suspect" (it
          answered, but far below its usual total), "skipped" (a Playwright script where Playwright is
          not installed or is turned off: expected, never an alert), "pending-approval" ("new" or "changed":
          the script was not run; no repair, no health change) or "incomplete" (it answered, but could not

@@ -189,6 +189,7 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | Mark | Meaning | This run | Next |
 |---|---|---|---|
 | `error` | Failed twice: every failure runs once more after the rest, one source per site at a time (most are a board refusing the crowd), resuming where it stopped | An agent reads the source — from `partial.resume` when there is one, keeping the jobs already read | Repair queue |
+| `error` with `not_tried` | Workday answered none of 8 boards in a row, so the rest were not read, and its failures were not tried again | The last agent group of the sweep, one board at a time: the block is on this IP. Still refused → the report names it as not read today | None: nobody saw the script fail |
 | `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
 | `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |

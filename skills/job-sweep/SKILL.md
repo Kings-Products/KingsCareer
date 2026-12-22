@@ -122,6 +122,8 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
 - Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
   own company for an aggregator; title, link, location, date, mode and level when set). The sources
   that ran by script are **not** given to a sweeper.
+- A source marked `not_tried` (Workday was refusing everything) goes to the last agent group, one board at a time;
+  still refused, the report names it as not read today.
 - A source marked `error` (its script failed twice) or `suspect` (far fewer openings than usual) is
   swept this run by an agent through its method, like any other source, so nothing is missed. An `error`
   with `partial` already read part of the source: its read jobs are cards like any other, and the agent
