@@ -98,7 +98,7 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 the user approved its exact content (the contract's Approval section); the approvals file is
 `script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
-No model: seconds to a couple of minutes, but a `linkedin_jobs` source can take up to 10 minutes per line (the reader waits between pages), so with one on, run the command in the background and go on with the other steps until it ends. Its `script-results.json` holds, per source, the board's
+No model: seconds to a couple of minutes, but a `linkedin_jobs` source can take up to 10 minutes per line (the reader waits between pages), so with one on, run the command in the background and go on with the other steps until it ends. While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
