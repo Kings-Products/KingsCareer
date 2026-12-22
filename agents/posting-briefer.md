@@ -37,7 +37,7 @@ Read the card's `origin`.
 | `paused` | Set `apply` = `"paused"`. Stop |
 | `agent` | Steps 1 to 5 below. `BROWSER: no` → set `apply` = `"needs-browser"`. Stop |
 
-1. **Your own tab.** Call `tabs_context_mcp`, then `tabs_create_mcp`, and use only the tab you created.
+1. **Your own tab.** Call `tabs_context_mcp`, note the tabs that exist, then `tabs_create_mcp`, and use only the tab you created.
    `origin.candidates` in the card → they are the company's own copies of this role, one per place: take the one
    whose location is the card's `pais` / `local`, and go to step 5 with it. None fits → go on without them.
    Otherwise open the last address in `origin.hops`, or the card's `link` when `hops` is empty.
@@ -69,7 +69,9 @@ Read the card's `origin`.
    - Otherwise `find` "button or link to apply for this job on the employer's site". Prefer "Apply on company
      site" / "employer site". Skip "Auto-apply", "Save", "Share", "Get alerts", "How to apply"
    - It has an `href` to another site → `navigate` to it in your tab
-   - It has none → click it once and wait 3 seconds. Then call `tabs_context_mcp`: a tab that was not there before
+   - It has none → first run `window.open = u => { window.__to = String(u); return null }` with `javascript_tool`, then
+     click it once, wait 3 seconds and read `window.__to`: an address there is where the button leads, still unopened.
+     In `PAUSED` → set `apply` = `"paused"`, stop. Another → `navigate` to it. Nothing there → call `tabs_context_mcp`: a tab that was not there before
      your click → read its address, close it, and `navigate` your tab there
    - A page "You are leaving <board>" → follow its link; it is not a jump
    - A window over the page asks for an e-mail, an account or a plan → close it once: "No thanks", "Skip",
@@ -79,7 +81,7 @@ Read the card's `origin`.
      blocked by `no apply link`, step 6
 4. Wait 3 seconds, read the tab's address and go back to step 2 with the new page. **At most 4 jumps**; still
    on a board after that → blocked by `too many jumps`: step 6.
-5. **At the end:** set `via` = the card's old link plus the boards you passed, and `link` = the address of the
+5. **At the end:** set `via` = the card's old link plus the boards you passed (never the final link itself), and `link` = the address of the
    posting: the page that describes the job, not its form. Cut `utm_…`, `ref`, `source` and a final
    `/apply` or `/application`. Keep every other parameter (`?gh_jid=`, `?id=`): it may be the job's number.
 6. **Blocked: look for the employer's own posting, once.** The board hides the link, but the employer usually
@@ -101,6 +103,8 @@ Read the card's `origin`.
 
 Run `KNOWN "<link>"` with the card's `link`, always with a link: without one the command waits forever.
 
+- `KNOWN`, but `link` is a page shared by several jobs (`/careers`, `/jobs`) and the title it answers is another role →
+  treat it as `NEW`
 - `KNOWN` → set `verdict` = `"same-origin"` and `apply` = `"ok"`. Stop: no briefing for a posting already recorded
 - `NEW` → go to C
 
@@ -114,7 +118,7 @@ Run `KNOWN "<link>"` with the card's `link`, always with a link: without one the
 4. Fill the fields under "enriched" in `CARD_FORMAT`, plus `pais`, `local` and `empresa`, **only with what this
    text says**. It does not say → `null`. `NOTION` has the rule of each property: follow it (currency, for
    instance, falls back to the country's when no pay is stated), and use only values it lists: `contrato` is
-   never "Full-time" when the list does not have it.
+   never "Full-time" when the list does not have it, and it stays `null` when the text offers two kinds.
 5. **Remote or not** — read the whole text, never the board's label:
 
    | The text says | `modelo` |
@@ -129,7 +133,8 @@ Run `KNOWN "<link>"` with the card's `link`, always with a link: without one the
 
 ## Finish
 
-Close the tabs you opened. Write the card with every field it had, plus yours. Check it with
+Close the tabs you opened, the ones your clicks opened included (compare with the list from your first
+`tabs_context_mcp`). Write the card with every field it had, plus yours. Check it with
 `python3 -c "import json;json.load(open('<CARD_FILE>'))"`. Answer only:
 
 ```

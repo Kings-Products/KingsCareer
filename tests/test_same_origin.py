@@ -96,6 +96,13 @@ class CreateTest(SweepCase):
         self.assertIn(JOBICY, json.dumps([c for c in calls if c[1] == "/v1/pages"][0][2]))
         self.assertTrue(self.read("b")["created"]["same_origin"])
 
+    def test_a_careers_page_shared_by_two_roles_is_not_one_job(self):
+        link = "https://acme.com/careers"
+        page = item(link=link, lkey=create.link_key(link))
+        self.put(a=card(link=link, via=[], title="Acme → Senior iOS Engineer"), b=card(link=link, via=[]))
+        self.assertEqual(len([c for c in self.create([page]) if c[1] == "/v1/pages"]), 1)
+        self.assertTrue(self.read("b")["created"]["same_origin"])
+
     def test_no_way_to_apply_is_listed_and_never_a_page(self):
         self.put(a=card(apply="blocked: captcha"), b=card(apply=None, origin={"status": "agent", "why": "HTTP 403"}))
         self.assertFalse([c for c in self.create([]) if c[1] == "/v1/pages"])

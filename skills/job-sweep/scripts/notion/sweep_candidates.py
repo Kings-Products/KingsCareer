@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, link_key, role_key  # noqa: E402
+from link_keys import same_job  # noqa: E402
 from career_profile import schema  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
 
@@ -137,6 +138,9 @@ def main():
         name = os.path.basename(path)
         card_keys = {link_key(card.get("link") or ""), link_key(card.get("post") or "")} - {""}
         match = next((k for k in card_keys if k in page_by_link or k in first_in_run), None)
+        if match and not same_job(card.get("link"), card["title"],
+                                  page_by_link[match]["title"] if match in page_by_link else first_in_run[match][1]):
+            match = None
         if match is None:
             for key in card_keys:
                 first_in_run[key] = (name, card["title"])

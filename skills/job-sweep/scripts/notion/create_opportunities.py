@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "opportunity-log", "scripts"))
 from vagas_index import index_items, link_key, local_date, run_date  # noqa: E402
+from link_keys import same_job  # noqa: E402
 import notion_blocks  # noqa: E402  (the shared Markdown to Notion converter)
 from notion_blocks import bullet, paragraph, rich  # noqa: E402,F401  (other scripts import them from here)
 
@@ -262,7 +263,8 @@ def merge_target_date(page_id, created_on):
 def page_of(card, page_by_link):
     """The page this card's posting already is, by its link or its post, or None."""
     keys = (link_key(card.get("link") or ""), link_key(card.get("post") or ""))
-    return next((page_by_link[k] for k in keys if k and k in page_by_link), None)
+    pages = [page_by_link[k] for k in keys if k and k in page_by_link]
+    return next((p for p in pages if same_job(card.get("link"), card["title"], p["title"])), None)
 
 
 def no_way_to_apply(card):
@@ -272,6 +274,12 @@ def no_way_to_apply(card):
     if (card.get("origin") or {}).get("status") in ("agent", "gone", "paused"):
         return "origin not confirmed: " + card["origin"].get("why", "")
     return None
+
+
+def without_itself(card):
+    """`via` holds only other addresses: the posting's own link among them would list the page twice."""
+    own = link_key(card.get("link") or "")
+    card["via"] = list(dict.fromkeys(u for u in card.get("via") or [] if u and link_key(u) != own))
 
 
 def as_lists(card):
@@ -310,6 +318,7 @@ def main():
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
         card = normalize_card(json.load(open(path, encoding="utf-8")))
         as_lists(card)
+        without_itself(card)
         if card.get("created") or card.get("verdict") not in ("new", "merge", "same-origin"):
             continue
         if card["verdict"] == "merge" and merge_target_date(card["merge_into"], created_on) != day:
@@ -345,7 +354,7 @@ def main():
                 key = link_key(card.get("link") or "")
                 if card["verdict"] == "new" and key:
                     # Another card of this run may lead to the same posting: it joins this page.
-                    page_by_link[key] = {"id": card["created"]["id"], "url": card["created"]["url"], "lkey": key,
+                    page_by_link[key] = {"id": card["created"]["id"], "title": card["title"], "url": card["created"]["url"], "lkey": key,
                                          "post": card.get("post") or "", "status": "",
                                          "copies": " ".join(link_key(u) for u in card.get("via") or [])}
                 done += 1

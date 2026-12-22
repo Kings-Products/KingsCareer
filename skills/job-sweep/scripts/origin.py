@@ -30,7 +30,7 @@ import urllib.request
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from link_keys import is_tracking, link_key, role_key  # noqa: E402
+from link_keys import is_list, is_tracking, link_key, role_key  # noqa: E402
 
 MAX_HOPS = 6
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
@@ -54,8 +54,8 @@ BOARDS = re.compile(
 APPLY = re.compile(r"\bappl(y|ication)\b|candidat|inscrev|quero me|bewerb|postul|solicit|aplicar|sollicit|company site|employer site", re.I)
 NOT_APPLY = re.compile(r"auto-?apply|how to apply|sign ?in|log ?in|entrar|terms|privacy|save|share|alert", re.I)
 FORM = re.compile(r"jobapply|JobApplication", re.I)
+EMBED = re.compile(r"[?&](gh_jid|ashby_jid)=")  # a hiring system embedded in the employer's own page
 NO_JOB = re.compile(r"^(:~:|app(ly|lication)|content|main|top|form|utm_|/?$)", re.I)
-LIST = re.compile(r"^(/[a-z]{2}(-[a-z]{2})?)?(/(careers?|jobs?|vagas|carreiras?|vacancies|join-us|open-positions))*/?$", re.I)
 SOCIAL = re.compile(r"(^|\.)(facebook|twitter|x|instagram|youtube|tiktok|t|wa|whatsapp|pinterest|reddit|telegram)\.(com|me|co)$")
 NOISE = {"senior", "sr", "junior", "jr", "mid", "lead", "staff", "principal", "engineer", "developer", "software", "remote", "the",
          "and", "for", "de", "ii", "iii"}
@@ -169,12 +169,6 @@ def owns(title, site):
     return bool(arrow and words) and words[0] in re.split(r"[^a-z0-9]+", site)
 
 
-def is_list(url):
-    """A home page or a whole careers list: nothing in the address says which job."""
-    parts = urlsplit(url)
-    return not parts.query and not parts.fragment and bool(LIST.search(parts.path))
-
-
 def names_role(title, url, markup):
     """Whether the page is about this role and not a list or a home page: most of the role's own words are there."""
     words = set(role_key(title).split()) - NOISE
@@ -208,7 +202,7 @@ def find(url, title="", aggregator=False, paused=(), get=fetch):
         if status != 200:
             return result("agent", "HTTP %d at %s" % (status, current))
         # The employer's own site is the end; a board (known, or the source this card came from) never is.
-        if not BOARDS.search(site) and (hops or not aggregator or owns(title, site)):
+        if not BOARDS.search(site) and (hops or not aggregator or owns(title, site) or EMBED.search(landed)):
             # The card's own link was found on that site: only a page reached by a jump, or sent elsewhere, is doubted.
             stayed = not hops and urlsplit(landed).path.rstrip("/") == urlsplit(url).path.rstrip("/")
             if is_list(landed):

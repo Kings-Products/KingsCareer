@@ -45,6 +45,9 @@ class DefaultPayloadTest(ProfileCase):
         self.assertEqual(create.properties({"title": "A → B", "status": "closed"})["Status"], {"select": {"name": "Closed"}})
         self.assertEqual(create.properties({"title": "A → B", "status": "Closed"})["Status"], {"select": {"name": "Closed"}})
 
+    def test_an_option_in_another_case_is_the_same_option(self):
+        self.assertEqual(create.properties({"title": "A → B", "modelo": "HYBRID"})["Model"], {"select": {"name": "Hybrid"}})
+
     def test_page_body_uses_the_default_texts(self):
         calls = []
 
