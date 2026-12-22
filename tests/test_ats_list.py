@@ -54,6 +54,11 @@ class Normalisation(unittest.TestCase):
     def test_job_strips_the_title(self):
         self.assertEqual(ats.job("  iOS Engineer ", "https://x.example.com/1")["title"], "iOS Engineer")
 
+    def test_workday_searches_only_the_terms_no_other_covers(self):
+        self.assertEqual(ats.fewest(["iOS", "Swift", "Senior iOS", "Desenvolvedor iOS", "ios"]), ["ios", "swift"])
+        self.assertEqual(ats.fewest(["kiosk", "ios"]), ["kiosk", "ios"])
+        self.assertEqual(ats.fewest([]), [])
+
     def test_workday_relative_dates(self):
         today = datetime.date.today()
         self.assertEqual(ats.workday_posted("Posted Today"), today.isoformat())

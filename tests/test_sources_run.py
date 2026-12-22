@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -72,7 +73,7 @@ class Base(unittest.TestCase):
     def opts(self, **kw):
         base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", since=None, known=None,
                     workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False,
-                    approvals=self.approvals, ids=[], all=False, id=None)
+                    approvals=self.approvals, detach=False, ids=[], all=False, id=None)
         base.update(kw)
         return argparse.Namespace(**base)
 
@@ -442,7 +443,9 @@ class BehaviourTests(Base):
         self.approve_add("broken", "print('no json')\n")
         self.add("waiting", "print('never run')\n")
         self.run_all()
-        self.assertEqual(self.progress(), {"read": 2, "total": 2, "retry": {"read": 1, "total": 1}})
+        state = self.progress()
+        self.assertEqual({k: state[k] for k in ("read", "total", "retry", "reading", "finished")},
+                         {"read": 2, "total": 2, "retry": {"read": 1, "total": 1}, "reading": [], "finished": True})
 
     def test_progress_moves_while_the_run_is_on(self):
         seen = []
@@ -451,13 +454,92 @@ class BehaviourTests(Base):
             for name in ("a", "b", "c"):
                 self.add(name, "ats_list https://jobs.lever.co/%s\n" % name)
             self.run_all()
-        self.assertEqual(seen, [0, 1, 2, 3])
+        self.assertEqual(seen, [0, 1, 2, 3, 3])
 
     def test_a_progress_that_cannot_be_written_never_stops_the_run(self):
         self.add("a", "ats_list https://jobs.lever.co/a\n")
         os.makedirs(os.path.join(self.tmp, "out", "run-progress.json"))
         results, _ = self.run_all()
         self.assertEqual(results["a"]["total"], 3)
+
+    def stop_after(self, wanted):
+        """Runs until `wanted` was read, then dies as a killed run would."""
+        real = sr.save_json
+
+        def dying(path, data):
+            if path.endswith("script-results.json"):
+                raise KeyboardInterrupt
+            real(path, data)
+        with mock.patch.object(sr, "save_json", dying), self.assertRaises(KeyboardInterrupt):
+            self.call(sr.run, only=wanted)
+
+    def test_a_stopped_run_goes_on_from_what_it_read(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.add("b", "ats_list https://jobs.lever.co/b\n")
+        self.stop_after(["a"])
+        results, out = self.run_all()
+        with open(self.marker) as f:
+            self.assertEqual(f.read(), "ran\n")
+        self.assertEqual(set(results), {"a", "b"})
+        self.assertEqual(len(results["a"]["jobs"]), 1)
+        self.assertIn("1 sources already read", out)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "out", "finished.jsonl")))
+
+    def test_a_stopped_run_with_other_terms_is_read_again(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["a"])
+        self.run_all(terms="ios,swift")
+        with open(self.marker) as f:
+            self.assertEqual(f.read(), "ran\nran\n")
+
+    def test_a_cut_line_and_a_failure_are_read_again(self):
+        self.approve_add("broken", "print('no json')\n")
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["broken", "a"])
+        with open(os.path.join(self.tmp, "out", "finished.jsonl"), "a") as f:
+            f.write('\n[["ios", null, "x"], {"id": "a", "jo')
+        results, _ = self.run_all()
+        self.assertIn("error", results["broken"])
+        with open(self.marker) as f:
+            self.assertEqual(f.read(), "ran\n")
+
+    def wait_for(self, state, **kw):
+        os.makedirs(os.path.join(self.tmp, "out"), exist_ok=True)
+        sr.save_json(os.path.join(self.tmp, "out", "run-progress.json"), state)
+        with mock.patch.object(sr, "WAIT_POLL", 0):
+            return self.call(sr.wait, **dict({"stalled": 1, "at_most": 1}, **kw))[:2]
+
+    def test_wait_tells_finished_stopped_stalled_and_still_working(self):
+        going = {"read": 1, "total": 3, "pid": os.getpid(), "reading": ["Slow Board"]}
+        self.assertEqual(self.wait_for(dict(going, finished=True))[0], 0)
+        with mock.patch.object(sr, "alive", lambda pid: False):
+            code, out = self.wait_for(going)
+        self.assertEqual((code, "STOPPED" in out), (3, True))
+        code, out = self.wait_for(going, stalled=0)
+        self.assertEqual((code, "STALLED" in out, "Slow Board" in out), (3, True, True))
+        self.assertEqual(self.wait_for(going, at_most=0)[0], 4)
+
+    def test_a_detached_run_ends_on_its_own(self):
+        self.approve_add("a", marker_script(self.marker))
+        out = os.path.join(self.tmp, "out")
+        argv = ["sources_run.py", "run", "--scripts", self.scripts, "--out", out, "--terms", "ios",
+                "--approvals", self.approvals, "--no-playwright", "--detach"]
+        with mock.patch.object(sys, "argv", argv):
+            self.call(sr.run, detach=True)
+        with mock.patch.object(sr, "WAIT_POLL", 0.1):
+            code, log, _ = self.call(sr.wait, stalled=1, at_most=1)
+        self.assertEqual(code, 0)
+        self.assertIn("1 sources by script: 1 ok", log)
+
+    def test_workday_boards_of_any_cluster_are_read_and_retried_one_at_a_time(self):
+        lanes = []
+        real = sr.by_site
+        for name, cluster in (("a", "wd1"), ("b", "wd5")):
+            url = "https://%s.%s.myworkdayjobs.com/x" % (name, cluster)
+            self.approve_add(name, "# %s\nprint('no json')\n" % url, url=url)
+        with mock.patch.object(sr, "by_site", lambda src, key, *a: (lanes.append({key(s) for s in src}), real(src, key, *a))[1]):
+            self.run_all()
+        self.assertEqual(lanes, [{"myworkdayjobs.com"}, {"myworkdayjobs.com"}])
 
     def test_normalize_ignores_session_and_view_parameters(self):
         base = sr.normalize("https://careers.example.com/job?id=1")

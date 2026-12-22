@@ -431,6 +431,13 @@ def workday_posted(text):
     return None
 
 
+def fewest(terms):
+    """The terms without the ones another term already covers: the titles "Senior iOS" would keep are among those of
+    "iOS", and a search of two words answers with every job that has either, page after page."""
+    low = list(dict.fromkeys(t.lower() for t in terms))
+    return [t for t in low if not any(o != t and re.search(r"(?<!\w)%s(?!\w)" % re.escape(o), t) for o in low)]
+
+
 def workday(board):
     host, site = board.split("/", 1)
     api = f"https://{host}/wday/cxs/{(TENANT or [host.split('.')[0]])[0]}/{site}/jobs"
@@ -531,7 +538,7 @@ def main():
         # The board is "host/site": drop the API prefix or a locale segment the URL carried
         host, rest = board.split("/", 1)
         board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/)?(?:[a-z]{2}(?:-[A-Z]{2})?/)?", "", rest)
-        SEARCH[:] = terms
+        SEARCH[:] = fewest(terms)
         TENANT[:] = re.findall(r"wday/cxs/([\w-]+)/", a.url)[:1]
     del INCOMPLETE[:]
     jobs = reader(board)

@@ -26,7 +26,7 @@ sources in a markdown page), and a profile that keeps its sources in a database 
 its own pull command — same two kinds of file, so `run` reads both the same way.
 
   run    --scripts DIR --out DIR --terms "ios,swift" [--since YYYY-MM-DD] [--known FILE ...] [--workers N]
-         [--health FILE --repair DIR] [--approvals FILE] [--no-playwright] [--only ID ...]
+         [--health FILE --repair DIR] [--approvals FILE] [--no-playwright] [--only ID ...] [--detach]
          Runs every active script in parallel and writes OUT/script-results.json, one entry per source:
          {"id", "name", "url", "type", "total", "jobs": [...], "known": <n>, "seconds"} or {..., "error"}.
          `total` is the board's whole count; `jobs` only the ones whose title matches a term (whole words,
@@ -51,12 +51,21 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          KINGS_SINCE (the --since date) in the environment; see the contract.
          While it runs, OUT/run-progress.json says how far it is: {"read": <sources done>, "total": <sources to
          run>}, plus "retry": {"read", "total"} during the second try, so a report can show it live.
+         Each source is saved in OUT/finished.jsonl as soon as it is read. A run that was stopped leaves that file:
+         the same command (same --since, terms and scripts) goes on from it and reads only what is missing. It is removed when
+         script-results.json is written.
+         --detach returns at once and leaves the run going on its own (log in OUT/run.log), so no limit of the
+         caller's shell can stop it. Follow it with `wait`.
          --health FILE keeps each source's last good total between runs (what "suspect" compares with).
          --repair DIR gets one <id>.json per source with an "error" or a "suspect" — the queue of
          source-check's "Repair the scripts" — and loses it when the script reads well again.
          --no-playwright (or KINGS_PLAYWRIGHT=off) never uses Playwright, installed or not.
          --only runs just those sources, to confirm a repair; with --accept, what they answer is the new
          normal (the site really has fewer openings now), so it isn't a suspect again.
+  wait   --out DIR [--stalled MINUTES] [--at-most MINUTES]
+         Waits for a detached run. Exit 0: finished (prints the end of its log). 3: it stopped before the end, or
+         no source finished for --stalled minutes (default 15); prints what is being read, and the same `run`
+         command goes on from there. 4: still working after --at-most minutes (default 50): call `wait` again.
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
          approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
@@ -105,9 +114,10 @@ RETRY_PAUSE = 20
 # The second try runs few requests per site at a time (most first failures are a site refusing the crowd),
 # but many sites side by side.
 RETRY_WORKERS = 8
-# Workday and Eightfold drop parallel requests from one IP per cluster (wd1, wd5, one Eightfold host…):
-# each cluster is read one board at a time, the clusters side by side.
-LANE = re.compile(r"[\w-]+\.(wd\d+)\.myworkdayjobs\.com|([\w-]+\.eightfold\.ai)")
+WAIT_POLL = 15
+# Workday counts the calls of one IP over all its clusters together (wd1, wd5…: boards of five clusters were refused
+# in the same minute), and an Eightfold host counts its own: each of these is read one board at a time, side by side.
+LANE = re.compile(r"[\w-]+\.wd\d+\.(myworkdayjobs\.com)|([\w-]+\.eightfold\.ai)")
 # Each Playwright script opens a browser of its own.
 PLAYWRIGHT_WORKERS = 3
 USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
@@ -408,9 +418,9 @@ class Progress:
     """How many sources are done, in a small file rewritten after each one. It only informs: a write that
     fails never stops the run."""
 
-    def __init__(self, path, total):
+    def __init__(self, path, total, read=0):
         self.path, self.lock = path, threading.Lock()
-        self.state = {"read": 0, "total": total}
+        self.state = {"read": read, "total": total, "pid": os.getpid(), "reading": []}
         self.save()
 
     def save(self):
@@ -421,15 +431,118 @@ class Progress:
         except OSError:
             pass
 
+    def finish(self):
+        with self.lock:
+            self.state["finished"] = True
+            self.save()
+
     def retry(self, total):
         with self.lock:
             self.state["retry"] = {"read": 0, "total": total}
             self.save()
 
-    def done(self):
+    def start(self, name):
         with self.lock:
+            self.state["reading"].append(name)
+
+    def done(self, name):
+        with self.lock:
+            self.state["reading"].remove(name)
             self.state.get("retry", self.state)["read"] += 1
             self.save()
+
+
+class Finished:
+    """The results of a run in progress, one line per source, so a stopped run loses only what it was reading."""
+
+    def __init__(self, path, codes, opts):
+        self.path, self.lock, self.codes = path, threading.Lock(), codes
+        self.settings = [opts.terms, opts.since]
+        self.results = {}
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return
+        for line in lines:
+            try:
+                key, result = json.loads(line)
+            except ValueError:
+                continue  # the line being written when the run was stopped
+            if result["id"] in codes and key == self.key(result["id"]):
+                self.results[result["id"]] = result
+
+    def key(self, source_id):
+        return [*self.settings, digest(self.codes[source_id])]
+
+    def add(self, result):
+        # A failure is read again by the run that goes on.
+        if "error" in result:
+            return
+        with self.lock, open(self.path, "a", encoding="utf-8") as f:
+            f.write("\n" + json.dumps([self.key(result["id"]), result], ensure_ascii=False))
+
+    def remove(self):
+        if os.path.exists(self.path):
+            os.remove(self.path)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def detach(opts):
+    """Starts the same command on its own, out of reach of the time limit of the shell that called it."""
+    os.makedirs(opts.out, exist_ok=True)
+    state = load_json(os.path.join(opts.out, "run-progress.json"), {})
+    if not state.get("finished") and state.get("pid") and alive(state["pid"]):
+        print("already running (pid %d): follow it with `wait --out %s`" % (state["pid"], opts.out))
+        return
+    path = os.path.join(opts.out, "run-progress.json")
+    if os.path.exists(path):
+        os.remove(path)
+    with open(os.path.join(opts.out, "run.log"), "w", encoding="utf-8") as log:
+        child = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__),
+                                  *[a for a in sys.argv[1:] if a != "--detach"]],
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    # `wait` may be called before the run writes its own first state.
+    if not os.path.exists(path):
+        save_json(path, {"read": 0, "total": 0, "pid": child.pid, "reading": []})
+    print("running on its own (pid %d), log in %s: follow it with `wait --out %s`"
+          % (child.pid, os.path.join(opts.out, "run.log"), opts.out))
+
+
+def wait(opts):
+    path, log = os.path.join(opts.out, "run-progress.json"), os.path.join(opts.out, "run.log")
+    started, last, moved = time.time(), None, time.time()
+    while True:
+        state = load_json(path, {})
+        count = "%s of %s sources" % (state.get("read"), state.get("total"))
+        if state.get("finished"):
+            if os.path.exists(log):
+                with open(log, encoding="utf-8") as f:
+                    print(f.read())
+            return
+        if not state.get("pid") or not alive(state["pid"]):
+            print("STOPPED before the end, at %s: run the same command again, it goes on from there (log: %s)" % (count, log))
+            sys.exit(3)
+        done = [state.get("read"), state.get("retry")]
+        if done != last:
+            last, moved = done, time.time()
+        if time.time() - moved > opts.stalled * 60:
+            print("STALLED at %s: nothing finished for %d min; reading: %s (pid %d)"
+                  % (count, opts.stalled, ", ".join(state.get("reading", [])) or "nothing", state["pid"]))
+            sys.exit(3)
+        if time.time() - started > opts.at_most * 60:
+            print("STILL WORKING: %s; call wait again" % count)
+            sys.exit(4)
+        time.sleep(WAIT_POLL)
 
 
 def by_site(sources, key, workers, one):
@@ -514,6 +627,9 @@ def update_health(results, opts):
 
 
 def run(opts):
+    if opts.detach:
+        detach(opts)
+        return
     index = [s for s in load_index(opts.scripts) if s.get("active", True)]
     if opts.only:
         index = [s for s in index if s["id"] in opts.only]
@@ -533,10 +649,19 @@ def run(opts):
     waiting = [{"id": s["id"], "name": s.get("name", s["id"]), "url": s.get("url", ""), "type": s.get("type", ""),
                 "pending-approval": states[s["id"]]} for s in index if states[s["id"]] != "trusted"]
     index = [s for s in index if states[s["id"]] == "trusted"]
+    finished = Finished(os.path.join(opts.out, "finished.jsonl"), {s["id"]: codes[s["id"]] for s in index}, opts)
+    index = [s for s in index if s["id"] not in finished.results]
+    if finished.results:
+        print("going on from a stopped run: %d sources already read" % len(finished.results))
 
     def one(source, earlier=None):
-        result = run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
-        progress.done()
+        name = source.get("name", source["id"])
+        progress.start(name)
+        try:
+            result = run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
+        finally:
+            progress.done(name)
+        finished.add(result)
         return result
 
     def cluster(source):
@@ -544,6 +669,9 @@ def run(opts):
         return (found.group(1) or found.group(2)).lower()
 
     def host(source):
+        # Workday tenants have a host each and share the limit.
+        if LANE.search(codes[source["id"]]):
+            return cluster(source)
         return urlsplit(source.get("url") or "").netloc.lower().removeprefix("www.") or source["id"]
 
     browser = [s for s in index if USES_PLAYWRIGHT.search(codes[s["id"]])]
@@ -553,15 +681,15 @@ def run(opts):
                     "type": s.get("type", ""), "skipped": "Playwright not available"} for s in browser]
         browser = []
     plain = [s for s in index if not USES_PLAYWRIGHT.search(codes[s["id"]])]
-    # Workday and Eightfold tenants share one infrastructure each that drops parallel requests from one
-    # IP, so they run in a sequential lane of their own.
+    # Workday and Eightfold refuse parallel requests from one IP, so they run in sequential lanes of their own.
     lane = [s for s in plain if LANE.search(codes[s["id"]])]
     others = [s for s in plain if s not in lane]
-    progress = Progress(os.path.join(opts.out, "run-progress.json"), len(plain) + len(browser))
+    progress = Progress(os.path.join(opts.out, "run-progress.json"),
+                        len(plain) + len(browser) + len(finished.results), len(finished.results))
     with concurrent.futures.ThreadPoolExecutor(opts.workers) as pool, \
             concurrent.futures.ThreadPoolExecutor(2) as side, \
             concurrent.futures.ThreadPoolExecutor(PLAYWRIGHT_WORKERS) as browsers:
-        clusters = side.submit(by_site, lane, cluster, 8, one)
+        clusters = side.submit(by_site, lane, cluster, max(1, len(lane)), one)
         rendered = [browsers.submit(one, s) for s in browser]
         results = list(pool.map(one, others)) + clusters.result() + [r.result() for r in rendered]
 
@@ -577,9 +705,10 @@ def run(opts):
         retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}
         results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried
                    else r for r in results]
-    results += skipped + waiting
+    results += list(finished.results.values()) + skipped + waiting
     update_health(results, opts)
     save_json(os.path.join(opts.out, "script-results.json"), results)
+    finished.remove()
 
     failed = [r for r in results if "error" in r]
     partial = [r for r in failed if r.get("partial")]
@@ -613,6 +742,8 @@ def run(opts):
         print("  %s: %s — %s%s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"],
                                    " (%d jobs read, resume at %s)" % (len(part["read"]), json.dumps(part["resume"]))
                                    if part else ""))
+    sys.stdout.flush()  # `wait` prints the log as soon as the run says it finished
+    progress.finish()
 
 
 def set_script(opts):
@@ -772,7 +903,13 @@ def main():
     r.add_argument("--no-playwright", action="store_true")
     r.add_argument("--only", nargs="*")
     r.add_argument("--accept", action="store_true")
+    r.add_argument("--detach", action="store_true")
     r.set_defaults(go=run)
+    w = sub.add_parser("wait")
+    w.add_argument("--out", required=True)
+    w.add_argument("--stalled", type=float, default=15)
+    w.add_argument("--at-most", type=float, default=50)
+    w.set_defaults(go=wait)
     s = sub.add_parser("set")
     s.add_argument("--scripts", required=True)
     s.add_argument("id")

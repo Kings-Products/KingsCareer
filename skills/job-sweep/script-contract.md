@@ -51,7 +51,8 @@ An own script runs as `python3 -I`, so it cannot import a helper: these are **te
 | A board of thousands, newest first, that rate-limits a long run of pages: read back to `KINGS_SINCE` | [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 | One account of a recruiting platform that posts for many client employers: the whole board with each employer read from the description, or only one client's postings | [`script-templates/shared_board_by_client.py`](script-templates/shared_board_by_client.py) |
 
-A Workday board needs no template: `ats_list <board URL>` searches it by the run's terms, serially, and a
+**A Workday board never gets an own script** when `ats_list` reads it: an own one that lists the whole board, or
+waits several seconds a page, holds up every other Workday board (the limit is per IP, over all of them). It needs no template: `ats_list <board URL>` searches it by the run's terms, serially, and a
 `/wday/cxs/<tenant>/<site>/jobs` URL names a tenant that differs from the host's.
 
 ## Approval — own scripts run only after the user approved them
@@ -152,7 +153,7 @@ sweep.
   the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
 - **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
   stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the runner stops a script after 180 s (600 s for `linkedin_jobs` lines). A source that needs
+- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.

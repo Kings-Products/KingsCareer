@@ -98,7 +98,17 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 the user approved its exact content (the contract's Approval section); the approvals file is
 `script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
-No model: seconds to a couple of minutes, but a `linkedin_jobs` source can take up to 10 minutes per line (the reader waits between pages), so with one on, run the command in the background and go on with the other steps until it ends. While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live. Its `script-results.json` holds, per source, the board's
+No model, but a big list takes minutes. **Add `--detach`**: the run goes on by itself, so no time limit of the
+shell can cut it, and the other steps go on meanwhile. Follow it with `<runner> wait --out <run>/scripts`, in the
+background:
+
+| `wait` exits | Meaning | Do |
+|---|---|---|
+| 0 | Finished | Go on with the results |
+| 4 | Still working | Call `wait` again; there is no limit on how many times |
+| 3 | Stopped before the end, or no source finished for 15 min (it names what is being read) | `STOPPED`: the same `run` command goes on from the sources already read. `STALLED`: stop that pid first, then the same command |
+
+While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
