@@ -39,7 +39,7 @@ Python program, run with `python3 -I` in a scratch folder, that prints every ope
 {"total": <jobs on the board>, "jobs": [{"title", "link", "location", "remote", "date"}]}; the runner
 filters the terms and the date, the same way for every source.
 
-Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept] [--no-playwright]
+Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept] [--no-playwright] [--detach]
        | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run]
 """
 import argparse
@@ -254,7 +254,7 @@ def run(opts):
             "--workers", str(opts.workers), "--health", path_of("health"), "--repair", path_of("repair")]
     if opts.since:
         args += ["--since", opts.since]
-    for flag in ("no_playwright", "accept"):
+    for flag in ("no_playwright", "accept", "detach"):
         if getattr(opts, flag):
             args.append("--" + flag.replace("_", "-"))
     if opts.only:
@@ -505,6 +505,7 @@ def main():
     r.add_argument("--only", nargs="*")
     r.add_argument("--accept", action="store_true")
     r.add_argument("--no-playwright", action="store_true")
+    r.add_argument("--detach", action="store_true")
     c = sub.add_parser("script-clear")
     c.add_argument("page")
     s = sub.add_parser("script-set")

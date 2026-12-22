@@ -63,6 +63,7 @@ runner uses (`command -v python3`); write both forms, because a run may call eit
       "Bash(python3 -I *sources_run.py check *)",
       "Bash(<python3> -I *sources_run.py check *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py run *)",
+      "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py wait *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py set *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/ats_list.py *)",

@@ -7,7 +7,10 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -72,7 +75,7 @@ class Base(unittest.TestCase):
     def opts(self, **kw):
         base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", since=None, known=None,
                     workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False,
-                    approvals=self.approvals, ids=[], all=False, id=None)
+                    approvals=self.approvals, detach=False, ids=[], all=False, id=None)
         base.update(kw)
         return argparse.Namespace(**base)
 
@@ -442,7 +445,9 @@ class BehaviourTests(Base):
         self.approve_add("broken", "print('no json')\n")
         self.add("waiting", "print('never run')\n")
         self.run_all()
-        self.assertEqual(self.progress(), {"read": 2, "total": 2, "retry": {"read": 1, "total": 1}})
+        state = self.progress()
+        self.assertEqual({k: state[k] for k in ("read", "total", "retry", "reading", "finished")},
+                         {"read": 2, "total": 2, "retry": {"read": 1, "total": 1}, "reading": [], "finished": True})
 
     def test_progress_moves_while_the_run_is_on(self):
         seen = []
@@ -451,13 +456,305 @@ class BehaviourTests(Base):
             for name in ("a", "b", "c"):
                 self.add(name, "ats_list https://jobs.lever.co/%s\n" % name)
             self.run_all()
-        self.assertEqual(seen, [0, 1, 2, 3])
+        self.assertEqual(sorted(set(seen)), [0, 1, 2, 3])
+        self.assertEqual(seen, sorted(seen))
 
     def test_a_progress_that_cannot_be_written_never_stops_the_run(self):
         self.add("a", "ats_list https://jobs.lever.co/a\n")
         os.makedirs(os.path.join(self.tmp, "out", "run-progress.json"))
         results, _ = self.run_all()
         self.assertEqual(results["a"]["total"], 3)
+
+    def stop_after(self, wanted, **kw):
+        """Runs until `wanted` was read, then dies as a killed run would."""
+        real = sr.save_json
+
+        def dying(path, data):
+            if path.endswith("script-results.json"):
+                raise KeyboardInterrupt
+            real(path, data)
+        path = os.path.join(self.scripts, "index.json")
+        real(path, [s for s in self.index if s["id"] in wanted])
+        with mock.patch.object(sr, "save_json", dying), self.assertRaises(KeyboardInterrupt):
+            self.call(sr.run, **kw)
+        real(path, self.index)
+
+    def test_a_stopped_run_goes_on_from_what_it_read(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.add("b", "ats_list https://jobs.lever.co/b\n")
+        self.stop_after(["a"])
+        results, out = self.run_all()
+        with open(self.marker) as f:
+            self.assertEqual(f.read(), "ran\n")
+        self.assertEqual(set(results), {"a", "b"})
+        self.assertEqual(len(results["a"]["jobs"]), 1)
+        self.assertIn("1 sources already read", out)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "out", "finished.jsonl")))
+
+    def test_a_stopped_run_with_other_terms_is_read_again(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["a"])
+        self.run_all(terms="ios,swift")
+        with open(self.marker) as f:
+            self.assertEqual(f.read(), "ran\nran\n")
+
+    def test_a_cut_line_and_a_failure_are_read_again(self):
+        tries = os.path.join(self.tmp, "tries")
+        self.approve_add("broken", "open(%r, 'a').write('x')\nprint('no json')\n" % tries)
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["broken", "a"])
+        with open(tries) as f:
+            before = len(f.read())
+        with open(os.path.join(self.tmp, "out", "finished.jsonl"), "a") as f:
+            f.write('\n[["ios", null, "x"], {"id": "a", "jo')
+        with open(os.path.join(self.tmp, "out", "finished.jsonl"), "ab") as f:
+            f.write(b"caf\xc3")
+        results, _ = self.run_all()
+        self.assertIn("error", results["broken"])
+        with open(tries) as f:
+            self.assertGreater(len(f.read()), before)
+        with open(self.marker) as f:
+            self.assertEqual(f.read(), "ran\n")
+
+    def runs(self):
+        with open(self.marker) as f:
+            return f.read().count("ran")
+
+    def test_another_window_or_another_script_is_read_again(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["a"], since="2026-01-01")
+        self.run_all(since="2026-01-02")
+        self.assertEqual(self.runs(), 2)
+        self.stop_after(["a"])
+        self.approve_add("a", marker_script(self.marker) + "# changed\n")
+        self.run_all()
+        self.assertEqual(self.runs(), 4)
+
+    def test_what_a_run_left_a_day_ago_is_read_again(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["a"])
+        os.utime(os.path.join(self.tmp, "out", "finished.jsonl"), (1, 1))
+        self.run_all()
+        self.assertEqual(self.runs(), 2)
+
+    def test_a_resumed_run_drops_the_links_that_became_known_meanwhile(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["a"])
+        known = os.path.join(self.tmp, "known.md")
+        with open(known, "w") as f:
+            f.write("https://o/1\n")
+        results, _ = self.run_all(known=[known])
+        self.assertEqual((results["a"]["jobs"], results["a"]["known"]), ([], 1))
+
+    def test_a_run_of_one_source_keeps_what_a_stopped_run_read(self):
+        self.approve_add("a", marker_script(self.marker))
+        self.stop_after(["a"])
+        self.call(sr.run, only=["a"])
+        self.assertEqual(self.runs(), 2)
+        self.run_all()
+        self.assertEqual(self.runs(), 2)
+
+    def test_a_second_run_on_the_same_folder_is_refused(self):
+        self.approve_add("a", marker_script(self.marker))
+        os.makedirs(os.path.join(self.tmp, "out"))
+        sr.save_json(os.path.join(self.tmp, "out", "run-progress.json"), {"read": 0, "total": 1, "pid": 1})
+        with mock.patch.object(sr, "alive", lambda pid: True):
+            self.assertEqual(self.call(sr.run)[0], 2)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertFalse(sr.alive(os.getpid()))  # a process that is not a run
+
+    def test_the_progress_names_the_source_being_read_and_how_long_it_may_take(self):
+        progress = sr.Progress(os.path.join(self.tmp, "p.json"), 1)
+        progress.start("Slow Board", 1200)
+        state = sr.load_json(os.path.join(self.tmp, "p.json"), {})
+        self.assertEqual((state["reading"], state["patience"]), (["Slow Board"], 1200))
+        progress.start("Quick Board", 180)
+        self.assertEqual(progress.state["patience"], 1200)
+
+    def test_a_paused_source_is_read_again_by_the_run_that_goes_on(self):
+        finished = sr.Finished(os.path.join(self.tmp, "f.jsonl"), {"a": "x"}, argparse.Namespace(terms="ios", since=None, only=None))
+        finished.add({"id": "a", "jobs": [], "paused": "today"}, 1)
+        self.assertFalse(os.path.exists(finished.path))
+
+    def test_stalled_counts_from_the_last_source_not_from_the_call(self):
+        state = {"read": 1, "total": 3, "pid": 1, "reading": ["Slow"], "patience": 6000, "moved": time.time() - 7000}
+        self.assertEqual(self.wait_for(state, at_most=0)[0], 3)
+        self.assertEqual(self.wait_for(dict(state, moved=time.time() - 6000), at_most=0)[0], 4)
+
+    def test_a_malformed_line_is_the_error_of_its_source_only(self):
+        self.assertEqual(sr.most_time("ats_list acme extra\n"), sr.SCRIPT_TIMEOUT)
+        self.assertEqual(sr.most_time("ats_list https://jobs.lever.co/a\nats_list https://jobs.lever.co/b\n"), 2 * sr.SCRIPT_TIMEOUT)
+
+    def test_a_detached_run_leads_its_own_group_and_is_not_started_twice(self):
+        self.approve_add("a", "import time\ntime.sleep(30)\n")
+        out = os.path.join(self.tmp, "out")
+        argv = ["sources_run.py", "run", "--scripts", self.scripts, "--out", out, "--terms", "ios",
+                "--approvals", self.approvals, "--no-playwright", "--detach"]
+        with mock.patch.object(sys, "argv", argv):
+            self.call(sr.run, detach=True)
+            pid = self.progress()["pid"]
+            self.addCleanup(lambda: os.killpg(pid, 9))
+            self.assertEqual(os.getpgid(pid), pid)
+            self.assertIn("already running", self.call(sr.run, detach=True)[1])
+        self.assertEqual(self.progress()["pid"], pid)
+
+    def test_a_plain_run_drops_the_log_of_an_earlier_one(self):
+        self.add("a", "ats_list https://jobs.lever.co/a\n")
+        log = os.path.join(self.tmp, "out", "run.log")
+        os.makedirs(os.path.dirname(log))
+        open(log, "w").close()
+        self.run_all()
+        self.assertFalse(os.path.exists(log))
+
+    def test_a_blocked_ip_ends_the_workday_boards_early(self):
+        with open(sr.ATS_LIST, "w") as f:
+            f.write('import os\nopen(os.environ["FAKE_ARGV_LOG"], "a").write("x")\nprint(\'{"error": "blocked"}\')\n')
+        for i in range(30):
+            self.add("w%d" % i, "ats_list https://w%d.wd1.myworkdayjobs.com/x\n" % i)
+        repair = os.path.join(self.tmp, "repair")
+        os.makedirs(repair)
+        results, _ = self.run_all(repair=repair)
+        with open(self.argv_log) as f:
+            self.assertLessEqual(len(f.read()), (sr.REFUSED_IN_A_ROW + sr.WORKDAY_READERS))
+        self.assertTrue(all("error" in r and r["jobs"] == [] for r in results.values()))
+        broken = {r["id"] for r in results.values() if "not_tried" not in r}
+        self.assertEqual({f[:-5] for f in os.listdir(repair)}, broken)
+
+    def test_dead_workday_boards_among_healthy_ones_never_stop_the_second_try(self):
+        with open(sr.ATS_LIST, "w") as f:
+            f.write("""import json, os, sys
+seen = sys.argv[1].replace("/", "_")
+path = os.path.join(%r, seen)
+first = not os.path.exists(path)
+open(path, "w").close()
+if "dead" in seen or ("flaky" in seen and first):
+    print(json.dumps({"error": "no answer"}))
+else:
+    print(json.dumps({"total": None, "jobs": [{"title": "iOS Dev", "link": sys.argv[1]}]}))
+""" % self.tmp)
+        with mock.patch.object(sr, "WORKDAY_READERS", 1):
+            for i in range(10):
+                self.add("dead%d" % i, "ats_list https://dead%d.wd1.myworkdayjobs.com/x\n" % i)
+                self.add("fine%d" % i, "ats_list https://fine%d.wd1.myworkdayjobs.com/x\n" % i)
+            self.add("flaky", "ats_list https://flaky.wd1.myworkdayjobs.com/x\n")
+            results, _ = self.run_all()
+        self.assertEqual(len(results["flaky"]["jobs"]), 1)
+        self.assertFalse([r for r in results.values() if "not_tried" in r])
+
+    def wait_for(self, state, alive=True, **kw):
+        os.makedirs(os.path.join(self.tmp, "out"), exist_ok=True)
+        sr.save_json(os.path.join(self.tmp, "out", "run-progress.json"), state)
+        with mock.patch.object(sr, "WAIT_POLL", 0), mock.patch.object(sr, "alive", lambda pid: alive):
+            return self.call(sr.wait, **dict({"stalled": 1, "at_most": 1}, **kw))[:2]
+
+    def test_wait_tells_finished_stopped_stalled_and_still_working(self):
+        going = {"read": 1, "total": 3, "pid": os.getpid(), "reading": ["Slow Board"]}
+        self.assertEqual(self.wait_for(dict(going, finished=True))[0], 0)
+        code, out = self.wait_for(going, alive=False)
+        self.assertEqual((code, "STOPPED" in out), (3, True))
+        code, out = self.wait_for(dict(going, read=0, total=0), alive=False)
+        self.assertEqual((code, "NOT STARTED" in out), (2, True))
+        self.assertEqual(self.wait_for(dict(going, patience=600), stalled=0, at_most=0)[0], 4)
+        code, out = self.wait_for(going, stalled=0)
+        self.assertEqual((code, "STALLED" in out, "Slow Board" in out), (3, True, True))
+        self.assertEqual(self.wait_for(going, at_most=0)[0], 4)
+
+    def test_a_detached_run_ends_on_its_own(self):
+        self.approve_add("a", marker_script(self.marker))
+        out = os.path.join(self.tmp, "out")
+        argv = ["sources_run.py", "run", "--scripts", self.scripts, "--out", out, "--terms", "ios",
+                "--approvals", self.approvals, "--no-playwright", "--detach"]
+        with mock.patch.object(sys, "argv", argv):
+            self.call(sr.run, detach=True)
+        with mock.patch.object(sr, "WAIT_POLL", 0.1):
+            code, log, _ = self.call(sr.wait, stalled=1, at_most=1)
+        self.assertEqual(code, 0)
+        self.assertIn("1 sources by script: 1 ok", log)
+
+    def test_a_board_that_was_searched_not_counted_is_never_suspect(self):
+        null = 'import json\nprint(json.dumps({"total": None, "jobs": [{"title": "iOS", "link": "https://o/1"}]}))\n'
+        with open(sr.ATS_LIST, "w") as f:
+            f.write(null)
+        self.add("a", "ats_list https://a.wd1.myworkdayjobs.com/x\n")
+        self.approve_add("own", null)
+        health = os.path.join(self.tmp, "health.json")
+        sr.save_json(health, {"a": {"name": "A", "total": 500, "ok": "2026-01-01"}})
+        results, out = self.run_all(health=health)
+        self.assertNotIn("suspect", results["a"])
+        self.assertNotIn("total", results["a"])
+        self.assertIn("1 ok", out)
+        self.assertIn("no total", results["own"]["error"])
+        self.assertEqual(sr.load_json(health, {})["a"]["total"], 500)
+
+    def test_fronts_split_the_progress_and_count_a_recovered_source_as_read(self):
+        with mock.patch.object(sr, "OWN_FRONT", 2):
+            for name, cluster in (("a", "wd1"), ("b", "wd1"), ("c", "wd3")):
+                self.add(name, "ats_list https://%s.%s.myworkdayjobs.com/x\n" % (name, cluster))
+            self.add("d", "ats_list https://jobs.lever.co/d\n")
+            self.approve_add("broken", "print('no json')\n")
+            self.approve_add("flaky", "import os\nif os.path.exists(%r): print('{\"total\": 0, \"jobs\": []}')\nopen(%r, 'w')\n"
+                             % (self.marker, self.marker))
+            _, out = self.run_all()
+        fronts = [(f["name"], f["read"], f["total"], f["failed"]) for f in self.progress()["fronts"]]
+        self.assertEqual(fronts, [("Workday (other servers)", 1, 1, 0), ("Workday wd1", 2, 2, 0), ("Other sources", 3, 3, 1)])
+        self.assertIn("FRONT: Workday wd1 — 2 of 2 sources", out)
+
+    def test_fronts_of_a_resumed_run_count_what_was_already_read(self):
+        self.add("a", "ats_list https://jobs.lever.co/a\n")
+        self.add("b", "ats_list https://jobs.lever.co/b\n")
+        self.stop_after(["a"])
+        self.run_all()
+        front = self.progress()["fronts"][0]
+        self.assertEqual((front["read"], front["total"]), (2, 2))
+
+    def test_a_workday_board_has_more_time_than_another(self):
+        self.assertEqual(sr.time_limit("ats_list https://a.wd1.myworkdayjobs.com/x\n"), sr.WORKDAY_TIMEOUT)
+        self.assertEqual(sr.time_limit("ats_list https://jobs.lever.co/a\n"), sr.SCRIPT_TIMEOUT)
+
+    def test_every_form_of_a_workday_address_is_recognized(self):
+        for code in ("https://a.wd5.myworkdayjobs.com/x", "https://wd5.myworkdaysite.com/recruiting/a/x",
+                     'f"https://{tenant}.wd5.myworkdayjobs.com"', "https://A.WD5.MyWorkdayJobs.com/x"):
+            self.assertEqual(sr.LANE.search(code).group(1).lower(), "wd5", code)
+
+    def test_workday_clusters_are_spread_over_the_run_and_read_by_few(self):
+        order = sr.spread([("a", i) for i in range(4)] + [("b", i) for i in range(2)], lambda s: s[0])
+        self.assertEqual([s[0] for s in order], ["a", "b", "a", "a", "b", "a"])
+        self.assertEqual(sr.spread([], len), [])
+        for i in (0, 3, 6, 1, 4, 7, 2, 5, 8):
+            self.add("w%d" % i, "ats_list https://w%d.wd%d.myworkdayjobs.com/x\n" % (i, i % 3))
+        now, most, lock, real, first = [0], [0], threading.Lock(), sr.run_one, []
+
+        def one(*a):
+            with lock:
+                first.append(int(a[0]["id"][1]) % 3)
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(0.02)
+            result = real(*a)
+            with lock:
+                now[0] -= 1
+            return result
+        with mock.patch.object(sr, "run_one", one):
+            results, _ = self.run_all()
+        self.assertEqual(len(results), 9)
+        self.assertLessEqual(most[0], sr.WORKDAY_READERS)
+        first.clear()
+        with mock.patch.object(sr, "run_one", one), mock.patch.object(sr, "WORKDAY_READERS", 1):
+            self.run_all()
+        self.assertEqual(set(first[:3]), {0, 1, 2})
+
+    def test_the_retry_reads_a_workday_cluster_one_board_at_a_time(self):
+        lanes = []
+        real = sr.by_site
+        own = mock.patch.object(sr, "OWN_FRONT", 2)
+        own.start()
+        self.addCleanup(own.stop)
+        for name, cluster in (("a", "wd1"), ("a2", "wd1"), ("b", "wd5"), ("c", "wd3")):
+            url = "https://%s.%s.myworkdayjobs.com/x" % (name, cluster)
+            self.approve_add(name, "# %s\nprint('no json')\n" % url, url=url)
+        with mock.patch.object(sr, "by_site", lambda src, key, *a: (lanes.append({key(s) for s in src}), real(src, key, *a))[1]):
+            self.run_all()
+        self.assertEqual(lanes, [set(), {"Workday wd1", "Workday (other servers)"}])
 
     def test_normalize_ignores_session_and_view_parameters(self):
         base = sr.normalize("https://careers.example.com/job?id=1")

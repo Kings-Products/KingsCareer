@@ -54,6 +54,11 @@ class Normalisation(unittest.TestCase):
     def test_job_strips_the_title(self):
         self.assertEqual(ats.job("  iOS Engineer ", "https://x.example.com/1")["title"], "iOS Engineer")
 
+    def test_workday_searches_only_the_terms_no_other_covers(self):
+        self.assertEqual(ats.fewest(["iOS", "Swift", "Senior iOS", "Desenvolvedor iOS", "ios"]), ["ios", "swift"])
+        self.assertEqual(ats.fewest(["kiosk", "ios"]), ["kiosk", "ios"])
+        self.assertEqual(ats.fewest([]), [])
+
     def test_workday_relative_dates(self):
         today = datetime.date.today()
         self.assertEqual(ats.workday_posted("Posted Today"), today.isoformat())
@@ -254,7 +259,51 @@ class Workday(unittest.TestCase):
         with mock.patch.object(ats, "get_json", self.router(0, lambda text: rows[text])):
             jobs, total = ats.workday(self.BOARD)
         self.assertEqual(sorted(j["title"] for j in jobs), ["Mobile Lead", "Swift Dev", "iOS Engineer"])
-        self.assertEqual(total, 90)
+        self.assertIsNone(total)
+
+    def test_a_searched_board_costs_one_call_per_term_and_prints_no_total(self):
+        calls = []
+
+        def get_json(url, *extra, waits=()):
+            calls.append(json.loads(extra[extra.index("-d") + 1])["searchText"])
+            return {"total": 0, "jobPostings": []}
+        out = io.StringIO()
+        argv = ["ats_list.py", "https://acme.wd1.myworkdayjobs.com/External", "--terms", "iOS,Swift,Senior iOS"]
+        with mock.patch.object(ats, "get_json", get_json), mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(ats.main(), 0)
+        self.assertEqual(calls, ["ios", "swift"])
+        self.assertIsNone(json.loads(out.getvalue())["total"])
+
+    def test_a_board_past_its_time_hands_back_what_it_read_as_incomplete(self):
+        ats.SEARCH[:] = ["ios", "swift"]
+        ats.INCOMPLETE.clear()
+        self.addCleanup(ats.INCOMPLETE.clear)
+        clock = iter([0, 1, 2, ats.WORKDAY_LIMIT + 1])
+        with mock.patch.object(ats, "get_json", self.router(900)), \
+                mock.patch.object(ats.time, "monotonic", lambda: next(clock)):
+            jobs, _ = ats.workday(self.BOARD)
+        self.assertEqual(len(jobs), 40)
+        self.assertEqual(len(ats.INCOMPLETE), 1)
+
+    def test_a_refused_search_ends_the_board(self):
+        calls = []
+        def get_json(url, *extra, waits=()):
+            text = json.loads(extra[extra.index("-d") + 1])["searchText"]
+            calls.append(text)
+            return {"total": 1, "jobPostings": [{"title": "iOS Dev", "externalPath": "/job/1"}]} if text == "ios" else None
+        ats.SEARCH[:] = ["ios", "swift", "mobile"]
+        ats.INCOMPLETE.clear()
+        self.addCleanup(ats.INCOMPLETE.clear)
+        with mock.patch.object(ats, "get_json", get_json):
+            jobs, _ = ats.workday(self.BOARD)
+        self.assertEqual((len(jobs), calls), (1, ["ios", "swift"]))
+        self.assertIn("'swift'", ats.INCOMPLETE[0])
+        calls.clear()
+        ats.SEARCH[:] = ["swift", "ios"]
+        with mock.patch.object(ats, "get_json", get_json):
+            self.assertIsNone(ats.workday(self.BOARD))
+        self.assertEqual(calls, ["swift"])
 
     def test_board_that_does_not_answer_is_none(self):
         with mock.patch.object(ats, "get_json", return_value=None):
@@ -300,6 +349,18 @@ class Workday(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             ats.main()
         self.assertIn("/wday/cxs/acme_corp/External/jobs", calls[0])
+
+    def test_a_site_of_two_letters_is_not_taken_for_a_locale(self):
+        for url, site in (("wday/cxs/acme/NW/jobs", "NW"), ("en-US/NW", "NW"), ("NW", "NW"), ("en-US/External", "External")):
+            calls = []
+
+            def get_json(url, *extra, waits=()):
+                calls.append(url)
+                return {"total": 0, "jobPostings": []}
+            with mock.patch.object(ats, "get_json", get_json), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(sys, "argv", ["ats_list.py", "https://acme.wd1.myworkdayjobs.com/" + url]):
+                ats.main()
+            self.assertEqual(calls[0], "https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/%s/jobs" % site)
 
 
 class CommandLine(unittest.TestCase):

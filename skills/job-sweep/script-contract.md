@@ -51,7 +51,10 @@ An own script runs as `python3 -I`, so it cannot import a helper: these are **te
 | A board of thousands, newest first, that rate-limits a long run of pages: read back to `KINGS_SINCE` | [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 | One account of a recruiting platform that posts for many client employers: the whole board with each employer read from the description, or only one client's postings | [`script-templates/shared_board_by_client.py`](script-templates/shared_board_by_client.py) |
 
-A Workday board needs no template: `ats_list <board URL>` searches it by the run's terms, serially, and a
+**A Workday board never gets an own script** when `ats_list` reads it: an own one that lists the whole board, or
+waits several seconds a page, holds up every other Workday board. It needs no template: `ats_list <board URL>`
+searches it by the run's terms, one call per term every 15 s, and prints `total: null` (nobody counted the board). The
+runner has a few readers for all the Workday boards, spreading each cluster (wd1, wd5…) over the whole run. A
 `/wday/cxs/<tenant>/<site>/jobs` URL names a tenant that differs from the host's.
 
 ## Approval — own scripts run only after the user approved them
@@ -107,7 +110,7 @@ sweep.
 
 ## Rules
 
-- `total` is every open job on the board; `jobs` lists **every** open job — the runner filters the
+- `total` is every open job on the board (only `ats_list` may print null, for a board it searched and did not count); `jobs` lists **every** open job — the runner filters the
   search terms and the date itself, the same way for every source. (The runner hands the terms to the
   `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by term;
   its own filter afterwards is unchanged.) A script that knows it did not reach the whole
@@ -152,7 +155,7 @@ sweep.
   the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
 - **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
   stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the runner stops a script after 180 s (600 s for `linkedin_jobs` lines). A source that needs
+- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.
@@ -186,6 +189,7 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | Mark | Meaning | This run | Next |
 |---|---|---|---|
 | `error` | Failed twice: every failure runs once more after the rest, one source per site at a time (most are a board refusing the crowd), resuming where it stopped | An agent reads the source — from `partial.resume` when there is one, keeping the jobs already read | Repair queue |
+| `error` with `not_tried` | Workday answered none of 8 boards in a row, so the rest were not read, and its failures were not tried again | The last agent group of the sweep, one board at a time: the block is on this IP. Still refused → the report names it as not read today | None: nobody saw the script fail |
 | `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
 | `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |

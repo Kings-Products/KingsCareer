@@ -98,7 +98,20 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 the user approved its exact content (the contract's Approval section); the approvals file is
 `script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
-No model: seconds to a couple of minutes, but a `linkedin_jobs` source can take up to 10 minutes per line (the reader waits between pages), so with one on, run the command in the background and go on with the other steps until it ends. While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live. Its `script-results.json` holds, per source, the board's
+No model, but a big list takes minutes. **Add `--detach`**: the run goes on by itself, so no time limit of the
+shell can cut it, and the other steps go on meanwhile. Follow it with `python3 -I
+scripts/sources_run.py wait --out <run>/scripts`, in the background:
+
+| `wait` exits | Meaning | Do |
+|---|---|---|
+| 0 | Finished | Go on with the results |
+| 4 | Still working | Call `wait` again; there is no limit on how many times |
+| 3 | Stopped before the end, or no source finished for 15 min or for the longest time one being read may take (it names them) | `STOPPED`: the same `run` command goes on from the sources already read. `STALLED`: stop it with the `kill` it prints, then the same command |
+| 2 | It ended before reading anything (no active script, an unreadable approvals file) | Read what it printed and fix that; running it again gives the same answer |
+
+While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live, and `fronts` splits them into the groups the report names (each
+big Workday cluster, the small ones, the other sources) with the minutes each took. Name them in the report: the
+slowest front is the time of the whole step. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
@@ -109,6 +122,8 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
 - Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
   own company for an aggregator; title, link, location, date, mode and level when set). The sources
   that ran by script are **not** given to a sweeper.
+- A source marked `not_tried` (Workday was refusing everything) goes to the last agent group, one board at a time;
+  still refused, the report names it as not read today.
 - A source marked `error` (its script failed twice) or `suspect` (far fewer openings than usual) is
   swept this run by an agent through its method, like any other source, so nothing is missed. An `error`
   with `partial` already read part of the source: its read jobs are cards like any other, and the agent
