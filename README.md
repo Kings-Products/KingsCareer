@@ -279,7 +279,7 @@ The plugin works through your logged-in browser and runs code on your machine. K
 
 ## CI and releases
 
-- One workflow, `pr.yml`, runs on a pull request: `Verify` (title check, `claude plugin validate --strict`, lint, unit tests, workflow audit), then `Eval`, then `Result`, the only required check. A draft PR runs nothing; marking it ready for review starts the run. The PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).
+- One workflow, `pr.yml`, runs on a pull request: `Verify` (title check, `claude plugin validate --strict`, lint, unit tests, workflow audit), then `Eval`, then `Result`, the only required check. After it, `Self-update` merges a PR of the Kings Agent that only touches `.github/` and asks for no release. A draft PR runs nothing; marking it ready for review starts the run. The PR title carries the release type (`[MINOR] Title`, `MAJOR|MINOR|PATCH|NONE`, or the `no-version` label).
 - On merge to `main`, the plugin gets a release, tagged `x.y.z-<suffix>` (e.g. `1.0.1-career`); one bot commit writes the `plugin.json` versions and `RELEASES.md`.
 - The plugin eval runs inside `pr.yml` when the PR changes the plugin's files (skills, agents, hooks, lib, the profile template, schedules, evals, the manifest). It spends Claude subscription quota. `eval.yml` runs it by hand, on its own.
 - Wiki changes ship with the PR: commit them to the wiki branch `pr-<PR number>` (`KingsCareer.wiki.git`), never straight to `master`; `wiki-sync` merges it into the wiki and deletes it when the PR merges.
