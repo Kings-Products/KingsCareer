@@ -275,17 +275,35 @@ class Workday(unittest.TestCase):
         self.assertEqual(calls, ["ios", "swift"])
         self.assertIsNone(json.loads(out.getvalue())["total"])
 
-    def test_one_search_that_fails_leaves_the_board_incomplete(self):
+    def test_a_board_past_its_time_hands_back_what_it_read_as_incomplete(self):
+        ats.SEARCH[:] = ["ios", "swift"]
+        ats.INCOMPLETE.clear()
+        self.addCleanup(ats.INCOMPLETE.clear)
+        clock = iter([0, 1, 2, ats.WORKDAY_LIMIT + 1])
+        with mock.patch.object(ats, "get_json", self.router(900)), \
+                mock.patch.object(ats.time, "monotonic", lambda: next(clock)):
+            jobs, _ = ats.workday(self.BOARD)
+        self.assertEqual(len(jobs), 40)
+        self.assertEqual(len(ats.INCOMPLETE), 1)
+
+    def test_a_refused_search_ends_the_board(self):
+        calls = []
         def get_json(url, *extra, waits=()):
             text = json.loads(extra[extra.index("-d") + 1])["searchText"]
-            return {"total": 1, "jobPostings": [{"title": "Swift Dev", "externalPath": "/job/1"}]} if text == "swift" else None
-        ats.SEARCH[:] = ["ios", "swift"]
+            calls.append(text)
+            return {"total": 1, "jobPostings": [{"title": "iOS Dev", "externalPath": "/job/1"}]} if text == "ios" else None
+        ats.SEARCH[:] = ["ios", "swift", "mobile"]
         ats.INCOMPLETE.clear()
         self.addCleanup(ats.INCOMPLETE.clear)
         with mock.patch.object(ats, "get_json", get_json):
             jobs, _ = ats.workday(self.BOARD)
-        self.assertEqual(len(jobs), 1)
-        self.assertIn("'ios'", ats.INCOMPLETE[0])
+        self.assertEqual((len(jobs), calls), (1, ["ios", "swift"]))
+        self.assertIn("'swift'", ats.INCOMPLETE[0])
+        calls.clear()
+        ats.SEARCH[:] = ["swift", "ios"]
+        with mock.patch.object(ats, "get_json", get_json):
+            self.assertIsNone(ats.workday(self.BOARD))
+        self.assertEqual(calls, ["swift"])
 
     def test_board_that_does_not_answer_is_none(self):
         with mock.patch.object(ats, "get_json", return_value=None):

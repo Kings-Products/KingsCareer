@@ -110,7 +110,7 @@ sweep.
 
 ## Rules
 
-- `total` is every open job on the board; `jobs` lists **every** open job — the runner filters the
+- `total` is every open job on the board (only `ats_list` may print null, for a board it searched and did not count); `jobs` lists **every** open job — the runner filters the
   search terms and the date itself, the same way for every source. (The runner hands the terms to the
   `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by term;
   its own filter afterwards is unchanged.) A script that knows it did not reach the whole
@@ -155,7 +155,7 @@ sweep.
   the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
 - **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
   stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines). A source that needs
+- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.

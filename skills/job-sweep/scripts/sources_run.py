@@ -66,7 +66,8 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          normal (the site really has fewer openings now), so it isn't a suspect again.
   wait   --out DIR [--stalled MINUTES] [--at-most MINUTES]
          Waits for a detached run. Exit 0: finished (prints the end of its log). 3: it stopped before the end, or
-         no source finished for --stalled minutes (default 25); prints what is being read, and the same `run`
+         no source finished for --stalled minutes (default 15, or more when a source
+         being read may take longer); prints what is being read, and the same `run`
          command goes on from there. 4: still working after --at-most minutes (default 50): call `wait` again.
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
@@ -120,10 +121,11 @@ WAIT_POLL = 15
 OTHER_SOURCES = "Other sources"
 # Workday refuses more than a few calls a minute, whatever the board: each of its clusters (wd1, wd5…) is read one
 # board at a time, side by side with the others, and the small clusters share one lane. An Eightfold host counts its own.
-WORKDAY = re.compile(r"[\w-]+\.(wd\d+)\.myworkday(?:jobs|site)\.com")
-LANE = re.compile(r"%s|([\w-]+\.eightfold\.ai)" % WORKDAY.pattern)
+WORKDAY = re.compile(r"\b(wd\d+)\.myworkday(?:jobs|site)\.com", re.I)
+LANE = re.compile(r"%s|([\w-]+\.eightfold\.ai)" % WORKDAY.pattern, re.I)
 OWN_LANE = 10  # a cluster with this many boards has a lane of its own
-WORKDAY_TIMEOUT = 1200  # a slow board is not a broken one: a gap before each call and long waits when refused
+WORKDAY_TIMEOUT = 1200  # ats_list hands back what it read well before this; it only stops a reader that hangs
+FINISHED_FOR = 24 * 3600  # a stopped run older than this is not gone on with: its boards have changed
 # Each Playwright script opens a browser of its own.
 PLAYWRIGHT_WORKERS = 3
 USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
@@ -206,13 +208,13 @@ def read_progress(scratch):
 
 def time_limit(code):
     """The script's own "# timeout: <seconds>" line, capped; otherwise the default (longer for linkedin_jobs lines)."""
+    if WORKDAY.search(code) and ats_boards(code) is not None:
+        return WORKDAY_TIMEOUT
     m = re.search(r"^#\s*timeout:\s*(\d+)\s*$", code, re.M)
     if m:
         return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT)
     try:
-        if linkedin_reads(code) is not None:
-            return LINKEDIN_TIMEOUT
-        return WORKDAY_TIMEOUT if WORKDAY.search(code) and own_reader(code) else SCRIPT_TIMEOUT
+        return LINKEDIN_TIMEOUT if linkedin_reads(code) is not None else SCRIPT_TIMEOUT
     except ValueError:
         return SCRIPT_TIMEOUT
 
@@ -363,7 +365,9 @@ def run_code(code, scratch, env=None, terms=""):
         data = json.loads(out)
         if "error" in data:
             raise ValueError(data["error"])
-        # Null: the board was searched, not counted.
+        # Null: ats_list searched the board and did not count it. From an own script it is a broken answer.
+        if data["total"] is None and boards is None:
+            raise ValueError("no total")
         total = None if total is None or data["total"] is None else total + int(data["total"])
         jobs += list(data["jobs"])
         if data.get("paused"):
@@ -427,17 +431,22 @@ class Progress:
     """How many sources are done, in a small file rewritten after each one. It only informs: a write that
     fails never stops the run."""
 
-    def __init__(self, path, total, read=0, fronts=None, done=()):
-        """`fronts` says which front each source id belongs to: the groups of sources read side by side."""
+    def __init__(self, path, total, read=0, fronts=None, done=None):
+        """`fronts` says which front each source id belongs to: the groups of sources read side by side. `done` is
+        what a stopped run left read: {source id: minutes from its start}; the clock goes on from there."""
+        done = done or {}
+        self.limits = {}
         self.path, self.lock, self.of = path, threading.Lock(), fronts or {}
         self.state = {"read": read, "total": total, "pid": os.getpid(), "reading": [], "fronts": []}
         self.fronts = {}
         for source_id, name in self.of.items():
             front = self.fronts.setdefault(name, {"name": name, "read": 0, "total": 0, "failed": 0})
             front["total"] += 1
-            front["read"] += source_id in done
+            if source_id in done:
+                front["read"] += 1
+                front["minutes"] = max(front.get("minutes", 0), done[source_id])
         self.state["fronts"] = sorted(self.fronts.values(), key=lambda f: (f["name"] == OTHER_SOURCES, f["name"]))
-        self.started = time.time()
+        self.started = time.time() - 60 * max(done.values(), default=0)
         self.save()
 
     def save(self):
@@ -462,9 +471,13 @@ class Progress:
             self.state["retry"] = {"read": 0, "total": total}
             self.save()
 
-    def start(self, name):
+    def start(self, name, limit=0):
+        """`limit` is how many seconds the source may take: `wait` is patient for that long."""
         with self.lock:
             self.state["reading"].append(name)
+            self.limits[name] = limit
+            self.state["patience"] = max(self.limits[n] for n in self.state["reading"])
+            self.save()
 
     def done(self, name, source_id=None, failed=False):
         with self.lock:
@@ -487,51 +500,59 @@ class Finished:
     def __init__(self, path, codes, opts):
         self.path, self.lock, self.codes = path, threading.Lock(), codes
         self.settings = [opts.terms, opts.since]
-        self.results = {}
+        self.results, self.minutes, self.only = {}, {}, bool(opts.only)
+        # A run of some sources beside a stopped one neither uses nor loses what that one read.
+        if self.only:
+            return
         try:
+            if time.time() - os.path.getmtime(path) > FINISHED_FOR:
+                os.remove(path)
             with open(path, encoding="utf-8") as f:
-                lines = f.read().splitlines()
+                lines = f.read().split("\n")
         except OSError:
             return
         for line in lines:
             try:
-                key, result = json.loads(line)
+                key, result, minutes = json.loads(line)
             except ValueError:
                 continue  # the line being written when the run was stopped
             if result["id"] in codes and key == self.key(result["id"]):
                 self.results[result["id"]] = result
+                self.minutes[result["id"]] = minutes
 
     def key(self, source_id):
         return [*self.settings, digest(self.codes[source_id])]
 
-    def add(self, result):
+    def add(self, result, minutes):
         # A failure is read again by the run that goes on.
-        if "error" in result:
+        if self.only or "error" in result:
             return
         with self.lock, open(self.path, "a", encoding="utf-8") as f:
-            f.write("\n" + json.dumps([self.key(result["id"]), result], ensure_ascii=False))
+            f.write("\n" + json.dumps([self.key(result["id"]), result, minutes], ensure_ascii=False))
 
     def remove(self):
-        if os.path.exists(self.path):
+        if not self.only and os.path.exists(self.path):
             os.remove(self.path)
 
 
 def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    return True
+    """Whether that process is a run: after a restart the number may belong to another program."""
+    found = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return os.path.basename(__file__) in found
+
+
+def running(out):
+    """The pid of another run writing to the same folder, or None."""
+    state = load_json(os.path.join(out, "run-progress.json"), {})
+    pid = state.get("pid")
+    return pid if pid and pid != os.getpid() and not state.get("finished") and alive(pid) else None
 
 
 def detach(opts):
     """Starts the same command on its own, out of reach of the time limit of the shell that called it."""
     os.makedirs(opts.out, exist_ok=True)
-    state = load_json(os.path.join(opts.out, "run-progress.json"), {})
-    if not state.get("finished") and state.get("pid") and alive(state["pid"]):
-        print("already running (pid %d): follow it with `wait --out %s`" % (state["pid"], opts.out))
+    if running(opts.out):
+        print("already running (pid %d): follow it with `wait --out %s`" % (running(opts.out), opts.out))
         return
     path = os.path.join(opts.out, "run-progress.json")
     if os.path.exists(path):
@@ -539,7 +560,8 @@ def detach(opts):
     with open(os.path.join(opts.out, "run.log"), "w", encoding="utf-8") as log:
         child = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__),
                                   *[a for a in sys.argv[1:] if a != "--detach"]],
-                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                 env=dict(os.environ, KINGS_DETACHED="1"))
     # `wait` may be called before the run writes its own first state.
     if not os.path.exists(path):
         save_json(path, {"read": 0, "total": 0, "pid": child.pid, "reading": []})
@@ -559,14 +581,21 @@ def wait(opts):
                     print(f.read())
             return
         if not state.get("pid") or not alive(state["pid"]):
+            if os.path.exists(log):
+                with open(log, encoding="utf-8") as f:
+                    print("".join(f.readlines()[-10:]))
+            if not state.get("total"):
+                print("NOT STARTED: the run ended before reading any source; what it said is above (log: %s)" % log)
+                sys.exit(2)
             print("STOPPED before the end, at %s: run the same command again, it goes on from there (log: %s)" % (count, log))
             sys.exit(3)
         done = [state.get("read"), state.get("retry")]
         if done != last:
             last, moved = done, time.time()
-        if time.time() - moved > opts.stalled * 60:
-            print("STALLED at %s: nothing finished for %d min; reading: %s (pid %d)"
-                  % (count, opts.stalled, ", ".join(state.get("reading", [])) or "nothing", state["pid"]))
+        if time.time() - moved > max(opts.stalled * 60, state.get("patience", 0) * 1.1):
+            print("STALLED at %s: nothing finished for %d min; reading: %s. Stop it with its scripts, "
+                  "`kill -- -%d`, then run the same command again"
+                  % (count, (time.time() - moved) / 60, ", ".join(state.get("reading", [])) or "nothing", state["pid"]))
             sys.exit(3)
         if time.time() - started > opts.at_most * 60:
             print("STILL WORKING: %s; call wait again" % count)
@@ -601,7 +630,7 @@ def load_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except ValueError:
+    except (OSError, ValueError):
         return default
 
 
@@ -659,6 +688,11 @@ def run(opts):
     if opts.detach:
         detach(opts)
         return
+    if running(opts.out):
+        print("ERROR: another run (pid %d) is writing to %s" % (running(opts.out), opts.out), file=sys.stderr)
+        sys.exit(2)
+    if not os.environ.get("KINGS_DETACHED") and os.path.exists(os.path.join(opts.out, "run.log")):
+        os.remove(os.path.join(opts.out, "run.log"))  # an earlier run's: `wait` would print it as this one's
     index = [s for s in load_index(opts.scripts) if s.get("active", True)]
     if opts.only:
         index = [s for s in index if s["id"] in opts.only]
@@ -682,16 +716,20 @@ def run(opts):
     everyone, index = index, [s for s in index if s["id"] not in finished.results]
     if finished.results:
         print("going on from a stopped run: %d sources already read" % len(finished.results))
+        for r in finished.results.values():
+            fresh = [j for j in r["jobs"] if normalize(j.get("link") or "") not in known]
+            r.update(jobs=fresh, known=r["known"] + len(r["jobs"]) - len(fresh))
 
     def one(source, earlier=None):
         name = source.get("name", source["id"])
-        progress.start(name)
+        code = codes[source["id"]]
+        progress.start(name, time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or [code]))
         result = {"error": "stopped"}
         try:
             result = run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
         finally:
             progress.done(name, source["id"], "error" in result)
-        finished.add(result)
+        finished.add(result, progress.minutes())
         return result
 
     clusters_of = {}
@@ -729,7 +767,7 @@ def run(opts):
     progress = Progress(os.path.join(opts.out, "run-progress.json"),
                         len(plain) + len(browser) + len(finished.results), len(finished.results),
                         {s["id"]: front(s) for s in everyone if s["id"] not in {x["id"] for x in skipped}},
-                        finished.results)
+                        finished.minutes)
     with concurrent.futures.ThreadPoolExecutor(opts.workers) as pool, \
             concurrent.futures.ThreadPoolExecutor(2) as side, \
             concurrent.futures.ThreadPoolExecutor(PLAYWRIGHT_WORKERS) as browsers:
@@ -834,7 +872,8 @@ def check(opts):
         with tempfile.TemporaryDirectory() as scratch:
             total, jobs, incomplete, paused = run_code(
                 code, scratch, dict(os.environ, KINGS_TERMS=opts.terms),
-                opts.terms if linkedin_reads(code) is not None else "")
+                opts.terms if linkedin_reads(code) is not None or
+                (ats_boards(code) is not None and WORKDAY.search(code)) else "")
     except subprocess.TimeoutExpired:
         print("FAIL: timed out after %ss" % time_limit(code))
         sys.exit(1)
@@ -954,7 +993,7 @@ def main():
     r.set_defaults(go=run)
     w = sub.add_parser("wait")
     w.add_argument("--out", required=True)
-    w.add_argument("--stalled", type=float, default=25)
+    w.add_argument("--stalled", type=float, default=15)
     w.add_argument("--at-most", type=float, default=50)
     w.set_defaults(go=wait)
     s = sub.add_parser("set")

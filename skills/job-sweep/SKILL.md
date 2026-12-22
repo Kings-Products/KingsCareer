@@ -99,14 +99,15 @@ the user approved its exact content (the contract's Approval section); the appro
 `script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
 No model, but a big list takes minutes. **Add `--detach`**: the run goes on by itself, so no time limit of the
-shell can cut it, and the other steps go on meanwhile. Follow it with `<runner> wait --out <run>/scripts`, in the
-background:
+shell can cut it, and the other steps go on meanwhile. Follow it with `python3 -I
+scripts/sources_run.py wait --out <run>/scripts`, in the background:
 
 | `wait` exits | Meaning | Do |
 |---|---|---|
 | 0 | Finished | Go on with the results |
 | 4 | Still working | Call `wait` again; there is no limit on how many times |
-| 3 | Stopped before the end, or no source finished for 15 min (it names what is being read) | `STOPPED`: the same `run` command goes on from the sources already read. `STALLED`: stop that pid first, then the same command |
+| 3 | Stopped before the end, or no source finished for 15 min or for the longest time one being read may take (it names them) | `STOPPED`: the same `run` command goes on from the sources already read. `STALLED`: stop it with the `kill` it prints, then the same command |
+| 2 | It ended before reading anything (no active script, an unreadable approvals file) | Read what it printed and fix that; running it again gives the same answer |
 
 While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live, and `fronts` splits them into the groups read side by side (each
 big Workday cluster, the small ones, the other sources) with the minutes each took. Name them in the report: the

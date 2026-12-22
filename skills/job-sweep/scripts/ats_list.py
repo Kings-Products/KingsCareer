@@ -7,7 +7,7 @@ The first argument is the source's URL (job-boards.greenhouse.io/<slug>, jobs.le
 <slug>.gupy.io, <tenant>.inhire.app…) or, when that is a company page, its method text ("Como
 buscar"), where the API URL or the tenant header is written. Prints one JSON object:
 
-  {"ats": "...", "board": "...", "total": <jobs on the board>,
+  {"ats": "...", "board": "...", "total": <jobs on the board, or null when it was only searched (Workday)>,
    "jobs": [{"title", "link", "location", "remote", "date"}]}   # only the jobs whose title matches a term
    or {"error": "..."} — an unknown URL, or a board that didn't answer.
 
@@ -415,6 +415,7 @@ TENANT = []
 # calls are spread. A refused call costs 30 s or more, so few calls with a long gap read a board sooner than many.
 WORKDAY_GAP = 15
 WORKDAY_WAITS = (0, 30, 60, 120)
+WORKDAY_LIMIT = 800  # seconds for one board; past it, what was read is handed back as an incomplete list
 
 
 def workday_posted(text):
@@ -448,12 +449,19 @@ def workday(board):
         return get_json(api, "-X", "POST", "-H", "Content-Type: application/json", "-d", body, waits=WORKDAY_WAITS)
 
     jobs, seen, answered, board_total = [], set(), False, None
+    started, cut = time.monotonic(), False
     for text in SEARCH or [""]:
         offset, total = 0, None
-        while total is None or offset < min(total, 1000):
+        while not cut and (total is None or offset < min(total, 1000)):
+            if time.monotonic() - started > WORKDAY_LIMIT:
+                INCOMPLETE.append("out of time in the search %r, after %d jobs" % (text, len(jobs)))
+                cut = True
+                break
             d = page(text, offset)
             if not isinstance(d, dict):
+                # Refused after every wait: another search would wait as long for the same answer.
                 INCOMPLETE.append("a page of the search %r failed" % text)
+                cut = True
                 break
             if total is None:
                 if "total" not in d:
