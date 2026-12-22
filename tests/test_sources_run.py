@@ -531,15 +531,51 @@ class BehaviourTests(Base):
         self.assertEqual(code, 0)
         self.assertIn("1 sources by script: 1 ok", log)
 
-    def test_workday_boards_of_any_cluster_are_read_and_retried_one_at_a_time(self):
+    def test_a_board_that_was_searched_not_counted_is_never_suspect(self):
+        self.approve_add("a", 'import json\nprint(json.dumps({"total": None, "jobs": [{"title": "iOS", "link": "https://o/1"}]}))\n')
+        health = os.path.join(self.tmp, "health.json")
+        sr.save_json(health, {"a": {"name": "A", "total": 500, "ok": "2026-01-01"}})
+        results, out = self.run_all(health=health)
+        self.assertNotIn("suspect", results["a"])
+        self.assertNotIn("total", results["a"])
+        self.assertIn("1 ok", out)
+        self.assertEqual(sr.load_json(health, {})["a"]["total"], 500)
+
+    def test_fronts_split_the_progress_and_count_a_recovered_source_as_read(self):
+        with mock.patch.object(sr, "OWN_LANE", 2):
+            for name, cluster in (("a", "wd1"), ("b", "wd1"), ("c", "wd3")):
+                self.add(name, "ats_list https://%s.%s.myworkdayjobs.com/x\n" % (name, cluster))
+            self.add("d", "ats_list https://jobs.lever.co/d\n")
+            self.approve_add("broken", "print('no json')\n")
+            self.approve_add("flaky", "import os\nif os.path.exists(%r): print('{\"total\": 0, \"jobs\": []}')\nopen(%r, 'w')\n"
+                             % (self.marker, self.marker))
+            _, out = self.run_all()
+        fronts = [(f["name"], f["read"], f["total"], f["failed"]) for f in self.progress()["fronts"]]
+        self.assertEqual(fronts, [("Workday (other servers)", 1, 1, 0), ("Workday wd1", 2, 2, 0), ("Other sources", 3, 3, 1)])
+        self.assertIn("FRONT: Workday wd1 — 2 of 2 sources", out)
+
+    def test_fronts_of_a_resumed_run_count_what_was_already_read(self):
+        self.add("a", "ats_list https://jobs.lever.co/a\n")
+        self.add("b", "ats_list https://jobs.lever.co/b\n")
+        self.stop_after(["a"])
+        self.run_all()
+        front = self.progress()["fronts"][0]
+        self.assertEqual((front["read"], front["total"]), (2, 2))
+
+    def test_a_workday_board_has_more_time_than_another(self):
+        self.assertEqual(sr.time_limit("ats_list https://a.wd1.myworkdayjobs.com/x\n"), sr.WORKDAY_TIMEOUT)
+        self.assertEqual(sr.time_limit("ats_list https://jobs.lever.co/a\n"), sr.SCRIPT_TIMEOUT)
+
+    def test_workday_clusters_are_lanes_and_the_retry_keeps_them(self):
         lanes = []
         real = sr.by_site
-        for name, cluster in (("a", "wd1"), ("b", "wd5")):
+        self.enterContext(mock.patch.object(sr, "OWN_LANE", 2))
+        for name, cluster in (("a", "wd1"), ("a2", "wd1"), ("b", "wd5"), ("c", "wd3")):
             url = "https://%s.%s.myworkdayjobs.com/x" % (name, cluster)
             self.approve_add(name, "# %s\nprint('no json')\n" % url, url=url)
         with mock.patch.object(sr, "by_site", lambda src, key, *a: (lanes.append({key(s) for s in src}), real(src, key, *a))[1]):
             self.run_all()
-        self.assertEqual(lanes, [{"myworkdayjobs.com"}, {"myworkdayjobs.com"}])
+        self.assertEqual(lanes, [{"Workday wd1", "Workday (other servers)"}] * 2)
 
     def test_normalize_ignores_session_and_view_parameters(self):
         base = sr.normalize("https://careers.example.com/job?id=1")

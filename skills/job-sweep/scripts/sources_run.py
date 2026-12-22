@@ -29,7 +29,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          [--health FILE --repair DIR] [--approvals FILE] [--no-playwright] [--only ID ...] [--detach]
          Runs every active script in parallel and writes OUT/script-results.json, one entry per source:
          {"id", "name", "url", "type", "total", "jobs": [...], "known": <n>, "seconds"} or {..., "error"}.
-         `total` is the board's whole count; `jobs` only the ones whose title matches a term (whole words,
+         `total` is the board's whole count (absent when the board was only searched, a Workday one); `jobs` only the ones whose title matches a term (whole words,
          any case) and whose date is on or after --since (a job without a date is kept). --known FILE: a
          text file whose links are already in the pipeline (the markdown pipeline page, for instance) —
          a job whose link is there is counted in "known" and left out of "jobs".
@@ -50,7 +50,9 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          instead of reading the source again. Scripts get KINGS_PROGRESS (a file to append progress to) and
          KINGS_SINCE (the --since date) in the environment; see the contract.
          While it runs, OUT/run-progress.json says how far it is: {"read": <sources done>, "total": <sources to
-         run>}, plus "retry": {"read", "total"} during the second try, so a report can show it live.
+         run>}, plus "retry": {"read", "total"} during the second try, so a report can show it live. "fronts" splits it
+         into the groups read side by side: [{"name": "Workday wd5" | "Other sources", "read", "total", "failed",
+         "minutes": <from the start to its last source>}]; it stays there when the run ends ("finished", "minutes").
          Each source is saved in OUT/finished.jsonl as soon as it is read. A run that was stopped leaves that file:
          the same command (same --since, terms and scripts) goes on from it and reads only what is missing. It is removed when
          script-results.json is written.
@@ -64,7 +66,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          normal (the site really has fewer openings now), so it isn't a suspect again.
   wait   --out DIR [--stalled MINUTES] [--at-most MINUTES]
          Waits for a detached run. Exit 0: finished (prints the end of its log). 3: it stopped before the end, or
-         no source finished for --stalled minutes (default 15); prints what is being read, and the same `run`
+         no source finished for --stalled minutes (default 25); prints what is being read, and the same `run`
          command goes on from there. 4: still working after --at-most minutes (default 50): call `wait` again.
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
@@ -115,9 +117,13 @@ RETRY_PAUSE = 20
 # but many sites side by side.
 RETRY_WORKERS = 8
 WAIT_POLL = 15
-# Workday counts the calls of one IP over all its clusters together (wd1, wd5…: boards of five clusters were refused
-# in the same minute), and an Eightfold host counts its own: each of these is read one board at a time, side by side.
-LANE = re.compile(r"[\w-]+\.wd\d+\.(myworkdayjobs\.com)|([\w-]+\.eightfold\.ai)")
+OTHER_SOURCES = "Other sources"
+# Workday refuses more than a few calls a minute, whatever the board: each of its clusters (wd1, wd5…) is read one
+# board at a time, side by side with the others, and the small clusters share one lane. An Eightfold host counts its own.
+WORKDAY = re.compile(r"[\w-]+\.(wd\d+)\.myworkday(?:jobs|site)\.com")
+LANE = re.compile(r"%s|([\w-]+\.eightfold\.ai)" % WORKDAY.pattern)
+OWN_LANE = 10  # a cluster with this many boards has a lane of its own
+WORKDAY_TIMEOUT = 1200  # a slow board is not a broken one: a gap before each call and long waits when refused
 # Each Playwright script opens a browser of its own.
 PLAYWRIGHT_WORKERS = 3
 USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
@@ -204,7 +210,9 @@ def time_limit(code):
     if m:
         return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT)
     try:
-        return LINKEDIN_TIMEOUT if linkedin_reads(code) is not None else SCRIPT_TIMEOUT
+        if linkedin_reads(code) is not None:
+            return LINKEDIN_TIMEOUT
+        return WORKDAY_TIMEOUT if WORKDAY.search(code) and own_reader(code) else SCRIPT_TIMEOUT
     except ValueError:
         return SCRIPT_TIMEOUT
 
@@ -355,7 +363,8 @@ def run_code(code, scratch, env=None, terms=""):
         data = json.loads(out)
         if "error" in data:
             raise ValueError(data["error"])
-        total += int(data["total"])
+        # Null: the board was searched, not counted.
+        total = None if total is None or data["total"] is None else total + int(data["total"])
         jobs += list(data["jobs"])
         if data.get("paused"):
             paused.append(str(data["paused"]))
@@ -418,9 +427,17 @@ class Progress:
     """How many sources are done, in a small file rewritten after each one. It only informs: a write that
     fails never stops the run."""
 
-    def __init__(self, path, total, read=0):
-        self.path, self.lock = path, threading.Lock()
-        self.state = {"read": read, "total": total, "pid": os.getpid(), "reading": []}
+    def __init__(self, path, total, read=0, fronts=None, done=()):
+        """`fronts` says which front each source id belongs to: the groups of sources read side by side."""
+        self.path, self.lock, self.of = path, threading.Lock(), fronts or {}
+        self.state = {"read": read, "total": total, "pid": os.getpid(), "reading": [], "fronts": []}
+        self.fronts = {}
+        for source_id, name in self.of.items():
+            front = self.fronts.setdefault(name, {"name": name, "read": 0, "total": 0, "failed": 0})
+            front["total"] += 1
+            front["read"] += source_id in done
+        self.state["fronts"] = sorted(self.fronts.values(), key=lambda f: (f["name"] == OTHER_SOURCES, f["name"]))
+        self.started = time.time()
         self.save()
 
     def save(self):
@@ -434,7 +451,11 @@ class Progress:
     def finish(self):
         with self.lock:
             self.state["finished"] = True
+            self.state["minutes"] = self.minutes()
             self.save()
+
+    def minutes(self):
+        return round((time.time() - self.started) / 60, 1)
 
     def retry(self, total):
         with self.lock:
@@ -445,10 +466,18 @@ class Progress:
         with self.lock:
             self.state["reading"].append(name)
 
-    def done(self, name):
+    def done(self, name, source_id=None, failed=False):
         with self.lock:
             self.state["reading"].remove(name)
             self.state.get("retry", self.state)["read"] += 1
+            front = self.fronts.get(self.of.get(source_id))
+            if front:
+                if "retry" not in self.state:
+                    front["read"] += 1
+                    front["failed"] += failed
+                elif not failed:
+                    front["failed"] -= 1
+                front["minutes"] = self.minutes()
             self.save()
 
 
@@ -600,12 +629,12 @@ def update_health(results, opts):
         if "skipped" in r or "pending-approval" in r or "paused" in r:
             continue
         last = health.get(r["id"], {})
-        if "error" not in r:
+        if "error" not in r and r.get("total") is not None:
             why = None if opts.accept else suspicion(r["total"], last.get("total", 0))
             if why:
                 r["suspect"] = why
         problem = r.get("error") or r.get("suspect")
-        if not problem:
+        if not problem and r.get("total") is not None:
             health[r["id"]] = {"name": r["name"], "total": r["total"], "ok": today}
         if not opts.repair:
             continue
@@ -650,23 +679,36 @@ def run(opts):
                 "pending-approval": states[s["id"]]} for s in index if states[s["id"]] != "trusted"]
     index = [s for s in index if states[s["id"]] == "trusted"]
     finished = Finished(os.path.join(opts.out, "finished.jsonl"), {s["id"]: codes[s["id"]] for s in index}, opts)
-    index = [s for s in index if s["id"] not in finished.results]
+    everyone, index = index, [s for s in index if s["id"] not in finished.results]
     if finished.results:
         print("going on from a stopped run: %d sources already read" % len(finished.results))
 
     def one(source, earlier=None):
         name = source.get("name", source["id"])
         progress.start(name)
+        result = {"error": "stopped"}
         try:
             result = run_one(source, codes[source["id"]], opts.terms, opts.since, known, earlier)
         finally:
-            progress.done(name)
+            progress.done(name, source["id"], "error" in result)
         finished.add(result)
         return result
 
+    clusters_of = {}
+    for source_id, code in codes.items():
+        found = WORKDAY.search(code)
+        if found:
+            clusters_of.setdefault(found.group(1).lower(), []).append(source_id)
+
     def cluster(source):
         found = LANE.search(codes[source["id"]])
-        return (found.group(1) or found.group(2)).lower()
+        if found.group(2):
+            return found.group(2).lower()
+        name = found.group(1).lower()
+        return "Workday " + (name if len(clusters_of[name]) >= OWN_LANE else "(other servers)")
+
+    def front(source):
+        return cluster(source) if WORKDAY.search(codes[source["id"]]) else OTHER_SOURCES
 
     def host(source):
         # Workday tenants have a host each and share the limit.
@@ -685,7 +727,9 @@ def run(opts):
     lane = [s for s in plain if LANE.search(codes[s["id"]])]
     others = [s for s in plain if s not in lane]
     progress = Progress(os.path.join(opts.out, "run-progress.json"),
-                        len(plain) + len(browser) + len(finished.results), len(finished.results))
+                        len(plain) + len(browser) + len(finished.results), len(finished.results),
+                        {s["id"]: front(s) for s in everyone if s["id"] not in {x["id"] for x in skipped}},
+                        finished.results)
     with concurrent.futures.ThreadPoolExecutor(opts.workers) as pool, \
             concurrent.futures.ThreadPoolExecutor(2) as side, \
             concurrent.futures.ThreadPoolExecutor(PLAYWRIGHT_WORKERS) as browsers:
@@ -717,7 +761,7 @@ def run(opts):
     incomplete = [r for r in results if "incomplete" in r]
     paused = [r for r in results if "paused" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
-    empty = [r for r in results if "total" in r and not r["total"] and "suspect" not in r and "paused" not in r]
+    empty = [r for r in results if r.get("total") == 0 and "suspect" not in r and "paused" not in r]
     not_ok = {r["id"] for r in failed + suspect + skipped + pending + incomplete + paused}
     print("%d sources by script: %d ok (%d on the second try), %d failed, %d suspect, %d skipped (no Playwright), "
           "%d pending approval, %d incomplete, %d paused (LinkedIn), %d with an empty board; %d matching jobs (%d more already in the "
@@ -725,6 +769,9 @@ def run(opts):
           % (len(results), len(results) - len(not_ok), len(recovered), len(failed), len(suspect), len(skipped),
              len(pending), len(incomplete), len(paused), len(empty), sum(len(r.get("jobs", [])) for r in results),
              sum(r.get("known", 0) for r in results), os.path.join(opts.out, "script-results.json")))
+    for f in progress.state["fronts"]:
+        print("  FRONT: %s — %d of %d sources in %s min, %d failed"
+              % (f["name"], f["read"], f["total"], f.get("minutes", 0), f["failed"]))
     if partial:
         print("%d failed sources read partway: their jobs so far are kept, an agent continues from where each stopped"
               % len(partial))
@@ -797,8 +844,8 @@ def check(opts):
     links = {j.get("link") for j in jobs}
     matched = [j for j in jobs if matches(j.get("title"))]
     missing = [k for k in ("title", "link") if any(not j.get(k) for j in jobs)]
-    print("total: %d · jobs listed: %d · distinct links: %d · matching the terms: %d · %.1fs"
-          % (total, len(jobs), len(links), len(matched), time.time() - started))
+    print("total: %s · jobs listed: %d · distinct links: %d · matching the terms: %d · %.1fs"
+          % ("not counted" if total is None else total, len(jobs), len(links), len(matched), time.time() - started))
     if missing:
         print("WARNING: some jobs lack %s" % ", ".join(missing))
     if total and len(jobs) < total:
@@ -907,7 +954,7 @@ def main():
     r.set_defaults(go=run)
     w = sub.add_parser("wait")
     w.add_argument("--out", required=True)
-    w.add_argument("--stalled", type=float, default=15)
+    w.add_argument("--stalled", type=float, default=25)
     w.add_argument("--at-most", type=float, default=50)
     w.set_defaults(go=wait)
     s = sub.add_parser("set")

@@ -108,7 +108,9 @@ background:
 | 4 | Still working | Call `wait` again; there is no limit on how many times |
 | 3 | Stopped before the end, or no source finished for 15 min (it names what is being read) | `STOPPED`: the same `run` command goes on from the sources already read. `STALLED`: stop that pid first, then the same command |
 
-While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live. Its `script-results.json` holds, per source, the board's
+While it runs, `run-progress.json` beside the results holds the sources read so far and the total (`{"read", "total"}`), for a report that shows it live, and `fronts` splits them into the groups read side by side (each
+big Workday cluster, the small ones, the other sources) with the minutes each took. Name them in the report: the
+slowest front is the time of the whole step. Its `script-results.json` holds, per source, the board's
 total and the jobs that match the terms and the window — links already in the pipeline file are
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter

@@ -407,14 +407,14 @@ def gem(slug):
 
 
 # Workday filters on the server: the board can hold thousands of jobs, so each term is searched
-# (paged by 20) instead of listing everything; the board's size comes from one empty search.
+# (paged by 20) instead of listing everything, and its size is not asked: each call spared counts.
 SEARCH = []
 # Tenant named by the URL (`/wday/cxs/<tenant>/<site>`); it can differ from the host's first label.
 TENANT = []
 # Workday hosts answer 429 (often a Cloudflare page, not JSON) once a rate of calls per IP is passed, however the
-# calls are spread: parallel requests only reach it sooner. So: one call at a time, a gap between calls, long waits.
-WORKDAY_GAP = 1.5
-WORKDAY_WAITS = (0, 30, 90)
+# calls are spread. A refused call costs 30 s or more, so few calls with a long gap read a board sooner than many.
+WORKDAY_GAP = 15
+WORKDAY_WAITS = (0, 30, 60, 120)
 
 
 def workday_posted(text):
@@ -447,10 +447,7 @@ def workday(board):
         time.sleep(WORKDAY_GAP)
         return get_json(api, "-X", "POST", "-H", "Content-Type: application/json", "-d", body, waits=WORKDAY_WAITS)
 
-    first = page("", 0, 1)
-    if not isinstance(first, dict) or "total" not in first:
-        return None
-    jobs, seen = [], set()
+    jobs, seen, answered, board_total = [], set(), False, None
     for text in SEARCH or [""]:
         offset, total = 0, None
         while total is None or offset < min(total, 1000):
@@ -458,7 +455,12 @@ def workday(board):
             if not isinstance(d, dict):
                 INCOMPLETE.append("a page of the search %r failed" % text)
                 break
-            total = d.get("total", 0) if total is None else total
+            if total is None:
+                if "total" not in d:
+                    INCOMPLETE.append("the search %r gave no list" % text)
+                    break
+                total, answered = d["total"], True
+                board_total = None if SEARCH else total
             if total > 1000 and offset == 0:
                 INCOMPLETE.append("%d matches for %r, only the first 1000 are listed" % (total, text))
             for j in d.get("jobPostings", []):
@@ -471,8 +473,8 @@ def workday(board):
             if not d.get("jobPostings"):
                 break
             offset += 20
-    # The search is fuzzy, so the caller still filters the titles; total is the whole board
-    return jobs, first["total"]
+    # The search is fuzzy, so the caller still filters the titles
+    return (jobs, board_total) if answered else None
 
 
 # URL pattern → (ATS, reader). The group is the slug, tenant or host.
@@ -542,13 +544,17 @@ def main():
         TENANT[:] = re.findall(r"wday/cxs/([\w-]+)/", a.url)[:1]
     del INCOMPLETE[:]
     jobs = reader(board)
-    board_total = None
+    searched = False
     if isinstance(jobs, tuple):
         jobs, board_total = jobs
+        searched = board_total is None
+    else:
+        board_total = len(jobs) if jobs is not None else None
     if jobs is None:
         print(json.dumps({"ats": ats, "board": board, "error": "the board didn't answer (wrong slug, board gone or blocked)"}))
         return 1
-    total = board_total if board_total is not None else len(jobs)
+    # Null when the board was only searched: nobody asked how many jobs it has.
+    total = None if searched else board_total
     # Without terms the list should hold the whole board.
     if not terms and len(jobs) < total and not INCOMPLETE:
         INCOMPLETE.append("%d of %d jobs listed" % (len(jobs), total))
