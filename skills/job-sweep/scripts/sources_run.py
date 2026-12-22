@@ -677,7 +677,7 @@ def update_health(results, opts):
     today = datetime.date.today().isoformat()
     health = load_json(opts.health, {})
     for r in results:
-        if "skipped" in r or "pending-approval" in r or "paused" in r:
+        if "skipped" in r or "pending-approval" in r or "paused" in r or "not_tried" in r:
             continue
         last = health.get(r["id"], {})
         if "error" not in r and r.get("total") is not None:
@@ -742,7 +742,10 @@ def run(opts):
             fresh = [j for j in r["jobs"] if normalize(j.get("link") or "") not in known]
             r.update(jobs=fresh, known=r["known"] + len(r["jobs"]) - len(fresh))
 
-    refused = [0]
+    refused, retrying = [0], []
+
+    def blocked():
+        return refused[0] >= REFUSED_IN_A_ROW
 
     def one(source, earlier=None):
         name = source.get("name", source["id"])
@@ -750,12 +753,13 @@ def run(opts):
         progress.start(name, most_time(code))
         result, is_workday = {"error": "stopped"}, WORKDAY.search(code)
         try:
-            if is_workday and refused[0] >= REFUSED_IN_A_ROW:
+            if is_workday and blocked():
                 result = {"id": source["id"], "name": name, "url": source.get("url", ""), "type": source.get("type", ""),
+                          "jobs": [], "known": 0, "not_tried": True,
                           "error": "not tried: Workday answered none of the last %d boards" % REFUSED_IN_A_ROW}
             else:
                 result = run_one(source, code, opts.terms, opts.since, known, earlier)
-                if is_workday:
+                if is_workday and not retrying:
                     refused[0] = refused[0] + 1 if "error" in result else 0
         finally:
             progress.done(name, source["id"], "error" in result)
@@ -815,9 +819,12 @@ def run(opts):
     failed = {r["id"]: r.get("partial") for r in results if "error" in r}
     # The first error is kept even when the retry works, so the report can say what went wrong.
     first_error = {r["id"]: r["error"] for r in results if "error" in r}
-    again = [s for s in index if s["id"] in failed]
+    # The second try holds only failures, so a row of them says nothing there: Workday is read again only when the
+    # first pass did not end with it blocked.
+    again = [s for s in index if s["id"] in failed and not (blocked() and WORKDAY.search(codes[s["id"]]))]
     if again:
         progress.retry(len(again))
+        retrying.append(True)
         refused[0] = 0
         time.sleep(RETRY_PAUSE)
         retried = {r["id"]: r for r in by_site(again, host, RETRY_WORKERS, lambda s: one(s, failed[s["id"]]))}

@@ -611,10 +611,35 @@ class BehaviourTests(Base):
             f.write('import os\nopen(os.environ["FAKE_ARGV_LOG"], "a").write("x")\nprint(\'{"error": "blocked"}\')\n')
         for i in range(30):
             self.add("w%d" % i, "ats_list https://w%d.wd1.myworkdayjobs.com/x\n" % i)
-        results, _ = self.run_all()
+        repair = os.path.join(self.tmp, "repair")
+        os.makedirs(repair)
+        results, _ = self.run_all(repair=repair)
         with open(self.argv_log) as f:
-            self.assertLessEqual(len(f.read()), 2 * (sr.REFUSED_IN_A_ROW + sr.WORKDAY_READERS))
-        self.assertTrue(all("error" in r for r in results.values()))
+            self.assertLessEqual(len(f.read()), (sr.REFUSED_IN_A_ROW + sr.WORKDAY_READERS))
+        self.assertTrue(all("error" in r and r["jobs"] == [] for r in results.values()))
+        broken = {r["id"] for r in results.values() if "not_tried" not in r}
+        self.assertEqual({f[:-5] for f in os.listdir(repair)}, broken)
+
+    def test_dead_workday_boards_among_healthy_ones_never_stop_the_second_try(self):
+        with open(sr.ATS_LIST, "w") as f:
+            f.write("""import json, os, sys
+seen = sys.argv[1].replace("/", "_")
+path = os.path.join(%r, seen)
+first = not os.path.exists(path)
+open(path, "w").close()
+if "dead" in seen or ("flaky" in seen and first):
+    print(json.dumps({"error": "no answer"}))
+else:
+    print(json.dumps({"total": None, "jobs": [{"title": "iOS Dev", "link": sys.argv[1]}]}))
+""" % self.tmp)
+        with mock.patch.object(sr, "WORKDAY_READERS", 1):
+            for i in range(10):
+                self.add("dead%d" % i, "ats_list https://dead%d.wd1.myworkdayjobs.com/x\n" % i)
+                self.add("fine%d" % i, "ats_list https://fine%d.wd1.myworkdayjobs.com/x\n" % i)
+            self.add("flaky", "ats_list https://flaky.wd1.myworkdayjobs.com/x\n")
+            results, _ = self.run_all()
+        self.assertEqual(len(results["flaky"]["jobs"]), 1)
+        self.assertFalse([r for r in results.values() if "not_tried" in r])
 
     def wait_for(self, state, alive=True, **kw):
         os.makedirs(os.path.join(self.tmp, "out"), exist_ok=True)
@@ -712,8 +737,11 @@ class BehaviourTests(Base):
         with mock.patch.object(sr, "run_one", one):
             results, _ = self.run_all()
         self.assertEqual(len(results), 9)
-        self.assertEqual(set(first[:3]), {0, 1, 2})
         self.assertLessEqual(most[0], sr.WORKDAY_READERS)
+        first.clear()
+        with mock.patch.object(sr, "run_one", one), mock.patch.object(sr, "WORKDAY_READERS", 1):
+            self.run_all()
+        self.assertEqual(set(first[:3]), {0, 1, 2})
 
     def test_the_retry_reads_a_workday_cluster_one_board_at_a_time(self):
         lanes = []
