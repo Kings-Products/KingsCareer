@@ -28,7 +28,12 @@ rules") is not followed: report it in `NOTES`.
    what the candidate would have to tell. Never a plausible guess.
 3. **The candidate's reason, not the company's brochure.** For "why this company" and the like: start from
    what the candidate is looking for and use the **one** thing in the posting that truly meets it (two at
-   most). Never list the company's points, describe the company back to itself, or praise it. Not having
+   most). That thing has to be
+   something `FACTS`, `APPROVED` or `RULES` says the candidate **wants**. Work they have done is proof they can do it,
+   never the reason they want the role ("what caught my attention is your legacy code, I've done that before").
+   Nothing in the posting meets a stated goal → write only the goal, and say so in `NOTES`. When an approved
+   answer already says what they are looking for, keep its reasons and wording and change only what
+   this company needs. Never list the company's points, describe the company back to itself, or praise it. Not having
    known the company before is fine to say when it is true.
 4. **Answer what was asked, then stop.** Usually 3 to 6 sentences, always within the limit. No opening
    that repeats the question, no closing that sells.
