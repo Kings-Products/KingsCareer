@@ -22,15 +22,17 @@ class LinkKeyTest(unittest.TestCase):
         self.assertEqual(link_key(None), "")
 
     def test_link_key_is_the_job_code_on_any_site(self):
-        code = "44af3083-dabe-4edb-80d9-95f00a5c84e0"
+        code = "1a2b3c4d-1111-4222-8333-444455556666"
         board = link_key(f"https://jobs.ashbyhq.com/Acme/{code}")
         self.assertEqual(board, code)
         for link in (f"https://www.acme.com/careers/opportunities/{code}", f"https://acme.inhire.app/vagas/{code}/dev-ios",
-                     f"https://acme.com/jobs/{code.upper()}/?utm_source=x", f"https://acme.com/jobs/{code}/apply", f"https://jobs.ashbyhq.com/Acme/{code}/application"):
+                     f"https://acme.com/jobs/{code.upper()}/?utm_source=x", f"https://acme.com/jobs/{code}/apply",
+                     f"https://jobs.ashbyhq.com/Acme/{code}/application", f"https://acme.com/jobs/{code}#apply",
+                     f"https://acme.com/jobs/{code}?utm_source=x#:~:text=iOS"):
             self.assertEqual(link_key(link), board, link)
 
     def test_link_key_does_not_take_the_company_code_for_the_job(self):
-        company = "https://jobs.example.com/44af3083-dabe-4edb-80d9-95f00a5c84e0"
+        company = "https://jobs.example.com/1a2b3c4d-1111-4222-8333-444455556666"
         self.assertNotEqual(link_key(company + "/jobs/101"), link_key(company + "/jobs/102"))
         self.assertNotEqual(link_key(company + "/101-ios-engineer"), link_key(company + "/102-ios-engineer"))
         self.assertNotEqual(link_key(company + "/jobs/ios-engineer"), link_key(company + "/jobs/web-engineer"))
@@ -38,6 +40,7 @@ class LinkKeyTest(unittest.TestCase):
         self.assertNotEqual(link_key(company + "/OpportunityDetail?opportunityId=1"),
                             link_key(company + "/OpportunityDetail?opportunityId=2"))
         self.assertNotEqual(link_key(company + "?jobId=1"), link_key(company + "?jobId=2"))
+        self.assertNotEqual(link_key(company + "#/jobs/1234"), link_key(company + "#/jobs/5678"))
 
     def test_link_key_keeps_the_job_after_the_hash(self):
         portal = "https://www1.jobdiva.com/portal/?a=x1&compid=-1#/jobs/"
