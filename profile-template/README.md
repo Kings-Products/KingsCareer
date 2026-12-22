@@ -8,9 +8,10 @@ This is the **index** of your career profile. The `kings-career` plugin reads it
 page it needs for the task. Every skill and agent of the plugin takes its facts, rules and texts
 **from here, never from its own memory** — so when something changes, change it here, once.
 
-The plugin finds this file through the named path `CAREER_PROFILE`: a line in your `CLAUDE.md` (or the
-repo's global instructions) maps the name to this index; when nothing maps it, the skills use the default
-`~/.kings-ai/career/README.md` if it exists, and ask otherwise.
+The plugin finds this file through the named path `CAREER_PROFILE`: a line in the project's
+`CLAUDE.md` or `AGENTS.md`, or in your own `~/.claude/CLAUDE.md`, maps the name to this index; when
+nothing maps it, the skills use the default `~/.kings-ai/career/README.md` if it exists, and ask
+otherwise.
 
 ## Pages
 

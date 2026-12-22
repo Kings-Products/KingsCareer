@@ -196,7 +196,7 @@ sources (Himalayas, regional boards…) under "Catalog sources in use": the next
 The plugin looks for the profile folder in this order, and the first match wins:
 
 1. The `CAREER_PROFILE` environment variable. Export it for anything that runs outside a session, such as a cron job.
-2. A line `CAREER_PROFILE: <path>` in the project's `CLAUDE.md`, then in `~/.claude/CLAUDE.md`.
+2. A line `CAREER_PROFILE: <path>` in the project's `CLAUDE.md` or `AGENTS.md`, then in `~/.claude/CLAUDE.md`.
 3. The default, `~/.kings-ai/career`.
 
 The value is the profile folder or its index, `<path>/README.md`; both mean the same folder. A skill
