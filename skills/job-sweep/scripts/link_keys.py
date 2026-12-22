@@ -14,6 +14,9 @@ TRACKING = {"trk", "trkemail", "trackingid", "tracking", "gh_src", "src", "sourc
             "q", "query", "keyword", "keywords", "location"}
 
 
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+
 def is_tracking(name):
     name = name.lower()
     return name in TRACKING or name.startswith(("utm", "mc_", "trk", "_"))
@@ -28,7 +31,7 @@ def link_key(url):
                     r"himalayas\.app/companies/([^/]+/jobs/[^/?#]+)", r"jobgether\.com/offer/([0-9a-f]+)",
                     r"smartrecruiters\.com/[^/]+/(\d+)", r"gupy\.io/(?:jobs|job)/([^/?#]+)",
                     r"myworkdayjobs\.com/.*?_(R-?\d+(?:-\d+)?)(?:[/?#]|$)", r"teamtailor\.com/jobs/(\d+)",
-                    r"workable\.com/(?:[^/]+/)?j/([0-9A-Fa-f]{10})"):
+                    r"workable\.com/(?:[^/]+/)?j/([0-9A-Fa-f]{10})", rf"inhire\.app/vagas/({UUID})"):
         m = re.search(pattern, url)
         if m:
             return m.group(1)
@@ -36,6 +39,12 @@ def link_key(url):
     base, _, rest = url.partition("?")
     base = base.rstrip("/").lower()
     query = sorted((k.lower(), v.lower()) for k, v in parse_qsl(rest, keep_blank_values=True) if not is_tracking(k))
+    # The employer's own site often keeps the job's code from its hiring system: acme.com/careers/<uuid> is
+    # jobs.ashbyhq.com/Acme/<uuid>. Only a code that ends the address, with nothing else picking the job: before a
+    # title, a number or a parameter it may be the company's or the board's code, shared by every job there.
+    code = re.search(rf"/({UUID})(?:/(?:apply|application))?$", base)
+    if code and not query and not fragment:
+        return code.group(1)
     # A single-page portal keeps the job after the hash (`#/jobs/33712895?jobtitle=…`): that part names the posting.
     # Any other fragment (`#apply`, `#:~:text=…`) only points to a place in the page.
     route = fragment.partition("?")[0].rstrip("/").lower()
