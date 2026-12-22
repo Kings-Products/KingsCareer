@@ -21,7 +21,7 @@ decide from memory.
 ## 1. Load the profile
 
 Resolve `CAREER_PROFILE` (the `CAREER_PROFILE` environment variable, then the `CAREER_PROFILE:` line in
-`CLAUDE.md`). The name maps to nothing →
+the project's `CLAUDE.md` or `AGENTS.md`, then in `~/.claude/CLAUDE.md`). The name maps to nothing →
 use the default `~/.kings-ai/career/README.md` when that file exists, and say so in one line; it
 doesn't exist either → stop and ask where the profile is. Never run without rules. Read the
 **index** and `rules.md`.

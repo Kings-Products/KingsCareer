@@ -2,12 +2,12 @@
 
 Order, first match wins:
   1. the CAREER_PROFILE environment variable
-  2. a `CAREER_PROFILE: <path>` line (or a `| CAREER_PROFILE | <path> |` table row) in the project's CLAUDE.md (./CLAUDE.md or ./.claude/CLAUDE.md), then in
-     ~/.claude/CLAUDE.md
+  2. a `CAREER_PROFILE: <path>` line (or a `| CAREER_PROFILE | <path> |` table row) in the project (./CLAUDE.md,
+     ./.claude/CLAUDE.md, then ./AGENTS.md), then in ~/.claude/CLAUDE.md
   3. the default, ~/.kings-ai/career
 
 The value is the profile folder or its index (README.md, or any .md file inside the folder). Relative paths
-in a CLAUDE.md line are read from that file's folder. Never raises, never prints.
+in such a line are read from that file's folder. Never raises, never prints.
 """
 import os
 import re
@@ -24,9 +24,9 @@ def _clean(value):
     return value.strip().strip("`\"'").strip()
 
 
-def _line_value(claude_md):
+def _line_value(instructions):
     try:
-        with open(claude_md, encoding="utf-8") as f:
+        with open(instructions, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except (OSError, ValueError):
         return None
@@ -35,7 +35,7 @@ def _line_value(claude_md):
         if found:
             value = _clean(found.group(1))
             if value and not value.startswith("<"):  # "<path>/README.md" is an example, not a setting
-                return os.path.normpath(os.path.join(os.path.dirname(claude_md), os.path.expanduser(value)))
+                return os.path.normpath(os.path.join(os.path.dirname(instructions), os.path.expanduser(value)))
     return None
 
 
@@ -49,9 +49,9 @@ def profile_value():
     value = os.environ.get("CAREER_PROFILE", "").strip()
     if not value:
         project = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-        for claude_md in (os.path.join(project, "CLAUDE.md"), os.path.join(project, ".claude", "CLAUDE.md"),
-                          os.path.expanduser("~/.claude/CLAUDE.md")):
-            value = _line_value(claude_md)
+        for instructions in (os.path.join(project, "CLAUDE.md"), os.path.join(project, ".claude", "CLAUDE.md"),
+                             os.path.join(project, "AGENTS.md"), os.path.expanduser("~/.claude/CLAUDE.md")):
+            value = _line_value(instructions)
             if value:
                 break
     return value or DEFAULT

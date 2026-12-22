@@ -173,6 +173,27 @@ class ProfileResolution(FakeHome):
         self.write(os.path.join(self.home, ".claude", "CLAUDE.md"), "CAREER_PROFILE: %s\n" % self.folder("from-home"))
         self.assertEqual(career_profile_path.profile_dir(), project_folder)
 
+    def test_project_agents_md_is_read(self):
+        folder = self.folder("from-agents")
+        self.write(os.path.join(self.project, "CLAUDE.md"), "# Notes\n")
+        self.write(os.path.join(self.project, "AGENTS.md"), "CAREER_PROFILE: %s\n" % folder)
+        self.assertEqual(career_profile_path.profile_dir(), folder)
+
+    def test_project_claude_md_before_agents_md(self):
+        claude_folder = self.folder("from-claude")
+        self.write(os.path.join(self.project, ".claude", "CLAUDE.md"), "CAREER_PROFILE: %s\n" % claude_folder)
+        self.write(os.path.join(self.project, "AGENTS.md"), "CAREER_PROFILE: %s\n" % self.folder("from-agents"))
+        self.assertEqual(career_profile_path.profile_dir(), claude_folder)
+        root_folder = self.folder("from-root-claude")
+        self.write(os.path.join(self.project, "CLAUDE.md"), "CAREER_PROFILE: %s\n" % root_folder)
+        self.assertEqual(career_profile_path.profile_dir(), root_folder)
+
+    def test_project_agents_md_before_the_global_claude_md(self):
+        folder = self.folder("from-agents")
+        self.write(os.path.join(self.project, "AGENTS.md"), "CAREER_PROFILE: %s\n" % folder)
+        self.write(os.path.join(self.home, ".claude", "CLAUDE.md"), "CAREER_PROFILE: %s\n" % self.folder("from-home"))
+        self.assertEqual(career_profile_path.profile_dir(), folder)
+
     def test_global_claude_md_before_the_default(self):
         home_folder = self.folder("from-home")
         self.write(os.path.join(self.home, ".claude", "CLAUDE.md"), "- `CAREER_PROFILE:` `%s`\n" % home_folder)

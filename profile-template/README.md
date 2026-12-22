@@ -9,7 +9,7 @@ page it needs for the task. Every skill and agent of the plugin takes its facts,
 **from here, never from its own memory** — so when something changes, change it here, once.
 
 The plugin finds this file through the named path `CAREER_PROFILE`: a line in your `CLAUDE.md` (or the
-repo's global instructions) maps the name to this index; when nothing maps it, the skills use the default
+project's `AGENTS.md`, or the repo's global instructions) maps the name to this index; when nothing maps it, the skills use the default
 `~/.kings-ai/career/README.md` if it exists, and ask otherwise.
 
 ## Pages
