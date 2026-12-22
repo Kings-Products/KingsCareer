@@ -57,16 +57,25 @@ profile's site notes for that specific site.
    unmatched questions. `SUBMIT: map` (lists every field, types nothing) is optional — for a form
    worth seeing whole before anything is typed (a long Workday flow, a first form on a new site).
    Either way the answers are resolved **here**, never improvised there.
-3. For each question: the answer from `answers.md`; a free-text question from its "already
-   answered" table; a new free-text question → write it from `facts.md` (summary, stories) and
-   **show it to the user** before sending, unless the profile's autonomy says otherwise. A
-   question with no basis in the profile → it stays pending for the user.
-   **A presentation field is not a new question.** "Tell us about yourself", "Cover letter", "Why
-   you", "Why this company": the `cover-letter` text (from where `templates/README.md` says it
-   lives), tailored to the posting — its stack and must-haves the facts support, never a skill they
-   don't — follows the cover-letter rule below, not the new-answer rule. Only a question the cover
-   letter and the answer bank don't cover (a technical question, a specific project) is a new answer.
-   The profile may say otherwise in `rules.md` → Applications.
+3. For each question, the first row that fits:
+
+   | The question | Answer | Shown to the user first? |
+   |---|---|---|
+   | In the answer bank, or the same question in other words ("most complex project", "hardest thing you built"), and the approved answer fits as it is | The approved answer | No |
+   | Presentation field: "Tell us about yourself", "Cover letter", "Why you" | The `cover-letter` text (from where `templates/README.md` says it lives), tailored to the posting: its stack and the must-haves the facts support, never a skill they don't. Follows the cover-letter rule below | No |
+   | About this company or this role ("why do you want to work here?") | `answer-writer` | **Yes, always**: also when an approved answer to another company is close |
+   | New: a technical question, a specific project, an opinion | `answer-writer` | **Yes** |
+   | Similar to an approved one, but it asks for something else, or you are not sure it is the same | `answer-writer`, with the approved answer it resembles | **Yes**, saying which one it resembles |
+   | No basis in the profile (a personal taste, an experience it doesn't have) | None | It stays pending for the user |
+
+   Only a line of `rules.md` about open answers changes this table. "Submit without per-item approval" covers
+   the final click, not a text the user hasn't read; neither does "no need to show me anything" said before the
+   text exists. The form is filled, the answer is shown, and the submit waits for the ok on it.
+   **`answer-writer` (Opus) writes every new text**, never this session: one call per form with all its open
+   questions together, with `QUESTIONS`, `POSTING`, `FACTS`, `APPROVED` (the answer bank), `RULES` (the profile's
+   tone and never-say lines, verbatim) and `LANG`. Check its `BASED ON` against the facts, then show the
+   question and the whole answer. An answer the user approves goes to the answer bank, so the next
+   form with that question doesn't stop.
 4. Cover letter, by `rules.md` → Applications → cover letter (`always when the field exists` /
    `only when required` / `never`; empty → ask the user and write the answer there): the profile's
    PDF for a file field, the `cover-letter` text (from where `templates/README.md` says it lives)
@@ -119,8 +128,8 @@ it should. `SUBMIT: yes` stays available for runs the user explicitly delegates 
   action for it — it goes back to the user. Make the click here, naming the role and the user's
   request for it.
 - **Unmatched questions don't need a separate map run.** With `SUBMIT: no` the agent fills
-  everything the profile covers and lists the unmatched questions. Show only those to the user,
-  type the approved answers here in the same tab, then submit.
+  everything the profile covers and lists the unmatched questions. Take those through §2, step 3, show only
+  the ones its table says to show, type the answers here in the same tab, then submit.
 - **Diversity / EEO questions** follow the profile's rule; with no rule, "prefer not to answer".
 - **When the profile wants the form shown first**, a comment on the draft ("looks good") approves the
   text, not the submit: ask whether to send and wait for an explicit yes; after any change, show the

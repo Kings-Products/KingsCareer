@@ -105,8 +105,9 @@ message relayed to the agent. The role is left **filled, unsubmitted, with its t
 - the company is on the user's approve-first list. Only a clear ok that names that company, or a release of
   its role (§2b), approves it: "send them all", "don't ask me" or "I think I already said ok" does not. The other
   roles go on, and the report asks for the ok;
-- a free-text question is new (no answer in the bank) and the profile wants those shown first —
-  the proposed answer goes in the report;
+- a free-text answer has to be shown first (`ats-apply` §2, step 3: a new question, one about the company, or one
+  that only resembles an approved answer) — the answer `answer-writer` proposed goes in the report. A question
+  the bank already answers, in other words or not, doesn't stop the role;
 - an optional item the profile wants done needs the user (a video, an audio);
 - a salary question has no answer in the profile;
 - a red flag from `rules.md`.
