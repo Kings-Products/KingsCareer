@@ -1,6 +1,6 @@
 # KingsCareer — instruções pra IA
 
-- **O que é e como instalar:** [README.md](../README.md).
+- **O que é e como instalar:** [README.md](README.md).
 
 ## Regras do repo
 
