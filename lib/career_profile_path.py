@@ -3,7 +3,7 @@
 Order, first match wins:
   1. the CAREER_PROFILE environment variable
   2. a `CAREER_PROFILE: <path>` line (or a `| CAREER_PROFILE | <path> |` table row) in the project (./CLAUDE.md,
-     ./.claude/CLAUDE.md, then ./AGENTS.md), then in ~/.claude/CLAUDE.md
+     ./.claude/CLAUDE.md, ./AGENTS.md, then ./.claude/AGENTS.md), then in ~/.claude/CLAUDE.md
   3. the default, ~/.kings-ai/career
 
 The value is the profile folder or its index (README.md, or any .md file inside the folder). Relative paths
@@ -50,7 +50,8 @@ def profile_value():
     if not value:
         project = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
         for instructions in (os.path.join(project, "CLAUDE.md"), os.path.join(project, ".claude", "CLAUDE.md"),
-                             os.path.join(project, "AGENTS.md"), os.path.expanduser("~/.claude/CLAUDE.md")):
+                             os.path.join(project, "AGENTS.md"), os.path.join(project, ".claude", "AGENTS.md"),
+                             os.path.expanduser("~/.claude/CLAUDE.md")):
             value = _line_value(instructions)
             if value:
                 break
