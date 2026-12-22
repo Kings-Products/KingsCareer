@@ -233,6 +233,7 @@ The skills hand the heavy work to agents with narrow tools:
 | [`linkedin-reader`](agents/linkedin-reader.md) | Sonnet | Reads LinkedIn pages for `source-discovery`, read-only |
 | [`form-filler`](agents/form-filler.md) | Session | Fills one ATS form and stops before submit |
 | [`profile-filler`](agents/profile-filler.md) | Sonnet | Fills one platform's profile editor, saves and reads back |
+| [`answer-writer`](agents/answer-writer.md) | Opus | Writes a form's new open answers in your voice, only with facts you have |
 | [`cv-tailor`](agents/cv-tailor.md) | Sonnet | Tailors the CV to one posting, only with facts you have |
 | [`cv-match-reviewer`](agents/cv-match-reviewer.md) | Haiku | Final keyword check of a tailored CV |
 | [`blind-reviewer`](agents/blind-reviewer.md) | Opus | Reviews a profile, CV or message as a stranger recruiter |
