@@ -44,7 +44,7 @@ for these runs: `kings schedule add <name> --at 09:00 --ai @<file> --claude-args
 `--on-demand --no-retry` for the application job the sweep starts when it ends (`kings schedule
 trigger job-apply` from the sweep's `--on-finish` hook), `kings schedule resume <job>` for a run the
 usage limit paused (the index's **Sweep resume command**), `kings schedule list` / `logs` for status.
-Its README has the details; `kings schedule check` is a real run, not a status check.
+[Its page](https://github.com/Kings-Platform/KingsScript/tree/main/Scripts/Kings/Schedule) has the details; `kings schedule check` is a real run, not a status check.
 
 **Claude Code's `/schedule`** (cloud routines): a cron-scheduled run in a cloud session. It fits the
 browser-free runs (an API-only sweep, the brief from the pipeline); the ones that need your logged-in
