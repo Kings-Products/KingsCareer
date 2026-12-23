@@ -14,10 +14,10 @@ They live in one markdown table, `rejected.md` in the profile folder, whatever t
 
 Reasons. Final ones are not read again: `old`, `not-target`, `evergreen`, and `closed` for CLOSED_DAYS days, since a
 posting may open again. The others say the posting
-could not be read (`blocked`, `login`, `unreadable`): it comes back on the next run, and only after failing on
-MAX_TRIES different days is it given up, which `collect` prints so the report can tell the user. To have a posting
+could not be read (`blocked`, `login`, `unreadable`): it is read again when its source lists it again, and only after
+failing on MAX_TRIES different days is it given up, which `collect` prints so the report can tell the user. To have a posting
 judged again, delete its row. The aggregator links that led to a posting (`via`) are filed with it.
-A whole careers page is never filed: its link is shared by every job there. Python 3.9+, standard library only.
+A page shared by several jobs (a careers page, a board's list) is never filed. Python 3.9+, standard library only.
 """
 import datetime
 import glob
@@ -31,12 +31,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "notion"))
 from career_profile import profile_dir  # noqa: E402
-from link_keys import is_list, link_key  # noqa: E402
+from link_keys import link_key  # noqa: E402
 
 FINAL = ("old", "closed", "not-target", "evergreen")
 RETRY = ("blocked", "login", "unreadable")
 MAX_TRIES = 5
 CLOSED_DAYS = 30
+# Addresses that name no job: a careers page or a board's own list, whatever comes before it.
+LISTS = re.compile(r"(^|/)(careers?|jobs?|vagas|carreiras?|vacancies|join-us|openings?|positions?|(open|current)-(roles?|positions?|jobs?)|"
+                   r"job-openings|work-with-us|trabalhe-conosco)$")
+BOARD_ROOT = re.compile(r"(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com)(/[^/]+)?$")
+WORKDAY_HOST = re.compile(r"//([^/]+\.myworkdayjobs\.com)/", re.I)
 HEADER = ("# Rejected postings\n\nPostings the sweeps read and dropped, so they are not read again. Written by the "
           "plugin's `rejected.py`;\ndelete a row to have its posting judged again.\n\n"
           "| Date | Reason | Posting | Source | Link |\n|---|---|---|---|---|\n")
@@ -66,13 +71,26 @@ def rows():
     return out
 
 
+def job_key(link):
+    """The posting's key in the table, "" for a page several jobs share. A Workday number only counts with its tenant."""
+    key = link_key(link)
+    host = WORKDAY_HOST.search(link or "")
+    if host and "://" not in key:
+        return host.group(1).lower() + "/" + key
+    if "://" in key and "?" not in key and "#" not in key:
+        path = key.split("://", 1)[1].partition("/")[2]
+        if not path or LISTS.search(path) or BOARD_ROOT.search(key):
+            return ""
+    return key
+
+
 def ledger(today=None):
     """Link key -> (date, reason) of the postings not to read again on that day (ISO date; the current one by default)."""
     today = datetime.date.fromisoformat(today) if today else datetime.date.today()
     reopen = (today - datetime.timedelta(days=CLOSED_DAYS)).isoformat()
     out, tries = {}, {}
     for date, reason, _, _, link in rows():
-        key = link_key(link)
+        key = job_key(link)
         if reason == "closed" and date <= reopen:
             continue
         if reason in FINAL:
@@ -91,13 +109,13 @@ def text_cell(value):
 def record(entries, date):
     """Adds (reason, link, title, source) entries to the table; returns (added, given up). A posting already
     decided is left alone, and one that could not be read counts once per day."""
-    done, seen = ledger(date), {(d, link_key(link)) for d, _, _, _, link in rows()}
+    done, seen = ledger(date), {(d, job_key(link)) for d, _, _, _, link in rows()}
     added = []
     for reason, link, title, source in entries:
-        key = link_key(link)
+        key = job_key(link)
         if reason not in FINAL + RETRY:
             raise ValueError(f"unknown reason {reason!r} for {link} (use {', '.join(FINAL + RETRY)})")
-        if not key or is_list(link.partition("#")[0]) or key in done or (reason in RETRY and (date, key) in seen):
+        if not key or key in done or (reason in RETRY and (date, key) in seen):
             continue
         seen.add((date, key))
         if reason in FINAL:
@@ -108,14 +126,14 @@ def record(entries, date):
         with open(path(), "a", encoding="utf-8") as f:
             f.write((HEADER if new else "") + "".join("| " + " | ".join(row) + " |\n" for row in added))
     after = ledger(date)
-    given_up = [a for a in added if a[1] in RETRY and link_key(a[4].strip("<>")) in after]
+    given_up = [a for a in added if a[1] in RETRY and job_key(a[4].strip("<>")) in after]
     return added, given_up
 
 
 def dead_end(card):
     """The reason of a card nobody can apply to; None for one that can be tried again (paused, not opened yet)."""
     apply = str(card.get("apply") or (card.get("origin") or {}).get("status") or "")
-    return "closed" if apply.startswith("gone") else "blocked" if apply.startswith("blocked") else None
+    return "closed" if apply.startswith("gone") else "blocked" if apply.startswith(("blocked", "no way")) else None
 
 
 def skipped_cards(run):
@@ -169,7 +187,7 @@ def main(argv):
     if len(argv) >= 2 and argv[0] == "check":
         found = ledger()
         for link in argv[1:]:
-            hit = found.get(link_key(link))
+            hit = found.get(job_key(link))
             print(f"REJECTED {link} {hit[1]} on {hit[0]}" if hit else f"NEW {link}")
         return 0
     print(__doc__)

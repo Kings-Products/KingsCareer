@@ -45,6 +45,7 @@ from notion_blocks import bullet, paragraph, rich  # noqa: E402,F401  (other scr
 from notion_api import api  # noqa: E402
 from career_profile import data_source, schema  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
+import rejected  # noqa: E402
 import status_check  # noqa: E402
 import target_rule  # noqa: E402
 
@@ -313,6 +314,7 @@ def main():
     created_on = {item["id"]: item["created"] for item in items}
     by_id = {item["id"]: item for item in items}
     done = failed = held = refused = 0
+    dropped = rejected.ledger(day)
     held_log = open(os.path.join(run, "held.tsv"), "a", encoding="utf-8")
     refused_log = open(os.path.join(run, "not-recorded.tsv"), "w", encoding="utf-8")
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
@@ -328,11 +330,15 @@ def main():
             card["previous"] = list(dict.fromkeys(previous + [card.pop("merge_into")]))
             card["verdict"] = "new"
             print(f"NEW   {card['title']}: merge target is from an earlier day, created as a republication")
-        item = None
+        item = claimed = None
         if card["verdict"] != "merge":
             item = by_id.get(card.get("merge_into")) or page_of(card, page_by_link)
-            card["verdict"] = "same-origin" if item else "new"
+            claimed, card["verdict"] = card["verdict"], "same-origin" if item else "new"
         why = None if item else no_way_to_apply(card)
+        if not item and not why and card["verdict"] == "new" and claimed == "same-origin":
+            # The known-link command answers KNOWN for a rejected posting too: that is no page to join, nor a new role.
+            why = "rejected on %s: %s" % dropped[rejected.job_key(card.get("link"))] \
+                if rejected.job_key(card.get("link")) in dropped else None
         if why:
             refused += 1
             print(f"NO    {card['title']}: {why}")

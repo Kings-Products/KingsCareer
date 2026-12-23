@@ -75,6 +75,18 @@ def read_rows(path):
     return rows
 
 
+def days(text, default=60):
+    """The Freshness value in days ("60 days", "2 months", a bare number). Another unit is not guessed: the default."""
+    age = re.search(r"(\d+)\s*([^\W\d_]*)", text or "")
+    if not age:
+        return default
+    unit = {"": 1, "day": 1, "week": 7, "month": 30, "year": 365}.get(age.group(2).lower().rstrip("s"))
+    if unit is None:
+        print(f"warning: Freshness {text!r} is not in days, weeks, months or years; using {default} days", file=sys.stderr)
+        return default
+    return int(age.group(1)) * unit
+
+
 class Target:
     def __init__(self, rows=None):
         rows = rows or {}
@@ -84,8 +96,7 @@ class Target:
         # The role-word checks are for a stack target: with nothing configured nothing is dropped.
         self.dev_only = rows["dev_only"].lower() == "yes" if "dev_only" in rows else bool(self.include)
         self.language = rows.get("language", "English")
-        age = re.search(r"(\d+)\s*(month|week)?", rows.get("freshness", ""), re.I)
-        self.max_age = int(age.group(1)) * {"month": 30, "week": 7}.get((age.group(2) or "").lower(), 1) if age else 60
+        self.max_age = days(rows.get("freshness", ""))
         self.ambiguous = {}
         for part in re.split(r";", rows.get("ambiguous", "").replace("`", "")):
             term, _, words = part.partition(":")

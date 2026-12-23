@@ -97,12 +97,21 @@ class Collect(RunCase):
 
     def test_a_careers_page_shared_by_every_job_is_never_filed(self):
         added, _ = rejected.record([("closed", link, "t", "s") for link in
-                                    ("https://b.example/careers", "https://b.example/careers#ios")], "2026-12-16")
+                                    ("https://b.example/careers", "https://b.example/careers#ios", "https://b.example/en/open-roles?lang=en",
+                                     "https://boards.greenhouse.io/acme", "https://jobs.lever.co/acme/")], "2026-12-16")
         self.assertEqual(added, [])
+        self.assertTrue(rejected.job_key("https://b.example/careers/ios-engineer"))
+
+    def test_a_workday_number_only_counts_with_its_tenant(self):
+        link = "https://%s.wd1.myworkdayjobs.com/en/site/job/x/iOS_R12345"
+        rejected.record([("closed", link % "acme", "t", "s")], "2026-12-16")
+        found = rejected.ledger("2026-12-17")
+        self.assertIn(rejected.job_key(link % "acme"), found)
+        self.assertNotIn(rejected.job_key(link % "beta"), found)
 
     def test_a_posting_nobody_can_apply_to_is_filed_with_its_links_and_stays(self):
         self.card("gone", verdict="new", apply="gone", via=["https://board.example/offers/1"])
-        self.card("wall", verdict="new", apply="blocked: captcha")
+        self.card("wall", verdict="new", apply="no way to apply")
         self.card("paused", verdict="new", apply="paused")
         self.card("made", verdict="new", apply="ok", created={"id": "1"})
         code, _ = self.call(rejected.collect, self.run_dir)
@@ -150,7 +159,29 @@ class Readers(RunCase):
         self.assertEqual(len(rejected.ledger()), 3)
 
 
+    def test_a_posting_on_a_closed_page_is_never_too_old(self):
+        link = "https://b.example/jobs/20"
+        with open(vagas_index.out_path(), "w") as f:
+            f.write("\t".join(["Beta → iOS", "Beta", link, "", "", "", vagas_index.link_key(link), "ios", "", "closed"]) + "\n")
+        os.makedirs(os.path.join(self.run_dir, "scripts"))
+        with open(os.path.join(self.run_dir, "scripts", "script-results.json"), "w") as f:
+            json.dump([{"name": "Board", "type": "", "jobs": [{"title": "iOS", "link": link, "date": "2026-05-01"}]}], f)
+        with mock.patch.object(script_cards, "known", return_value=set()), \
+                mock.patch.object(script_cards, "fetch_all", lambda links: {u: {"text": "x", "posted_at": "2026-05-01"} for u in links}), \
+                mock.patch("sys.argv", ["script_cards.py", self.run_dir]):
+            self.call(script_cards.main)
+        self.assertEqual(len(self.cards()), 1)
+        self.assertNotIn(link, rejected.ledger())
+
+
 class Freshness(RunCase):
+    def test_units(self):
+        for text, days in (("60 days", 60), ("2 months", 60), ("3 weeks", 21), ("1 year", 365), ("45", 45), ("", 60)):
+            self.assertEqual(target_rule.days(text), days, text)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(target_rule.days("2 meses"), 60)
+        self.assertIn("not in days", err.getvalue())
+
     def test_the_window_is_read_from_the_profile(self):
         self.assertEqual(target_rule.load().max_age, 60)
         self.write("sources.md", "| Freshness (oldest posting worth recording) | 2 months |\n")
@@ -207,6 +238,37 @@ class CarryHeld(RunCase):
         cards = [json.load(open(os.path.join(self.run_dir, "cards", name))) for name in self.cards()]
         self.assertEqual([c.get("origin") for c in cards], [None, {"status": "found"}])
         self.assertNotIn("apply", cards[0])
+
+    def test_a_resumed_run_does_not_carry_twice(self):
+        before = self.folder("run-2026-12-15")
+        self.card("a", before, verdict="new", held="no company")
+        self.card("b", before, verdict="new", held="no company")
+        self.carry()
+        self.card("a", verdict="new", created={"id": "1"}, link="https://origin.example/jobs/1")
+        os.remove(os.path.join(self.run_dir, "cards", "b.json"))
+        self.assertIn("already carried", self.carry())
+        self.assertEqual(self.cards(), ["a.json"])
+
+    def test_runs_that_stopped_before_carrying_do_not_break_the_chain(self):
+        carried, stopped = self.folder("run-2026-12-13"), self.folder("run-2026-12-14")
+        self.folder("run-2026-12-15")
+        self.card("too-old", self.folder("run-2026-12-12"), verdict="new", held="no company")
+        with open(os.path.join(carried, carry_held.DONE), "w"):
+            pass
+        self.card("held", carried, verdict="new", held="no company")
+        self.card("decided", carried, verdict="new", held="no company")
+        self.card("decided", stopped, verdict="skip", reason="old")
+        self.card("failed", stopped, verdict="same-origin", error="502")
+        self.card("unjudged", stopped)
+        self.carry()
+        self.assertEqual(self.cards(), ["failed.json", "held.json", "unjudged.json"])
+
+    def test_another_job_with_the_same_file_name_is_kept(self):
+        before = self.folder("run-2026-12-15")
+        self.card("x", before, verdict="new", held="no company", link="https://acme.example/jobs/1")
+        self.card("x", link="https://acme.example/jobs/2")
+        self.carry()
+        self.assertEqual(self.cards(), ["x-2.json", "x.json"])
 
     def test_the_first_run_has_nothing_to_carry(self):
         self.assertIn("0 roles", self.carry())

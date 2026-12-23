@@ -30,6 +30,7 @@ sys.path.insert(0, HERE)
 from career_profile import schema  # noqa: E402  first: it puts the folder of target_rule on the path
 import rejected  # noqa: E402
 import target_rule  # noqa: E402
+import vagas_index  # noqa: E402
 FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetch_posting.py")
 
 
@@ -98,12 +99,16 @@ def main():
     jobs = [(r, j) for r, j in jobs if (r, j) not in other]
     seen = known([j["link"] for _, j in jobs]) if jobs else set()
 
+    def too_old(job, date):
+        """A posting whose page is closed is let through whatever its date: listed again, it may have opened again."""
+        return target.too_old(date, day) and vagas_index.link_key(job["link"]) not in closed
+
     def drop(source, job):
         """Whether the job needs no reading: rejected on an earlier run, or too old by the list's own date."""
-        if rejected.link_key(job["link"]) in ledger:
+        if rejected.job_key(job["link"]) in ledger:
             counts["rejected"] += 1
             return True
-        if target.too_old(job.get("date"), day):
+        if too_old(job, job.get("date")):
             old.append(("old", job["link"], job["title"], source["name"]))
             return True
         return False
@@ -111,10 +116,10 @@ def main():
     os.makedirs(os.path.join(run, "cards"), exist_ok=True)
     counts = {"matching": len(jobs) + len(other), "other_stack": len(other), "known": 0, "rejected": 0, "old": 0, "cards": 0, "no_text": 0}
     day, old = rejected.run_date(run), []
-    ledger = rejected.ledger(day)
+    ledger, closed = rejected.ledger(day), vagas_index.closed_pages()
     with open(os.path.join(run, "known-by-link.tsv"), "a") as known_log:
         for source, job in jobs:
-            if job["link"] in seen and rejected.link_key(job["link"]) not in ledger:
+            if job["link"] in seen and rejected.job_key(job["link"]) not in ledger:
                 known_log.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
                 counts["known"] += 1
     todo = [(s, j) for s, j in jobs if not drop(s, j) and j["link"] not in seen]
@@ -126,7 +131,7 @@ def main():
                 no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
                 counts["no_text"] += 1
                 continue
-            if target.too_old(posting.get("posted_at"), day):
+            if too_old(job, posting.get("posted_at")):
                 old.append(("old", job["link"], job["title"], source["name"]))
                 continue
             board = source.get("type") == names.option("type", "board")

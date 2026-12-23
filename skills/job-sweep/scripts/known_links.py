@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "notion"))
 from career_profile import profile_dir  # noqa: E402
 from link_keys import link_key  # noqa: E402
-from rejected import ledger  # noqa: E402
+from rejected import job_key, ledger  # noqa: E402
 
 URL = re.compile(r"https?://[^\s|)>\]]+")
 TABLES = ("opportunities", "applications")
@@ -86,7 +86,8 @@ def main(argv):
     known, rejected = index(files or [default_file()]), ledger()
     for link in links:
         key = link_key(link)
-        title = known.get(key) or ("(rejected on %s: %s)" % rejected[key] if key in rejected else None)
+        dropped = rejected.get(job_key(link))
+        title = known.get(key) or ("(rejected on %s: %s)" % dropped if dropped else None)
         print(f"KNOWN {link} {title}" if title else f"NEW {link}")
     return 0
 

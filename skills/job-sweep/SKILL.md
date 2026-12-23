@@ -164,7 +164,7 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 ```
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
-TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility>
+TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>
 REJECTED:  <run>/rejected/<group>.tsv

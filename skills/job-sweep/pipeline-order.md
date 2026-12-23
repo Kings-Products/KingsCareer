@@ -33,7 +33,7 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 | 2 | Scripted sources | `scripts/sources_run.py run` (a Notion sources database: `scripts/notion/sources.py run`), then `scripts/notion/script_cards.py <run>` | the index's **Scripted sources** | `scripts/script-results.json`, cards, `known-by-link.tsv`, `scripts/no-text.tsv` |
 | 3 | Sweep | `source-sweeper` agents, in parallel (groups and waves: SKILL §3) | | cards; per group `.sources.json`, then `.done` |
 | 4 | Re-route | one more browser sweeper | | cards for the sources and links a sweeper without the browser could not read |
-| 4a | Held roles | `scripts/notion/carry_held.py <run>` | `notion` pipeline | cards the previous run held or failed to record, back in `cards/` |
+| 4a | Held roles | `scripts/notion/carry_held.py <run>` | `notion` pipeline | cards the previous run held or failed to record, back in `cards/`; `carried.done` |
 | 4b | Origin | `scripts/origin.py run <run> --cache <profile>/origin-cache.json --paused <sites the profile paused>` | | each card's `origin`; `link` = the page where one applies, `via` = the aggregator's link |
 | 5 | Candidates | `scripts/notion/sweep_candidates.py <run>` | `notion` pipeline | each card's `candidates`; same-link cards deleted and listed in `known-by-link.tsv`, or kept as `same-origin` when the page has something to learn from them |
 | 6 | Mode and level | `scripts/notion/mode_level.py <run>` | | `modelo`, `senioridade` when the text states them; the rest in `hint` |
@@ -73,10 +73,12 @@ A source lists the same old posting every day. What a run reads and drops goes t
 | Reason | Next runs |
 |---|---|
 | `old`, `not-target`, `evergreen`, and `closed` for 30 days (it may open again) | Not read again: `script_cards.py` leaves it out and the known-link command answers `KNOWN … (rejected on …)` |
-| `blocked`, `login`, `unreadable` | Read again; given up after failing on 5 different days, and `collect` prints it for the report |
+| `blocked`, `login`, `unreadable` | Read again when the source lists it again; given up after failing on 5 different days, and `collect` prints it for the report |
 
 It runs after the pages are created, so a posting nobody can apply to is filed too (`gone` as `closed`, a blocked one
 as `blocked`), with the aggregator links that led to it. One whose site is paused comes back with step 4a.
+`old` is older than the profile's Freshness, never older than the run's window. A page several jobs share (a careers
+page, a board's list) is never filed.
 
 It is markdown with every pipeline format, Notion included: it is the sweep's memory, not a list anyone works
 through. Who wants it in a database copies it there; the scripts read the file. Deleting a row has its posting
@@ -93,6 +95,7 @@ session) goes on from the files and never starts over:
 | `groups/<group>.done` | That sweeper's cards and `.sources.json` are complete: never read that group again |
 | `scripts/script-results.json` | The scripted sources ran: run a source again only when its log shows it did not finish |
 | `verify/<list>.done` | That verifier finished: run only the lists without it |
+| `carried.done` | The held roles of the earlier runs are in: `carry_held.py` does nothing more in this run |
 | `origin` in a card | The script settled it, or left it to the agent (`status: "agent"`) |
 | `apply` in a card | The briefer finished that card |
 | `created` in a card | The page exists: the create script skips it, so a second run never duplicates |
@@ -101,9 +104,9 @@ A resumed run:
 
 1. Reads `since.txt`; every date it writes (report, triage, last run) is the **run's** date, not today's.
 2. Finds the earliest step whose marks are missing and goes on from there, keeping what is on disk:
-   steps 0 to 2 and 5 to 7 are cheap and safe to run again; 3 launches sweepers only for groups with no
+   steps 0 to 2, 4a, 4b and 5 to 7 are cheap and safe to run again; 3 launches sweepers only for groups with no
    `.done`; 8 verifiers only for lists with no `.done`; 9 briefers only for `new` cards without
-   `apply`; 10 runs again.
+   `apply`; 10 and 10b run again.
 3. Builds the sources' last-run update from **every** `groups/*.sources.json` of both parts: a source
    whose group left no such file was not read and gets no date.
 
