@@ -1,5 +1,7 @@
 # KingsCareer
 
+<p align="center"><img width="120" src="https://raw.githubusercontent.com/Kings-Products/KingsCareer/main/docs/assets/icon.svg" alt="KingsCareer"/></p>
+
 [![Version](https://img.shields.io/github/v/release/Kings-Products/KingsCareer?label=version&color=orange)](https://github.com/Kings-Products/KingsCareer/releases/latest)
 ![Python](https://img.shields.io/badge/python-3.9+-blue?logo=python)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white)
