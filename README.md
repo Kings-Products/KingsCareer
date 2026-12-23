@@ -24,11 +24,11 @@ Your facts, rules and texts stay in a private folder on your machine, never in t
 
 ## Requirements
 
-- Claude Code
-- Chrome with the Claude in Chrome extension, logged in to LinkedIn and your job sites
-
-Optional: Python 3.9+, Notion, Gmail and others.
-[What each one adds](https://github.com/Kings-Products/KingsCareer/wiki#what-it-needs-and-whats-optional).
+| Tool | When |
+|---|---|
+| Claude Code | Always |
+| Chrome with the Claude in Chrome extension | Always, logged in to LinkedIn and your job sites |
+| Python 3.9+, Notion, Gmail and others | Optional: [what each one adds](https://github.com/Kings-Products/KingsCareer/wiki#what-it-needs-and-whats-optional) |
 
 ## Install
 
