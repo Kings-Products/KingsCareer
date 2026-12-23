@@ -1,0 +1,216 @@
+"""Tests of the rejected-postings table and of the held roles that come back on the next run."""
+import contextlib
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+from notion_support import ProfileCase, SRC_ID  # noqa: F401  puts the scripts on the path
+
+import carry_held
+import known_links
+import rejected
+import script_cards
+import target_rule
+import vagas_index
+
+
+class RunCase(ProfileCase):
+    def setUp(self):
+        super().setUp()
+        self.run_dir = self.folder("run-2026-12-16")
+
+    def folder(self, name):
+        path = os.path.join(self.tmp, "sweeps", name)
+        os.makedirs(os.path.join(path, "cards"))
+        return path
+
+    def card(self, slug, run=None, folder="cards", **fields):
+        card = {"title": f"Acme → {slug}", "link": f"https://acme.example/jobs/{slug}", "source": "Acme", **fields}
+        path = os.path.join(run or self.run_dir, folder)
+        os.makedirs(path, exist_ok=True)
+        with open(os.path.join(path, slug + ".json"), "w") as f:
+            json.dump(card, f)
+
+    def cards(self, folder="cards"):
+        path = os.path.join(self.run_dir, folder)
+        return sorted(os.listdir(path)) if os.path.isdir(path) else []
+
+    def tsv(self, text):
+        os.makedirs(os.path.join(self.run_dir, "rejected"), exist_ok=True)
+        with open(os.path.join(self.run_dir, "rejected", "g1.tsv"), "w") as f:
+            f.write(text)
+
+    def call(self, fn, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = fn(*args)
+        return code, out.getvalue()
+
+
+class Collect(RunCase):
+    def test_skipped_cards_and_sweeper_lines_are_filed_once(self):
+        self.card("old-one", verdict="skip", reason="old")
+        self.card("kept", verdict="new")
+        self.card("qa", folder="cards-not-target")
+        self.tsv("closed\thttps://b.example/jobs/7?utm_source=x\tBeta | iOS\tBoard\n")
+        code, out = self.call(rejected.collect, self.run_dir)
+        self.assertEqual(code, 0)
+        self.assertIn("3 postings filed", out)
+        self.assertEqual(self.cards(), ["kept.json"])
+        self.assertEqual(self.cards("cards-rejected"), ["old-one.json"])
+        self.call(rejected.collect, self.run_dir)
+        self.assertEqual(len(rejected.rows()), 3)
+        self.assertEqual(rejected.ledger("2026-12-17")["https://b.example/jobs/7"], ("2026-12-16", "closed"))
+
+    def test_a_card_without_a_valid_reason_stays_and_is_reported(self):
+        self.card("odd", verdict="skip", reason="meh")
+        code, out = self.call(rejected.collect, self.run_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("NOT FILED", out)
+        self.assertEqual(self.cards(), ["odd.json"])
+        self.assertEqual(rejected.rows(), [])
+
+    def test_a_link_with_a_pipe_survives_the_table(self):
+        link = "https://b.example/jobs?id=a|b"
+        rejected.record([("old", link, "t", "s")], "2026-12-16")
+        self.assertIn(rejected.link_key(link), rejected.ledger())
+
+    def test_a_refused_posting_comes_back_until_the_last_try(self):
+        entry = [("blocked", "https://b.example/jobs/9", "Beta", "Board")]
+        for day in range(1, rejected.MAX_TRIES):
+            rejected.record(entry, f"2026-12-0{day}")
+            rejected.record(entry, f"2026-12-0{day}")   # a resumed run counts once
+        self.assertEqual(rejected.ledger(), {})
+        _, given_up = rejected.record(entry, "2026-12-09")
+        self.assertEqual(len(given_up), 1)
+        self.assertIn("blocked", rejected.ledger()["https://b.example/jobs/9"][1])
+
+    def test_a_closed_posting_is_read_again_after_a_while(self):
+        entry = [("closed", "https://b.example/jobs/9", "Beta", "Board")]
+        rejected.record(entry, "2026-12-01")
+        self.assertEqual(len(rejected.ledger("2026-12-30")), 1)
+        self.assertEqual(rejected.ledger("2026-12-31"), {})
+        rejected.record(entry, "2026-12-31")
+        self.assertEqual(rejected.ledger("2027-01-05")["https://b.example/jobs/9"][0], "2026-12-31")
+
+    def test_a_careers_page_shared_by_every_job_is_never_filed(self):
+        added, _ = rejected.record([("closed", link, "t", "s") for link in
+                                    ("https://b.example/careers", "https://b.example/careers#ios")], "2026-12-16")
+        self.assertEqual(added, [])
+
+    def test_a_posting_nobody_can_apply_to_is_filed_with_its_links_and_stays(self):
+        self.card("gone", verdict="new", apply="gone", via=["https://board.example/offers/1"])
+        self.card("wall", verdict="new", apply="blocked: captcha")
+        self.card("paused", verdict="new", apply="paused")
+        self.card("made", verdict="new", apply="ok", created={"id": "1"})
+        code, _ = self.call(rejected.collect, self.run_dir)
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted((r[1], r[4]) for r in rejected.rows()), [
+            ("blocked", "https://acme.example/jobs/wall"), ("closed", "https://acme.example/jobs/gone"),
+            ("closed", "https://board.example/offers/1")])
+        self.assertEqual(len(self.cards()), 4)
+
+
+class Readers(RunCase):
+    def setUp(self):
+        super().setUp()
+        rejected.record([("old", "https://b.example/jobs/7", "Beta", "Board")], "2026-12-15")
+
+    def test_both_known_link_commands_answer_known(self):
+        with open(vagas_index.out_path(), "w"):
+            pass
+        links = ["https://b.example/jobs/7", "https://b.example/jobs/8"]
+        for command in (vagas_index.known, known_links.main):
+            _, out = self.call(command, links)
+            self.assertIn("KNOWN https://b.example/jobs/7 (rejected on 2026-12-15: old)", out)
+            self.assertIn("NEW https://b.example/jobs/8", out)
+
+    def test_script_cards_reads_no_text_of_rejected_or_old_postings(self):
+        jobs = [{"title": "iOS A", "link": "https://b.example/jobs/7"},
+                {"title": "iOS B", "link": "https://b.example/jobs/10", "date": "2026-05-01"},
+                {"title": "iOS C", "link": "https://b.example/jobs/11"},
+                {"title": "iOS D", "link": "https://b.example/jobs/12", "date": "2026-12-15"}]
+        os.makedirs(os.path.join(self.run_dir, "scripts"))
+        with open(os.path.join(self.run_dir, "scripts", "script-results.json"), "w") as f:
+            json.dump([{"name": "Board", "type": "", "jobs": jobs}], f)
+        fetched = []
+
+        def texts(links):
+            fetched.extend(links)
+            return {link: {"text": "Build", "posted_at": "2026-01-02" if link.endswith("11") else None} for link in links}
+        with mock.patch.object(script_cards, "known", return_value=set()), \
+                mock.patch.object(script_cards, "fetch_all", texts), \
+                mock.patch("sys.argv", ["script_cards.py", self.run_dir]):
+            _, out = self.call(script_cards.main)
+        self.assertEqual([link[-2:] for link in fetched], ["11", "12"])
+        self.assertEqual(len(self.cards()), 1)
+        self.assertIn("1 rejected on an earlier run, 2 too old", out)
+        self.assertEqual(len(rejected.ledger()), 3)
+
+
+class Freshness(RunCase):
+    def test_the_window_is_read_from_the_profile(self):
+        self.assertEqual(target_rule.load().max_age, 60)
+        self.write("sources.md", "| Freshness (oldest posting worth recording) | 2 months |\n")
+        self.assertEqual(target_rule.load().max_age, 60)
+        self.write("rules.md", "| Freshness | 30 days |\n")
+        target = target_rule.load()
+        self.assertTrue(target.too_old("2026-11-10", "2026-12-16"))
+        for date in ("2026-12-01", None, "", "3 Jan", "01/02/2026"):
+            self.assertFalse(target.too_old(date, "2026-12-16"), date)
+
+
+class CarryHeld(RunCase):
+    def carry(self):
+        with mock.patch("sys.argv", ["carry_held.py", self.run_dir]):
+            return self.call(carry_held.main)[1]
+
+    def test_only_unrecorded_new_roles_come_back(self):
+        before = self.folder("run-2026-12-15-noite")
+        older = self.folder("run-2026-12-14")
+        self.card("older", older, verdict="new", held="no company")
+        self.card("unnamed", before, verdict="new", held="no company", overview="text", candidates=[1])
+        self.card("denied", before, folder="cards-held", verdict="new")
+        self.card("page", before, verdict="new", created={"id": "1"})
+        self.card("dup", before, verdict="new", held="known link 1")
+        self.card("skipped", before, verdict="skip", reason="old")
+        self.carry()
+        self.assertEqual(self.cards(), ["denied.json", "unnamed.json"])
+        with open(os.path.join(self.run_dir, "cards", "unnamed.json")) as f:
+            card = json.load(f)
+        self.assertEqual((card["carried"], card["overview"]), (1, "text"))
+        for key in ("verdict", "held", "candidates"):
+            self.assertNotIn(key, card)
+
+    def test_a_role_found_again_or_rejected_is_not_carried_and_tries_end(self):
+        before = self.folder("run-2026-12-15")
+        self.card("again", before, verdict="new")
+        self.card("again", found="today")
+        self.card("gone", before, verdict="new")
+        self.card("tired", before, verdict="new", held="no company", carried=carry_held.MAX_CARRIES)
+        rejected.record([("closed", "https://acme.example/jobs/gone", "t", "s")], "2026-12-16")
+        out = self.carry()
+        self.assertEqual(self.cards(), ["again.json"])
+        self.assertIn("GIVEN UP", out)
+
+    def test_a_paused_origin_is_looked_for_again_and_a_dead_end_is_not_carried(self):
+        before = self.folder("run-2026-12-15")
+        self.card("paused", before, verdict="new", apply="paused", origin={"status": "paused"}, carried=carry_held.MAX_CARRIES)
+        self.card("unnamed", before, verdict="new", held="no company", origin={"status": "found"})
+        self.card("gone", before, verdict="new", apply="gone", origin={"status": "agent"})
+        self.card("dead", before, verdict="new", origin={"status": "gone"})
+        self.card("wall", before, verdict="new", apply="blocked: captcha")
+        self.carry()
+        self.assertEqual(self.cards(), ["paused.json", "unnamed.json"])
+        cards = [json.load(open(os.path.join(self.run_dir, "cards", name))) for name in self.cards()]
+        self.assertEqual([c.get("origin") for c in cards], [None, {"status": "found"}])
+        self.assertNotIn("apply", cards[0])
+
+    def test_the_first_run_has_nothing_to_carry(self):
+        self.assertIn("0 roles", self.carry())
+
+
+if __name__ == "__main__":
+    unittest.main()
