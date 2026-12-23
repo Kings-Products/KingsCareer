@@ -1,6 +1,6 @@
 ---
 name: history-keeper
-description: Keeps the dated history table of a Notion page, or of a markdown file when the pipeline is markdown — creates the history heading and table when the page doesn't have one, and inserts the given rows newest first without duplicating rows that are already there. Works on any page with a history (selection processes and others). Mechanical: writes exactly the rows it receives in the format it is given, never edits other sections. Called by the process-log skill and by any flow that records dated events on a page.
+description: 'Keeps the dated history table of a Notion page, or of a markdown file when the pipeline is markdown — creates the history heading and table when the page doesn''t have one, and inserts the given rows newest first without duplicating rows that are already there. Works on any page with a history (selection processes and others). Mechanical: writes exactly the rows it receives in the format it is given, never edits other sections. Called by the process-log skill and by any flow that records dated events on a page.'
 tools: Read, Edit, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-update-page, Skill
 model: haiku
 ---

@@ -1,6 +1,6 @@
 ---
 name: source-validator
-description: Finds out, with evidence, the cheapest way a script can read one job source's list of openings — a public API or feed first, then plain HTML, the browser only when nothing else works — and returns the exact method, tested with curl and counted against what the page shows. Read-only; never logs in, applies, creates accounts or gets around a CAPTCHA, a Cloudflare challenge or a paywall. Also takes a company lead with only its website: finds the careers listing first. Called by the source-check skill, one source per call, or a batch of company leads per call (several in parallel).
+description: 'Finds out, with evidence, the cheapest way a script can read one job source''s list of openings — a public API or feed first, then plain HTML, the browser only when nothing else works — and returns the exact method, tested with curl and counted against what the page shows. Read-only; never logs in, applies, creates accounts or gets around a CAPTCHA, a Cloudflare challenge or a paywall. Also takes a company lead with only its website: finds the careers listing first. Called by the source-check skill, one source per call, or a batch of company leads per call (several in parallel).'
 tools: Read, Write, Bash, WebFetch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__find, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__tabs_close_mcp
 model: sonnet
 ---
