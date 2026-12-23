@@ -1,6 +1,6 @@
 ---
 name: linkedin-reader
-description: Reads LinkedIn pages in the user's logged-in browser, read-only, for the source-discovery skill — in one of three modes, one mode per call: `search` (the user's connections whose headline is recruiting, from people-search pages → profile slugs), `experience` (each recruiter's full experience list → every employer with its LinkedIn company link, role and dates) or `company` (each company's About page → website, industry, size, headquarters). Never clicks Connect, Follow or Message, never types, never reacts; stops at the first LinkedIn warning.
+description: 'Reads LinkedIn pages in the user''s logged-in browser, read-only, for the source-discovery skill — in one of three modes, one mode per call: `search` (the user''s connections whose headline is recruiting, from people-search pages → profile slugs), `experience` (each recruiter''s full experience list → every employer with its LinkedIn company link, role and dates) or `company` (each company''s About page → website, industry, size, headquarters). Never clicks Connect, Follow or Message, never types, never reacts; stops at the first LinkedIn warning.'
 tools: Read, Write, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__tabs_close_mcp
 model: sonnet
 ---

@@ -1,6 +1,6 @@
 ---
 name: opportunity-writer
-description: Writes the private Applications page for one posting, linked to the Opportunities page the opportunity-analyst agent already wrote, from that agent's plan file; also sets the opportunity properties that waited for a new select option. Mechanical: decides nothing about content, never changes a database's schema, never edits outside the two databases. Called by the opportunity-log skill after the analyst.
+description: 'Writes the private Applications page for one posting, linked to the Opportunities page the opportunity-analyst agent already wrote, from that agent''s plan file; also sets the opportunity properties that waited for a new select option. Mechanical: decides nothing about content, never changes a database''s schema, never edits outside the two databases. Called by the opportunity-log skill after the analyst.'
 tools: Read, mcp__claude_ai_Notion__notion-create-pages, mcp__claude_ai_Notion__notion-update-page, Skill
 model: haiku
 ---
