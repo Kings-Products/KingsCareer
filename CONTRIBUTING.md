@@ -13,13 +13,13 @@
 ## Set up
 
 Python 3, git and [Claude Code](https://code.claude.com/docs/en/setup). The tests use only the standard library;
-the lint needs Ruff.
+the lints need Ruff and PyYAML.
 
 ```bash
 git clone https://github.com/<your-user>/KingsCareer
 cd KingsCareer
 python3 -m venv .venv && . .venv/bin/activate
-pip install ruff==0.17.7
+pip install ruff==0.17.7 pyyaml
 ```
 
 ## Check
