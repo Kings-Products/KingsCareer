@@ -102,6 +102,11 @@ class Collect(RunCase):
         self.assertEqual(added, [])
         self.assertTrue(rejected.job_key("https://b.example/careers/ios-engineer"))
 
+    def test_a_shared_page_written_by_hand_silences_nothing(self):
+        with open(rejected.path(), "w") as f:
+            f.write("| 2026-12-16 | not-target | t | s | <https://b.example/careers> |\n")
+        self.assertEqual(rejected.ledger("2026-12-17"), {})
+
     def test_a_workday_number_only_counts_with_its_tenant(self):
         link = "https://%s.wd1.myworkdayjobs.com/en/site/job/x/iOS_R12345"
         rejected.record([("closed", link % "acme", "t", "s")], "2026-12-16")
@@ -176,10 +181,12 @@ class Readers(RunCase):
 
 class Freshness(RunCase):
     def test_units(self):
-        for text, days in (("60 days", 60), ("2 months", 60), ("3 weeks", 21), ("1 year", 365), ("45", 45), ("", 60)):
+        for text, days in (("60 days", 60), ("2 months", 60), ("3 weeks", 21), ("1 year", 365), ("45", 45), ("", 60), ("2-month", 60),
+                           ("**2** months", 60), ("`30 days` (oldest)", 30)):
             self.assertEqual(target_rule.days(text), days, text)
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(target_rule.days("2 meses"), 60)
+            for text in ("2 meses", "1.5 months", "2-3 months"):
+                self.assertEqual(target_rule.days(text), 60, text)
         self.assertIn("not in days", err.getvalue())
 
     def test_the_window_is_read_from_the_profile(self):

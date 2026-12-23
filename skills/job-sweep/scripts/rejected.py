@@ -91,7 +91,7 @@ def ledger(today=None):
     out, tries = {}, {}
     for date, reason, _, _, link in rows():
         key = job_key(link)
-        if reason == "closed" and date <= reopen:
+        if not key or reason == "closed" and date <= reopen:
             continue
         if reason in FINAL:
             out[key] = (date, reason)

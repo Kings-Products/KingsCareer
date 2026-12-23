@@ -77,10 +77,11 @@ def read_rows(path):
 
 def days(text, default=60):
     """The Freshness value in days ("60 days", "2 months", a bare number). Another unit is not guessed: the default."""
-    age = re.search(r"(\d+)\s*([^\W\d_]*)", text or "")
-    if not age:
+    text = re.sub(r"[*`]", "", text or "").strip()
+    if not re.search(r"\d", text):
         return default
-    unit = {"": 1, "day": 1, "week": 7, "month": 30, "year": 365}.get(age.group(2).lower().rstrip("s"))
+    age = re.match(r"(\d+)(?:[\s-]*([^\W\d_]+)\b.*)?$", text)
+    unit = age and {"": 1, "day": 1, "week": 7, "month": 30, "year": 365}.get((age.group(2) or "").lower().rstrip("s"))
     if unit is None:
         print(f"warning: Freshness {text!r} is not in days, weeks, months or years; using {default} days", file=sys.stderr)
         return default
