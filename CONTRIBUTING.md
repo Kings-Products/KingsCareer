@@ -61,7 +61,7 @@ The [documentation site](https://kings-products.github.io/KingsCareer/) is built
 diagram written in Mermaid shows as source on the site. The wiki is a separate repository, and a fork cannot push
 to it. Put the new text in the pull request description, with the name of the page: the maintainer publishes it.
 
-To build the site on your machine:
+To build the site on your machine, with Python 3.11 or newer:
 
 ```bash
 pip install "agents-atlas~=0.3.0"
