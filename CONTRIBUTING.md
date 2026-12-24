@@ -64,7 +64,7 @@ to it. Put the new text in the pull request description, with the name of the pa
 To build the site on your machine, with Python 3.11 or newer:
 
 ```bash
-pip install "agents-atlas~=0.3.0"
+pip install "agents-atlas~=0.4.0"
 git clone https://github.com/Kings-Products/KingsCareer.wiki.git ../KingsCareer.wiki
 DOCS_WIKI=../KingsCareer.wiki .github/scripts/build-site.sh
 ```
