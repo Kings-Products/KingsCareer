@@ -54,7 +54,7 @@ jobs:
       pull-requests: read
     uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
     with:
-      install: agents-atlas~=0.3.0
+      install: agents-atlas~=0.4.0
       command: .github/scripts/build-site.sh
       site-dir: build/site
       wiki: true

@@ -30,7 +30,7 @@ jobs:
         with:
           # Not the pushed commit: the release adds one on top with the new version.
           ref: main
-          install: agents-atlas~=0.3.0
+          install: agents-atlas~=0.4.0
           command: .github/scripts/build-site.sh
           site-dir: build/site
           wiki: 'true'
