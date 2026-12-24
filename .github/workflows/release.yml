@@ -42,3 +42,14 @@ jobs:
     secrets:
       private-names: ${{ secrets.PRIVATE_NAMES }}
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+
+  site:
+    name: deploy
+    needs: release
+    if: ${{ needs.release.outputs.released == 'true' }}
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site-publish.yml

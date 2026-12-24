@@ -50,14 +50,24 @@ None of them needs a career profile, a browser or a Notion account.
 | Rule about what the plugin may send, delete or decide | A `safety` eval case |
 | Eval case | The updated counts in [`evals/README.md`](evals/README.md), which also has the format and the limit of cases |
 | New permission | Its row in [`docs/permissions.md`](docs/permissions.md) |
-| Behavior | The text for its wiki page |
+| Behavior not told by the skill or agent file | The text for the wiki guide it belongs to |
 
 Everything is in English. Never commit a real profile, CV, posting contact or application: tests and evals use
 fictional people and `example.com`. Do not edit the `version` in `plugin.json` or `RELEASES.md`: the
 release writes both.
 
-The [wiki](https://github.com/Kings-Products/KingsCareer/wiki) is a separate repository, and a fork cannot push to it. Put the new
-text in the pull request description, with the name of the page: the maintainer publishes it.
+The [documentation site](https://kings-products.github.io/KingsCareer/) is built from the plugin and from the
+[wiki](https://github.com/Kings-Products/KingsCareer/wiki), which holds the guides. `_Sidebar.md` gives their names and order, and a
+diagram written in Mermaid shows as source on the site. The wiki is a separate repository, and a fork cannot push
+to it. Put the new text in the pull request description, with the name of the page: the maintainer publishes it.
+
+To build the site on your machine, with Python 3.11 or newer:
+
+```bash
+pip install "agents-atlas~=0.3.0"
+git clone https://github.com/Kings-Products/KingsCareer.wiki.git ../KingsCareer.wiki
+DOCS_WIKI=../KingsCareer.wiki .github/scripts/build-site.sh
+```
 
 ## Pull request title
 
@@ -87,6 +97,7 @@ turn the pull request into a draft and back to ready.
 | Verify | Title, manifest, plugin lint, workflow audit, secrets in every commit, and vulnerable [dependencies](https://github.com/Kings-Platform/KingsActions/wiki/Dependency-review) |
 | Python | Ruff and the unit tests |
 | Eval | The eval cases. **Skipped on a fork** |
+| Docs | The documentation site builds. Not required |
 | Result | Green only when the others are; a skipped Eval counts as passing. It is the required check |
 
 The evals spend Claude quota and a fork gets no secrets. You can run them with your own account: the command and

@@ -21,5 +21,9 @@
 - **Nunca mergear com check vermelho ou pendente**, eval incluído. O `Result` trava o merge; a regra é esperar a pipe terminar e tratar a falha: corrigir o código, corrigir o teste ou, se for problema da CI, corrigir a CI. Só então mergear.
 - Trunk-based: branch curta a partir do `main`, PR pra `main`.
 - Commit e PR em inglês, curtos e diretos.
-- **Wiki junto com o PR:** a atualização da wiki vai na branch `pr-<número do PR>` de `KingsCareer.wiki.git`, nunca direto na `master`; o `wiki-sync` publica e apaga a branch no merge.
+- **Wiki junto com o PR:** mudança que afeta um guia (o que a skill ou o agente não conta sozinho) leva a atualização da wiki na branch
+  `pr-<número do PR>` de `KingsCareer.wiki.git`, nunca direto na `master`; o `wiki-sync` publica e apaga a branch no merge.
+- **Site de documentação:** https://kings-products.github.io/KingsCareer/, gerado pelo Agents Atlas a cada release. Skills e
+  agentes saem do próprio repo; a wiki só tem os guias (o que não dá pra gerar), na ordem do `_Sidebar.md`. Sem
+  release (só wiki, ou PR `NONE`): rodar o `site-publish` à mão.
 - **README é resumo.** Alguns testes leem trechos dele (`tests/test_plugin_contracts.py`).

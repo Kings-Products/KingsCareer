@@ -141,8 +141,8 @@ main session, with the profile's rule as the standing instruction.
 
 ## What is never allowed
 
-No permission unlocks these; the runs stop and report them. The full list is in the wiki:
-[What it never does](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#what-it-never-does).
+No permission unlocks these; the runs stop and report them. The full list is on the site:
+[What it never does](https://kings-products.github.io/KingsCareer/guides/Autonomy.html#text-what-it-never-does).
 
 | Never | What happens instead |
 |---|---|
