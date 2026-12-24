@@ -110,6 +110,8 @@ browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's
   limits per IP, often with a Cloudflare page instead of JSON: **parallel requests only reach the 429 sooner**, so
   check one board at a time, with a gap between calls and 30–90 s waits after a refusal, never a burst. A big
   tenant is read once, **by search term** (`searchText`, 20 a page, capped at 1000 per search), not by a full read.
+  **One word only, the first of `TERMS`**: the search is fuzzy and reads the posting's text, so a second term only
+  adds pages and refusals (`swift` also matches every "shift"). Write that one-word search in the source's method.
 - **Workable**: probing slugs that do not exist ends in a 429 ("too many requests") after a few; probe it last,
   and count a board through `apply.workable.com/<slug>/llms.txt` or `/jobs.md`, which avoid the throttled API. An
   empty board can be a dormant account: it is still a source. **A shared board** (one account posting for many

@@ -418,7 +418,7 @@ def gem(slug):
                 j.get("first_published_at")) for j in d]
 
 
-# Workday filters on the server: the board can hold thousands of jobs, so each term is searched
+# Workday filters on the server: the board can hold thousands of jobs, so it is searched by the main term
 # (paged by 20) instead of listing everything, and its size is not asked: each call spared counts.
 SEARCH = []
 # Tenant named by the URL (`/wday/cxs/<tenant>/<site>`); it can differ from the host's first label.
@@ -442,6 +442,13 @@ def workday_posted(text):
     if m and "+" not in text:
         return (today - datetime.timedelta(days=int(m.group(1)))).isoformat()
     return None
+
+
+def main_term(terms):
+    """The one term a Workday board is searched by: the first of the list, or the shorter one that covers it ("iOS" for
+    "Senior iOS"). The search is fuzzy and reads the posting's text, so the main term already finds the role's other titles,
+    while a second one mostly brings noise: "swift" also answers with every "shift" (2,000 jobs on one board, 25 for "ios")."""
+    return [t for t in fewest(terms) if re.search(r"(?<!\w)%s(?!\w)" % re.escape(t), terms[0].lower())][:1]
 
 
 def fewest(terms):
@@ -561,7 +568,7 @@ def main():
         # may have two letters itself)
         host, rest = board.split("/", 1)
         board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/|[a-z]{2}(?:-[A-Z]{2})?/(?=.))", "", rest)
-        SEARCH[:] = fewest(terms)
+        SEARCH[:] = main_term(terms)
         TENANT[:] = re.findall(r"wday/cxs/([\w-]+)/", a.url)[:1]
     del INCOMPLETE[:]
     jobs = reader(board)

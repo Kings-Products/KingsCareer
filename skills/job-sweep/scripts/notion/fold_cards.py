@@ -14,6 +14,7 @@ Opportunities table already has. Two rules, both on the company key + the role w
      on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
      (the new page mentions it as a republication). A page of that role in another country is left to the
      `sweep-verifier` agent (it may be a country copy to merge).
+A card that names no company yet is never folded nor matched to a page here: the `sweep-verifier` agent names it and decides.
 A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
 only the copies for other places fold. `same-origin` cards already have their page and are left alone.
 Nothing is deleted: moved cards stay readable.
@@ -50,7 +51,7 @@ def place_free(card):
 
 
 def key(card):
-    return fold(company_key(card["title"])), place_free(card)
+    return fold(company_key(card["title"]) or card.get("empresa")).strip(), place_free(card)
 
 
 def confirmed(card):
@@ -73,7 +74,8 @@ def main():
 
     groups = collections.defaultdict(list)
     for path, card in cards:
-        groups[key(card)].append((path, card))
+        # No company yet: the title alone never proves two cards are one role, so the card stays by itself.
+        groups[key(card) if key(card)[0] else path].append((path, card))
     folded = 0
     kept = []
     for items in groups.values():
@@ -103,7 +105,7 @@ def main():
     earlier = 0
     for path, card in kept:
         countries = set(card.get("pais") or []) | {c.get("pais") for c in card.get("copies") or []}
-        match = [p for p in pages.get(key(card), []) if any(c and c in p["country"] for c in countries)]
+        match = [p for p in (pages.get(key(card), []) if key(card)[0] else []) if any(c and c in p["country"] for c in countries)]
         today = [p for p in match if p["created"] == day]
         if today and not confirmed(card):
             known.append((os.path.basename(path), today[0]["id"], today[0]["title"]))
