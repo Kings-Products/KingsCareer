@@ -105,7 +105,9 @@ Run `KNOWN "<link>"` with the card's `link`, always with a link: without one the
 
 - `KNOWN`, but `link` is a page shared by several jobs (`/careers`, `/jobs`) and the title it answers is another role →
   treat it as `NEW`
-- `KNOWN` → set `verdict` = `"same-origin"` and `apply` = `"ok"`. Stop: no briefing for a posting already recorded
+- `KNOWN … (rejected on <date>: <reason>)` → an earlier run read it and dropped it: set `verdict` = `"skip"` and
+  `reason` = that reason's first word (`old`, `closed`…). Stop
+- `KNOWN` with a title → set `verdict` = `"same-origin"` and `apply` = `"ok"`. Stop: no briefing for a posting already recorded
 - `NEW` → go to C
 
 ## C. The briefing, from this page

@@ -7,7 +7,8 @@ Prints `KNOWN <link> <Company → Role>` for each link whose key (the job id ins
 in a row of the Opportunities or Applications table, and `NEW <link>` otherwise: the same answers as
 `notion/vagas_index.py --known`, which a sweep runs before it fetches a posting's text. Without `--file` it reads
 `pipeline.md` in the profile folder; a `--file` is read whole (a log that existed before the plugin). Every URL
-in a row counts: the Link column, a note, an external id cell.
+in a row counts: the Link column, a note, an external id cell. A link an earlier run read and rejected
+(rejected.py) is `KNOWN` too, with the reason.
 
 Python 3.9+, standard library only.
 """
@@ -20,6 +21,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "notion"))
 from career_profile import profile_dir  # noqa: E402
 from link_keys import link_key  # noqa: E402
+from rejected import job_key, ledger  # noqa: E402
 
 URL = re.compile(r"https?://[^\s|)>\]]+")
 TABLES = ("opportunities", "applications")
@@ -81,9 +83,11 @@ def main(argv):
     if not links:
         print(__doc__)
         return 2
-    known = index(files or [default_file()])
+    known, rejected = index(files or [default_file()]), ledger()
     for link in links:
-        title = known.get(link_key(link))
+        key = link_key(link)
+        dropped = rejected.get(job_key(link))
+        title = known.get(key) or ("(rejected on %s: %s)" % dropped if dropped else None)
         print(f"KNOWN {link} {title}" if title else f"NEW {link}")
     return 0
 

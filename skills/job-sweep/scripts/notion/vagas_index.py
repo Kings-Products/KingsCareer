@@ -7,9 +7,10 @@
                             local, or same company + role)
   vagas_index.py --known <link> [<link> ...]
                             offline, link only: prints "KNOWN <link> <title>" for each link whose key is already the
-                            Link or Post of a page, "NEW <link>" otherwise. A sweeper runs it before fetching a
-                            posting's text, so a posting already in Notion costs nothing. The Link of a closed
-                            page answers NEW: the posting may have opened again, and the create step reopens that page
+                            Link or Post of a page, or that an earlier run read and rejected (rejected.py), "NEW <link>"
+                            otherwise. A sweeper runs it before fetching a posting's text, so a posting already
+                            handled costs nothing. The Link of a closed page answers NEW: the posting may have
+                            opened again, and the create step reopens that page
   vagas_index.py --check <title> <link> [country] [local]
                             offline lookup in the written index: prints "DUPLICATE <title>" (exit 1) or "NEW" (exit 0)
 
@@ -29,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import data_source, profile_dir, schema  # noqa: E402
 from link_keys import company_key, link_key, role_key  # noqa: E402,F401  (other scripts import them from here)
+from rejected import job_key, ledger  # noqa: E402
 
 
 def out_path():
@@ -145,10 +147,22 @@ def known_links():
     return known
 
 
+def closed_pages():
+    """Link keys of the closed pages in the index file: a posting listed again there may have opened again."""
+    try:
+        with open(out_path(), encoding="utf-8") as index:
+            rows = [line.rstrip("\n").split("\t") for line in index]
+    except OSError:
+        return set()
+    return {f[6] for f in rows if len(f) > 9 and f[9] == "closed" and f[6]}
+
+
 def known(links):
-    pages = known_links()
+    pages, rejected = known_links(), ledger()
     for link in links:
-        title = pages.get(link_key(link))
+        key = link_key(link)
+        dropped = rejected.get(job_key(link))
+        title = pages.get(key) or ("(rejected on %s: %s)" % dropped if dropped else None)
         print(f"KNOWN {link} {title}" if title else f"NEW {link}")
 
 

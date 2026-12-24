@@ -242,7 +242,8 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 1. List the folder (not `failed/`). Empty → say so in one line and stop.
 2. **Run them again first, with no agent**: the runner with `--only <ids>`, the same `--health` and
    `--repair`, into a scratch `--out`. What reads well now leaves the queue by itself: the site was down
-   or refusing requests. Report it as "came back".
+   or refusing requests. Report it as "came back". An entry of kind `empty` (0 openings, never confirmed)
+   stays: reading 0 again proves nothing.
 3. Each one left → one `source-validator`, up to 4 at a time, with `SOURCE` (name, URL, the row's `how`,
    the current script, the problem, the last good total), `OUT` and `REPAIR: true`. It says what changed
    and returns the method that works now.
@@ -254,6 +255,7 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 | The board moved | The new board's script, `url`, `category` and `how`; no duplicate row |
 | Only a rendered page has the list now | A Playwright script when the machine has it; otherwise the source's access becomes the browser and its script is removed |
 | A `suspect` whose site really shows that total | Nothing to fix: run it with `--only <id> --accept`, which makes it the new normal |
+| 0 openings (a `suspect` or an `empty`) | Zero is accepted only on the site's own word, seen outside the script: its careers page, rendered when it needs JavaScript, saying there are no openings. Then `--only <id> --accept --proof "<what it shows>"`. The script's own endpoint answering 0 again is not proof. The company's careers page lists jobs or points to another board → the rows above; the page can't be read → not settled |
 | A challenge, a login or a paywall appeared, or the listing is gone | No way around it: recorded as step 4 says for that verdict, with the off reason when it goes off |
 | Not settled | The file's `attempts` + 1 and `tried` with what was seen; the old script stays. At 3 attempts it moves to `failed/` and the report asks the user |
 

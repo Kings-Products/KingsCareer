@@ -11,6 +11,7 @@ from notion_support import ProfileCase
 
 import create_opportunities as create
 import fold_cards
+import rejected
 import sweep_candidates
 import vagas_index
 
@@ -103,6 +104,14 @@ class CreateTest(SweepCase):
         self.put(a=card(link=link, via=[], title="Acme → Senior iOS Engineer"), b=card(link=link, via=[]))
         self.assertEqual(len([c for c in self.create([page]) if c[1] == "/v1/pages"]), 1)
         self.assertTrue(self.read("b")["created"]["same_origin"])
+
+    def test_a_rejected_posting_taken_for_a_known_one_is_never_a_page(self):
+        rejected.record([("closed", ORIGIN, "t", "s")], "2026-12-21")
+        self.put(a=card(verdict="same-origin"))
+        self.assertFalse([c for c in self.create([]) if c[1] == "/v1/pages"])
+        self.assertIn("rejected on 2026-12-21: closed", self.refused())
+        self.put(a=card())   # judged new in this run: it stands
+        self.assertEqual(len([c for c in self.create([]) if c[1] == "/v1/pages"]), 1)
 
     def test_no_way_to_apply_is_listed_and_never_a_page(self):
         self.put(a=card(apply="blocked: captcha"), b=card(apply=None, origin={"status": "agent", "why": "HTTP 403"}))

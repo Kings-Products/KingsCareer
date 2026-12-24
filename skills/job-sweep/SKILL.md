@@ -140,6 +140,8 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
   repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:
   the jobs it read before the refusal are cards, and the report lists the source as *LinkedIn paused*.
+- A source marked `unconfirmed` read 0 openings and nobody has checked that on the site: the runner names them
+  (`scripts/empty.tsv`) and queues a few per run for `source-check`. No agent reads them in the sweep.
 - A source marked `skipped` has a Playwright script and this machine has no Playwright: it goes to the
   browser sweepers, as a source without a script. It is not a problem and isn't reported as one.
 
@@ -162,9 +164,10 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 ```
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
-TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility>
+TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>
+REJECTED:  <run>/rejected/<group>.tsv
 ```
 
 Sources that need the user's logged-in browser (talent platforms, paid lists) go in a group of
@@ -251,7 +254,7 @@ markdown one.
 
 **Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
-`sweep_candidates.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
+`sweep_candidates.py`, `carry_held.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
 `create_opportunities.py`) and the Notion client they share, plus `sources.py` for sources kept in a Notion
 database (pull to the markdown page, push, run the scripts). Three ways to use them:
 
@@ -274,9 +277,11 @@ New and relevant: <n>
 For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
+Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Scripts awaiting approval: <name> — new | changed (read by an agent today; the user reviews it with `pending` / `show` / `approve`)
+Empty boards not confirmed: <n> — <the names the runner printed>
 Recovered on the second try: <name> — <the first try's error> (the runner prints it as RECOVERED; a source that recovers often is worth a look)
 Companies worth watching: <name> — <why> (hire the target remotely, no open role today)
 ```
@@ -291,6 +296,10 @@ profile has one): `python3 -I scripts/sources_read.py <run date> <sources page>`
 `--last-run-col` when the page names those columns in another language. A profile with a **Sweep reports folder** gets the report written
 there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
 is the unit a stopped run resumes from.
+
+**Remember what was rejected.** `python3 -I scripts/rejected.py collect <run>`, once the pages are created, files
+every posting the run read and dropped in the profile's `rejected.md`, with the reason, so no later run reads it
+again ([`pipeline-order.md`](pipeline-order.md), "Rejected postings"). Never in Notion, whatever the pipeline.
 
 **Remember what was found.** In a markdown pipeline, every card reported as new or for the user is
 recorded in the **Opportunities** table (`pipeline-keeper`, `EVENT: opportunity`, status `open`,

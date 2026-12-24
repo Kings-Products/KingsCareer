@@ -2,6 +2,7 @@
 behaviour the sweep depends on. Standard library only; no network (the ATS reader is replaced by a fake)."""
 import argparse
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -74,7 +75,7 @@ class Base(unittest.TestCase):
 
     def opts(self, **kw):
         base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", since=None, known=None,
-                    workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False,
+                    workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False, proof="",
                     approvals=self.approvals, detach=False, ids=[], all=False, id=None)
         base.update(kw)
         return argparse.Namespace(**base)
@@ -830,6 +831,60 @@ else:
             self.assertEqual(json.load(f)["kind"], "suspect")
         with open(health) as f:
             self.assertEqual(json.load(f)["drop"]["total"], 40)
+
+    def health_run(self, entry, total=0, **opts):
+        self.approve_add("zero", marker_script(self.marker, total=total))
+        health, repair = os.path.join(self.tmp, "health.json"), os.path.join(self.tmp, "repair")
+        if entry is not None:
+            with open(health, "w") as f:
+                json.dump({"zero": entry}, f)
+        results, out = self.run_all(health=health, repair=repair, **opts)
+        queue = os.path.join(repair, "zero.json")
+        with open(health) as f:
+            kept = json.load(f)["zero"]
+        with open(queue) if os.path.exists(queue) else contextlib.nullcontext() as f:
+            return results["zero"], kept, json.load(f) if f else None, out
+
+    @staticmethod
+    def ago(days):
+        return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+
+    def test_an_empty_board_is_named_and_queued_after_a_few_days(self):
+        result, kept, queued, out = self.health_run(None)
+        self.assertTrue(result["unconfirmed"])
+        self.assertIsNone(queued)
+        self.assertIn("ZERO", out.split("empty boards nobody confirmed", 1)[1])
+        _, _, queued, _ = self.health_run({"total": 0, "zero_since": self.ago(sr.EMPTY_DAYS)})
+        self.assertEqual(queued["kind"], "empty")
+        _, _, queued, _ = self.health_run({"total": 0, "zero_since": self.ago(9)})
+        self.assertEqual(queued["kind"], "empty", "reading 0 again must not clear the queue")
+        _, kept, queued, _ = self.health_run({"total": 0, "zero_since": self.ago(9)}, total=1)
+        self.assertIsNone(queued)
+        self.assertNotIn("zero_since", kept)
+
+    def test_zero_is_accepted_only_with_a_proof_and_for_a_while(self):
+        good = {"total": 100, "ok": self.ago(1)}
+        result, kept, queued, _ = self.health_run(good, accept=True, only=["zero"])
+        self.assertIn("suspect", result)
+        self.assertEqual((kept["total"], queued["kind"]), (100, "suspect"))
+        result, kept, queued, _ = self.health_run(good, accept=True, only=["zero"], proof="page says no openings")
+        self.assertNotIn("unconfirmed", result)
+        self.assertEqual((kept["total"], kept["proof"], queued), (0, "page says no openings", None))
+        proven = {"total": 0, "zero_since": self.ago(90), "proof": "page", "proof_on": self.ago(5)}
+        self.assertNotIn("unconfirmed", self.health_run(proven)[0])
+        self.assertEqual(self.health_run(dict(proven, proof_on=self.ago(sr.PROOF_DAYS)))[2]["kind"], "empty")
+
+    def test_only_a_few_empty_boards_enter_the_queue_per_run(self):
+        ids = ["z%d" % i for i in range(sr.EMPTY_PER_RUN + 2)]
+        for i in ids:
+            self.approve_add(i, marker_script(self.marker, total=0))
+        health, repair = os.path.join(self.tmp, "health.json"), os.path.join(self.tmp, "repair")
+        with open(health, "w") as f:
+            json.dump({i: {"total": 0, "zero_since": self.ago(9)} for i in ids}, f)
+        self.run_all(health=health, repair=repair)
+        self.assertEqual(len(os.listdir(repair)), sr.EMPTY_PER_RUN)
+        self.run_all(health=health, repair=repair)
+        self.assertEqual(len(os.listdir(repair)), len(ids))
 
     def test_known_links_are_counted_and_left_out(self):
         self.approve_add("own", marker_script(self.marker))

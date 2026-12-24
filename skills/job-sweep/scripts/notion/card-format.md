@@ -82,7 +82,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
 - `verdict`: `same-origin` (the origin is already a page: its links table gains `via`, and a closed page is reopened when
   the posting answers open), `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
   whose page was created on the run's date: `merge_into` = that page id, the card's link and country become
-  a row of its links-by-country table), `skip` (not the target, too old — the file is deleted). Roles are
+  a row of its links-by-country table), `skip` (not worth recording, with `reason`: `old`, `closed`, `not-target`,
+  `evergreen`, or `blocked`, `login`, `unreadable` when it could not be read; `rejected.py collect` files it). Roles are
   grouped by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
   `previous`; a `merge` into an earlier page is turned into that by the create script.
 - `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
