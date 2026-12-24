@@ -30,7 +30,7 @@ Your facts, rules and texts stay in a private folder on your machine, never in t
 |---|---|
 | Claude Code | Always |
 | Chrome with the Claude in Chrome extension | Always, logged in to LinkedIn and your job sites |
-| Python 3.9+, Notion, Gmail and others | Optional: [what each one adds](https://github.com/Kings-Products/KingsCareer/wiki#what-it-needs-and-whats-optional) |
+| Python 3.9+, Notion, Gmail and others | Optional: [what each one adds](https://kings-products.github.io/KingsCareer/guides/Requirements.html) |
 
 ## Install
 
@@ -45,7 +45,7 @@ cp -r "$(ls -d ~/.claude/plugins/cache/*/kings-career/*/profile-template | sort 
 ```
 
 Fill the profile, then paste the link of a job posting in Claude Code and say "look at this role".
-[Getting started](https://github.com/Kings-Products/KingsCareer/wiki/Getting-started) has every step.
+[Getting started](https://kings-products.github.io/KingsCareer/guides/Getting-started.html) has every step.
 
 To try it without a profile, ask for a review of your CV: "what would a recruiter think of my CV?".
 
@@ -53,14 +53,14 @@ To try it without a profile, ask for a review of your CV: "what would a recruite
 
 | For | Say |
 |---|---|
-| [Find jobs](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#find-jobs) | "run the job search" |
-| [Apply](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#apply), by form or email | "apply to this one" |
-| [Review your CV and LinkedIn](https://github.com/Kings-Products/KingsCareer/wiki/Blind-review) | "review my LinkedIn" |
-| [Fill talent platforms](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#cv-and-profiles) | "fill my profile on X" |
-| [Invite recruiters on LinkedIn](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#linkedin) | "connect with these" |
-| [Sort email and draft replies](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#email-and-replies) | "check my email" |
-| [Prepare interviews](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#interviews-and-processes) | "prepare me for" |
-| [Keep a record](https://github.com/Kings-Products/KingsCareer/wiki/Capabilities#keep-a-record) | "save this job to Notion" |
+| [Find jobs](https://kings-products.github.io/KingsCareer/skills/job-sweep.html) | "run the job search" |
+| [Apply](https://kings-products.github.io/KingsCareer/skills/ats-apply.html), by form or email | "apply to this one" |
+| [Review your CV and LinkedIn](https://kings-products.github.io/KingsCareer/guides/Blind-review.html) | "review my LinkedIn" |
+| [Fill talent platforms](https://kings-products.github.io/KingsCareer/skills/platform-profile.html) | "fill my profile on X" |
+| [Invite recruiters on LinkedIn](https://kings-products.github.io/KingsCareer/skills/linkedin-outreach.html) | "connect with these" |
+| [Sort email and draft replies](https://kings-products.github.io/KingsCareer/skills/inbox-triage.html) | "check my email" |
+| [Prepare interviews](https://kings-products.github.io/KingsCareer/skills/interview-prep.html) | "prepare me for" |
+| [Keep a record](https://kings-products.github.io/KingsCareer/skills/opportunity-log.html) | "save this job to Notion" |
 
 It can also run [on a schedule](schedules/README.md), such as a daily search or a
 [weekly check of open roles](schedules/opportunity-status.md).
@@ -76,13 +76,16 @@ you don't have.
   that, even for a script from a Notion database someone else can edit: use it only when you are the only
   one who edits it
 
-[All the risks](https://github.com/Kings-Products/KingsCareer/wiki/Getting-started#risks).
+[All the risks](https://kings-products.github.io/KingsCareer/guides/Autonomy.html#text-risks).
 
 ## Documentation
 
-- [How it works](https://github.com/Kings-Products/KingsCareer/wiki): flows, skills, agents and the profile
+> [!IMPORTANT]
+> The [site](https://kings-products.github.io/KingsCareer/) has the complete documentation: every skill and agent, how they call each
+> other, and the guides.
+
 - [Permissions](docs/permissions.md): what to allow so a run doesn't stop
-- [Upgrading from 1.3.0](https://github.com/Kings-Products/KingsCareer/wiki/Getting-started#upgrading-from-130)
+- [Upgrading from 1.3.0](https://kings-products.github.io/KingsCareer/guides/Getting-started.html#text-upgrading-from-130)
 
 ## Author
 

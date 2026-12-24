@@ -40,6 +40,20 @@ jobs:
       # Turns the Self-update job on: a CI-only PR of the Kings Agent merges itself after Result.
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
+  # Not a required check: a problem in the wiki or in the site must not hold a merge.
+  docs:
+    name: Docs
+    if: ${{ github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
+    with:
+      install: agents-atlas~=0.3.0
+      command: .github/scripts/build-site.sh
+      site-dir: build/site
+      wiki: true
+
   # Beside the pipeline and never a required check: a drawing that fails must not hold a merge.
   actions-flow-diff:
     if: ${{ github.event.pull_request.draft != true }}

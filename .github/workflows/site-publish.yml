@@ -1,0 +1,38 @@
+name: site-publish
+
+# Publishes the documentation site on GitHub Pages: the release calls it, or a person runs it from main
+# after a wiki change that has no release. It always builds main.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page-url }}
+    # One deployment at a time: an older run must not overtake a newer one.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    steps:
+      - id: site
+        name: Publish the documentation
+        uses: Kings-Platform/KingsActions/actions/site-publish@v2
+        with:
+          # Not the pushed commit: the release adds one on top with the new version.
+          ref: main
+          install: agents-atlas~=0.3.0
+          command: .github/scripts/build-site.sh
+          site-dir: build/site
+          wiki: 'true'
+          # Only a release comes right after a merge whose wiki may still be syncing.
+          wiki-wait: ${{ github.event_name != 'workflow_dispatch' }}
