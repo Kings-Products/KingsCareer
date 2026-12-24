@@ -165,6 +165,7 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 ```
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
+BOARD_TERMS: <the sources page's "Terms for large boards", when filled>
 TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>

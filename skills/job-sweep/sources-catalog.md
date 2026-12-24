@@ -31,7 +31,7 @@ examples. Checked on 2026-12-14 with one or two plain requests to a public board
 
 ### Read by `ats_list.py`
 
-`python3 -I scripts/ats_list.py "<board URL>" [--terms ...] [--since ...]` prints the board's jobs in the contract's shape;
+`python3 -I scripts/ats_list.py "<board URL>" [--terms ...] [--since ...] [--search ...]` prints the board's jobs in the contract's shape;
 a source script of the line `ats_list <board URL>` runs it with no approval (see [script-contract.md](script-contract.md)).
 
 | Platform | Board URL, and where the slug is | Closed posting | Traps | Checked |

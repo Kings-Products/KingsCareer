@@ -44,7 +44,7 @@ def company(card):
     """The cleaned employer name; "" when the card names none, and then nothing here treats it as an employer."""
     if not employer(card):
         return ""
-    named = card.get("empresa") or card["title"].split("→", 1)[0]
+    named = card["title"].split("→", 1)[0] if "→" in card["title"] else card.get("empresa")
     name = re.sub(r"[^a-z0-9 ]+", " ", fold(named))
     return re.sub(r"\s+", " ", SUFFIX.sub(" ", name)).strip()
 

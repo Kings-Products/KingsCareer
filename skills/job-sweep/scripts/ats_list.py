@@ -2,6 +2,7 @@
 """List the open jobs of one ATS board, normalized, so a sweeper reads every board the same way.
 
   ats_list.py <board URL or the source's method text> [--terms "ios,swift"] [--since YYYY-MM-DD]
+              [--search "ios"]   what a Workday board is searched by (default: the main one of --terms)
 
 The first argument is the source's URL (job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>,
 <slug>.gupy.io, <tenant>.inhire.app…) or, when that is a company page, its method text ("Como

@@ -62,6 +62,11 @@ class FoldCards(ProfileCase):
                   e={"title": "iOS Engineer $90,000 a year"}, f={"title": "iOS Lead $95,000 a year"})
         self.assertEqual(self.refine(), ["a.json", "b.json", "c.json", "d.json", "e.json", "f.json"])
 
+    def test_the_second_pass_reads_the_company_of_the_title_first(self):
+        nobody = max(fold_cards.UNNAMED)
+        self.fold(a={"title": "Acme → iOS Developer", "empresa": nobody}, b={"title": "Beta → iOS Developer", "empresa": nobody})
+        self.assertEqual(self.refine(), ["a.json", "b.json"])
+
     def test_the_second_pass_still_folds_and_flags_a_named_employer(self):
         self.fold(a={"title": "Acme → iOS Developer", "local": "Lisbon"},
                   b={"title": "iOS Developer", "empresa": "The Acme Group", "local": "Porto"},

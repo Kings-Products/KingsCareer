@@ -41,7 +41,7 @@ Python program, run with `python3 -I` in a scratch folder, that prints every ope
 filters the terms and the date, the same way for every source.
 
 Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept [--proof TEXT]]
-         [--no-playwright] [--detach]
+         [--board-terms T] [--no-playwright] [--detach]
        | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run]
 """
 import argparse
@@ -256,6 +256,8 @@ def run(opts):
             "--workers", str(opts.workers), "--health", path_of("health"), "--repair", path_of("repair")]
     if opts.since:
         args += ["--since", opts.since]
+    if opts.board_terms:
+        args += ["--board-terms", opts.board_terms]
     for flag in ("no_playwright", "accept", "detach"):
         if getattr(opts, flag):
             args.append("--" + flag.replace("_", "-"))
@@ -504,6 +506,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--out", required=True)
     r.add_argument("--terms", required=True)
+    r.add_argument("--board-terms", default="", help="what a Workday board is searched by (default: the first of --terms)")
     r.add_argument("--since")
     r.add_argument("--workers", type=int, default=16)
     r.add_argument("--only", nargs="*")
