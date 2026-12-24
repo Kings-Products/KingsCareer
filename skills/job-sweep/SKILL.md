@@ -94,7 +94,8 @@ python3 -I <runner> run --scripts <scripts folder> --out <run>/scripts --terms "
 ```
 
 `--health` and `--repair` when the index names them (**Script health**, **Repair queue**);
-`--no-playwright` when its **Playwright** setting is `off`. The runner executes an own script only when
+`--no-playwright` when its **Playwright** setting is `off`; `--board-terms "<terms>"` when the sources page fills
+**Terms for large boards**. The runner executes an own script only when
 the user approved its exact content (the contract's Approval section); the approvals file is
 `script-approvals.json` beside the scripts folder unless the index names another (`--approvals`).
 
@@ -135,7 +136,7 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   one here: only the user does, after `show`.
 - A source marked `incomplete` answered but could not list the whole board (a very large Workday tenant,
   a failed page): its listed jobs are cards, and the source also goes to a sweeper, which searches it by
-  the terms.
+  the terms (a Workday board only by the first one, or by **Terms for large boards**).
 - A source marked `paused` is the exception to all of the above: the LinkedIn reader was refused (or the pause
   file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
   repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:

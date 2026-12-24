@@ -31,6 +31,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, role_key, run_date  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
+from sweep_candidates import UNNAMED  # noqa: E402
 
 PLACE = re.compile(r"\b(?:remot[eo]|remote work|trabalho remoto|home office|h[ií]brido|hybrid|presencial|on site|onsite|"
                    r"brasil|brazil|latam|worldwide|anywhere)\b")
@@ -50,8 +51,15 @@ def place_free(card):
     return re.sub(r"\s+", " ", role).strip()
 
 
+def employer(card):
+    """The company key of the title, else of the company field; "" when neither names an employer."""
+    name = company_key(card["title"], card.get("empresa") or "")
+    return "" if name in UNNAMED or fold(name).strip() in UNNAMED else fold(name)
+
+
 def key(card):
-    return fold(company_key(card["title"]) or card.get("empresa")).strip(), place_free(card)
+    """(company, role) of the card, or None when it names no company: a title alone never proves two cards are one role."""
+    return (employer(card), place_free(card)) if employer(card) else None
 
 
 def confirmed(card):
@@ -74,8 +82,7 @@ def main():
 
     groups = collections.defaultdict(list)
     for path, card in cards:
-        # No company yet: the title alone never proves two cards are one role, so the card stays by itself.
-        groups[key(card) if key(card)[0] else path].append((path, card))
+        groups[key(card) or path].append((path, card))
     folded = 0
     kept = []
     for items in groups.values():
@@ -105,7 +112,7 @@ def main():
     earlier = 0
     for path, card in kept:
         countries = set(card.get("pais") or []) | {c.get("pais") for c in card.get("copies") or []}
-        match = [p for p in (pages.get(key(card), []) if key(card)[0] else []) if any(c and c in p["country"] for c in countries)]
+        match = [p for p in pages.get(key(card), []) if any(c and c in p["country"] for c in countries)]
         today = [p for p in match if p["created"] == day]
         if today and not confirmed(card):
             known.append((os.path.basename(path), today[0]["id"], today[0]["title"]))

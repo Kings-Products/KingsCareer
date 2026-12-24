@@ -8,7 +8,7 @@ Usage: refine_cards.py <run dir> [--dry-run]      (only cards with "aggregator":
      terms. QA/testing, IT support, management, sales and other-stack-only titles move to
      <run>/cards-not-target/.
   2. Company names: "Acme", "Acme Inc." and "Acme, Inc." are one employer; cards are folded again by the
-     cleaned company + the role without place words (as fold_cards.py does).
+     cleaned company + the role without place words (as fold_cards.py does). A card that names no employer is left alone.
   3. Same text: one description re-posted under other titles or company names (staffing reposts) is one
      posting; the copies join the first card's `copies`.
   4. Job farms: an employer with many cards whose titles carry a salary ("$1,600 a month") or that posts the
@@ -28,7 +28,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import profile_dir  # noqa: F401,E402
 from notion_schema import normalize_card  # noqa: E402
-from fold_cards import place_free  # noqa: E402
+from fold_cards import employer, place_free  # noqa: E402
 import target_rule  # noqa: E402
 
 SALARY = re.compile(r"[$€£][\d.,]+\s*(?:k\s*)?(?:a|per|/)\s*(?:month|year|hour|mês|ano)", re.I)
@@ -41,7 +41,11 @@ def fold(text):
 
 
 def company(card):
-    name = re.sub(r"[^a-z0-9 ]+", " ", fold(card.get("empresa")))
+    """The cleaned employer name; "" when the card names none, and then nothing here treats it as an employer."""
+    if not employer(card):
+        return ""
+    named = card.get("empresa") or card["title"].split("→", 1)[0]
+    name = re.sub(r"[^a-z0-9 ]+", " ", fold(named))
     return re.sub(r"\s+", " ", SUFFIX.sub(" ", name)).strip()
 
 
@@ -84,7 +88,7 @@ def main():
             counts["not-target"] += 1
             move(run, path, "cards-not-target", dry)
 
-    for name, key in (("same-company", lambda c: (company(c), fold(place_free(c)))), ("same-text", text_key)):
+    for name, key in (("same-company", lambda c: (company(c), fold(place_free(c))) if company(c) else None), ("same-text", text_key)):
         groups, order = collections.defaultdict(list), []
         for item in kept:
             k = key(item[1])
@@ -105,7 +109,8 @@ def main():
 
     by_company = collections.defaultdict(list)
     for item in kept:
-        by_company[company(item[1])].append(item)
+        if company(item[1]):
+            by_company[company(item[1])].append(item)
     suspect = []
     for name, items in by_company.items():
         salary = sum(bool(SALARY.search(role(c))) for _, c in items)

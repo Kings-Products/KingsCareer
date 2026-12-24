@@ -50,7 +50,7 @@ browser, no WebFetch, no judgement beyond what each step says.
      filter the titles by the terms as whole words; then step 2.
    - `"error": "the board didn't answer"` → the source line is `down (<error>)`; next source.
    - A list with pages (`page`, `offset`, "load more", a sitemap) is read to its **last** page for
-     every term, never only the first — see **Pagination** below.
+     every term, never only the first (a Workday board is the exception: only the first term, or the caller's terms for large boards) — see **Pagination** below.
    - Run each source's request on its own, one `curl` per call. A single script that loops over
      many sites gets blocked by the permission check, and a blocked group reads nothing.
 2. **Keep the candidates.** From `jobs`, apply `TARGET`'s keep rule to each title, literally:

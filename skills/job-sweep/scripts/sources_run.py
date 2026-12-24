@@ -27,6 +27,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
 
   run    --scripts DIR --out DIR --terms "ios,swift" [--since YYYY-MM-DD] [--known FILE ...] [--workers N]
          [--health FILE --repair DIR] [--approvals FILE] [--no-playwright] [--only ID ...] [--detach]
+         [--board-terms "ios"]
          Runs every active script in parallel and writes OUT/script-results.json, one entry per source:
          {"id", "name", "url", "type", "total", "jobs": [...], "known": <n>, "seconds"} or {..., "error"}.
          `total` is the board's whole count (absent when the board was only searched, a Workday one); `jobs` only the ones whose title matches a term (whole words,
@@ -43,7 +44,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          (the LinkedIn reader was refused, or the LinkedIn pause file holds today's date: the jobs it read
          are kept as cards, and the source is never read by an agent today; it is no failure, no repair
          entry, no health change, and not "suspect" with its total of 0).
-         The search terms are passed to the `ats_list` reader, which searches by term on boards too big to list,
+         The search terms are passed to the `ats_list` reader, which searches a Workday board by the first one (or by --board-terms),
          and to every script in KINGS_TERMS (comma-separated, as in --terms).
          A script that fails partway hands over what it read: entries with "error" may carry
          "partial": {"read": [...jobs...], "resume": <the script's own resume point>}; their "jobs" are the
@@ -520,7 +521,7 @@ class Finished:
 
     def __init__(self, path, codes, opts):
         self.path, self.lock, self.codes = path, threading.Lock(), codes
-        self.settings = [opts.terms, opts.since]
+        self.settings = [opts.terms, opts.since] + ([opts.board_terms] if opts.board_terms else [])
         self.results, self.minutes, self.only = {}, {}, bool(opts.only)
         # A run of some sources beside a stopped one neither uses nor loses what that one read.
         if self.only:
@@ -750,6 +751,8 @@ def run(opts):
     if opts.detach:
         detach(opts)
         return
+    if opts.board_terms:
+        os.environ["KINGS_BOARD_TERMS"] = opts.board_terms  # read by ats_list
     if running(opts.out):
         print("ERROR: another run (pid %d) is writing to %s" % (running(opts.out), opts.out), file=sys.stderr)
         sys.exit(2)
@@ -1070,6 +1073,7 @@ def main():
     r.add_argument("--scripts", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--terms", required=True)
+    r.add_argument("--board-terms", default="", help="what a Workday board is searched by (default: the first of --terms)")
     r.add_argument("--since")
     r.add_argument("--known", nargs="*")
     r.add_argument("--workers", type=int, default=16)

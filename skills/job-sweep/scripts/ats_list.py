@@ -446,8 +446,9 @@ def workday_posted(text):
 
 def main_term(terms):
     """The one term a Workday board is searched by: the first of the list, or the shorter one that covers it ("iOS" for
-    "Senior iOS"). The search is fuzzy and reads the posting's text, so the main term already finds the role's other titles,
-    while a second one mostly brings noise: "swift" also answers with every "shift" (2,000 jobs on one board, 25 for "ios")."""
+    "Senior iOS"; the earliest of the list when several do). The search is fuzzy and reads the posting's text, so the main
+    term already finds the role's other titles, while a second one mostly brings noise ("swift" also answers with every
+    "shift"). A second one that earns its calls is asked for with --search."""
     return [t for t in fewest(terms) if re.search(r"(?<!\w)%s(?!\w)" % re.escape(t), terms[0].lower())][:1]
 
 
@@ -553,6 +554,9 @@ def main():
     ap.add_argument("url", help="board URL or method text")
     ap.add_argument("--terms", default="")
     ap.add_argument("--since")
+    ap.add_argument("--search", default=os.environ.get("KINGS_BOARD_TERMS", ""),
+                    help="what a Workday board is searched by, comma-separated (default: the main one of --terms); "
+                         "the titles are still filtered by --terms")
     a = ap.parse_args()
     for pattern, ats, reader in BOARDS:
         m = re.search(pattern, a.url, re.I)
@@ -568,7 +572,7 @@ def main():
         # may have two letters itself)
         host, rest = board.split("/", 1)
         board = host + "/" + re.sub(r"^(?:wday/cxs/[\w-]+/|[a-z]{2}(?:-[A-Z]{2})?/(?=.))", "", rest)
-        SEARCH[:] = main_term(terms)
+        SEARCH[:] = fewest([t.strip() for t in a.search.split(",") if t.strip()]) or main_term(terms)
         TENANT[:] = re.findall(r"wday/cxs/([\w-]+)/", a.url)[:1]
     del INCOMPLETE[:]
     jobs = reader(board)

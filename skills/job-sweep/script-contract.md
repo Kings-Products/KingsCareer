@@ -53,7 +53,8 @@ An own script runs as `python3 -I`, so it cannot import a helper: these are **te
 
 **A Workday board never gets an own script** when `ats_list` reads it: an own one that lists the whole board, or
 waits several seconds a page, holds up every other Workday board. It needs no template: `ats_list <board URL>`
-searches it by **one term only, the first of the run's list**, one call a page every 15 s, and prints `total: null` (nobody counted the board). The
+searches it by **one word, the first of the run's terms** (`--board-terms` names others, when a second one is worth
+its calls), one call a page every 15 s, and prints `total: null` (nobody counted the board). The
 runner has a few readers for all the Workday boards, spreading each cluster (wd1, wd5…) over the whole run. A
 `/wday/cxs/<tenant>/<site>/jobs` URL names a tenant that differs from the host's.
 
