@@ -110,6 +110,9 @@ browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's
   limits per IP, often with a Cloudflare page instead of JSON: **parallel requests only reach the 429 sooner**, so
   check one board at a time, with a gap between calls and 30–90 s waits after a refusal, never a burst. A big
   tenant is read once, **by search term** (`searchText`, 20 a page, capped at 1000 per search), not by a full read.
+  **Search by one word, the main one of the user's area (the first of `TERMS`)**: the search is fuzzy and reads the
+  posting's text, so a second term mostly adds pages, refusals and waiting. Add a second one only when it finds roles
+  the first one misses, and say so in the source's method. Example: `swift` also matches every "shift".
 - **Workable**: probing slugs that do not exist ends in a 429 ("too many requests") after a few; probe it last,
   and count a board through `apply.workable.com/<slug>/llms.txt` or `/jobs.md`, which avoid the throttled API. An
   empty board can be a dormant account: it is still a source. **A shared board** (one account posting for many
@@ -122,7 +125,7 @@ browser, read the ATS host's `robots.txt` and sitemap, filtered by the company's
 - **A huge board** (thousands of openings, an agency's or an aggregator's feed): never read it to the end. If it
   lists newest first (prove it on pages 1, 2, 3 and a late one), the method is "read back to the sweep's date
   window and stop at the first older posting" (`KINGS_SINCE`), serial with a gap, with waits on a 429; if it filters
-  on the server, search by the run's terms. A full read of such a list ends in a 429 and fails.
+  on the server, search by the run's terms (Workday: only the first). A full read of such a list ends in a 429 and fails.
 - **Encrypted list** (a value starting `U2FsdGVkX1`, CryptoJS AES): don't rebuild the crypto. Hook
   `JSON.parse` in a Playwright init script and read the opened object; filter when reading, since the page may
   rewrite the same object.

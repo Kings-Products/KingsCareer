@@ -14,6 +14,7 @@ Opportunities table already has. Two rules, both on the company key + the role w
      on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
      (the new page mentions it as a republication). A page of that role in another country is left to the
      `sweep-verifier` agent (it may be a country copy to merge).
+A card that names no company yet is never folded nor matched to a page here: the `sweep-verifier` agent names it and decides.
 A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
 only the copies for other places fold. `same-origin` cards already have their page and are left alone.
 Nothing is deleted: moved cards stay readable.
@@ -30,6 +31,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, role_key, run_date  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
+from sweep_candidates import UNNAMED  # noqa: E402
 
 PLACE = re.compile(r"\b(?:remot[eo]|remote work|trabalho remoto|home office|h[ií]brido|hybrid|presencial|on site|onsite|"
                    r"brasil|brazil|latam|worldwide|anywhere)\b")
@@ -49,8 +51,15 @@ def place_free(card):
     return re.sub(r"\s+", " ", role).strip()
 
 
+def employer(card):
+    """The company key of the title, else of the company field; "" when neither names an employer."""
+    name = company_key(card["title"], card.get("empresa") or "")
+    return "" if name in UNNAMED or fold(name).strip() in UNNAMED else fold(name)
+
+
 def key(card):
-    return fold(company_key(card["title"])), place_free(card)
+    """(company, role) of the card, or None when it names no company: a title alone never proves two cards are one role."""
+    return (employer(card), place_free(card)) if employer(card) else None
 
 
 def confirmed(card):
@@ -73,7 +82,7 @@ def main():
 
     groups = collections.defaultdict(list)
     for path, card in cards:
-        groups[key(card)].append((path, card))
+        groups[key(card) or path].append((path, card))
     folded = 0
     kept = []
     for items in groups.values():

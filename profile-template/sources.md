@@ -10,7 +10,8 @@ source is yours: add it with `source-check` (one site) or `source-discovery` (co
 
 | Setting | Value |
 |---|---|
-| Search terms (`{query}`) | e.g. `backend`, `Python`, `Senior backend` — yours |
+| Search terms (`{query}`) | e.g. `backend`, `Python`, `Senior backend` — yours, the main one first and in one word: large boards such as Workday are searched only by it |
+| Terms for large boards (Workday) | Optional. Empty → the first search term. One word of your area is best: each extra one makes the board slower and closer to its limit, so add a second only when the first misses roles |
 | Target rule (which titles count, which to drop even when they mention a term) | Empty → `job-sweep` asks you. e.g. `keep backend engineering (Python, Go, APIs, services) · drop a different specialty (frontend-only, data-only) and QA, support, sales, design or management titles that merely mention a term` |
 | Freshness (oldest posting worth recording) | e.g. `60 days` |
 | Location terms (`{location}`) | e.g. `remote`, `EMEA`, `Germany` |

@@ -53,7 +53,8 @@ An own script runs as `python3 -I`, so it cannot import a helper: these are **te
 
 **A Workday board never gets an own script** when `ats_list` reads it: an own one that lists the whole board, or
 waits several seconds a page, holds up every other Workday board. It needs no template: `ats_list <board URL>`
-searches it by the run's terms, one call per term every 15 s, and prints `total: null` (nobody counted the board). The
+searches it by **one word, the first of the run's terms** (`--board-terms` names others, when a second one is worth
+its calls), one call a page every 15 s, and prints `total: null` (nobody counted the board). The
 runner has a few readers for all the Workday boards, spreading each cluster (wd1, wd5…) over the whole run. A
 `/wday/cxs/<tenant>/<site>/jobs` URL names a tenant that differs from the host's.
 
@@ -112,7 +113,7 @@ sweep.
 
 - `total` is every open job on the board (only `ats_list` may print null, for a board it searched and did not count); `jobs` lists **every** open job — the runner filters the
   search terms and the date itself, the same way for every source. (The runner hands the terms to the
-  `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by term;
+  `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by the first term;
   its own filter afterwards is unchanged.) A script that knows it did not reach the whole
   list may add `"incomplete": "<why>"` to its JSON; the plugin's LinkedIn reader adds `"paused": "<why>"` when LinkedIn refused it. `location`, `remote` and `date`
   may be `null`; `date` is ISO (`YYYY-MM-DD`). `link` is the posting's own page (the ATS link when the
@@ -133,6 +134,7 @@ sweep.
   | `KINGS_PROGRESS` | A file to append one JSON line to after each unit of work (a page, a search term): `{"jobs": [<the jobs of that unit>], "resume": <where to go on from: any JSON, e.g. {"term": "Swift", "page": 4}>}` |
   | `KINGS_RESUME` | Set on the second try of a script that failed partway: the last `resume` it saved. Start there; the runner already holds the jobs read before |
   | `KINGS_TERMS` | The search terms of the run, comma-separated (the same value as `--terms`). A script for a search site may query by them instead of hard-coding terms; it still prints every job it read, and the runner still filters by the terms |
+  | `KINGS_BOARD_TERMS` | Only with `--board-terms`: what `ats_list` searches a Workday board by, instead of the first term |
   | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates). A board of thousands that lists newest first is read this way, never to the end: [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 
   When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs

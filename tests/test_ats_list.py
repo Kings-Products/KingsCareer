@@ -270,7 +270,14 @@ class Workday(unittest.TestCase):
         self.assertEqual(sorted(j["title"] for j in jobs), ["Mobile Lead", "Swift Dev", "iOS Engineer"])
         self.assertIsNone(total)
 
-    def test_a_searched_board_costs_one_call_per_term_and_prints_no_total(self):
+    def test_the_main_term_is_the_first_or_the_shorter_one_that_covers_it(self):
+        self.assertEqual(ats.main_term(["iOS", "Swift", "Senior iOS"]), ["ios"])
+        self.assertEqual(ats.main_term(["Senior iOS", "Swift", "iOS"]), ["ios"])
+        self.assertEqual(ats.main_term(["Swift", "iOS"]), ["swift"])
+        self.assertEqual(ats.main_term(["Senior iOS Developer", "iOS", "Developer"]), ["ios"])
+        self.assertEqual(ats.main_term([]), [])
+
+    def test_a_searched_board_costs_one_search_by_the_main_term_and_prints_no_total(self):
         calls = []
 
         def get_json(url, *extra, waits=()):
@@ -281,8 +288,24 @@ class Workday(unittest.TestCase):
         with mock.patch.object(ats, "get_json", get_json), mock.patch.object(sys, "argv", argv), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(ats.main(), 0)
-        self.assertEqual(calls, ["ios", "swift"])
+        self.assertEqual(calls, ["ios"])
         self.assertIsNone(json.loads(out.getvalue())["total"])
+
+    def test_a_second_search_is_only_made_when_asked_for(self):
+        calls = []
+
+        def get_json(url, *extra, waits=()):
+            calls.append(json.loads(extra[extra.index("-d") + 1])["searchText"])
+            return {"total": 1, "jobPostings": [{"title": "Backend Engineer", "externalPath": "/job/1"}]}
+        argv = ["ats_list.py", "https://acme.wd1.myworkdayjobs.com/External", "--terms", "Backend,Python,Go"]
+        for env, extra in (({}, ["--search", "backend, python"]), ({"KINGS_BOARD_TERMS": "backend,python"}, [])):
+            calls.clear()
+            out = io.StringIO()
+            with mock.patch.object(ats, "get_json", get_json), mock.patch.object(sys, "argv", argv + extra), \
+                    mock.patch.dict(ats.os.environ, env), contextlib.redirect_stdout(out):
+                self.assertEqual(ats.main(), 0)
+            self.assertEqual(calls, ["backend", "python"])
+            self.assertEqual(len(json.loads(out.getvalue())["jobs"]), 1)
 
     def test_a_board_past_its_time_hands_back_what_it_read_as_incomplete(self):
         ats.SEARCH[:] = ["ios", "swift"]

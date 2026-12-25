@@ -74,7 +74,7 @@ class Base(unittest.TestCase):
             json.dump(self.index, f)
 
     def opts(self, **kw):
-        base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", since=None, known=None,
+        base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", board_terms="", since=None, known=None,
                     workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False, proof="",
                     approvals=self.approvals, detach=False, ids=[], all=False, id=None)
         base.update(kw)
@@ -103,6 +103,20 @@ class Base(unittest.TestCase):
             return []
         with open(self.argv_log) as f:
             return [json.loads(line) for line in f]
+
+
+class BoardTermsTests(Base):
+    CODE = "import json, os\nprint(json.dumps({'total': 1, 'jobs': [{'title': 'iOS ' + os.environ.get('KINGS_BOARD_TERMS', '-'), " \
+           "'link': 'https://o/1'}]}))\n"
+
+    def test_the_terms_for_large_boards_reach_the_reader_only_when_given(self):
+        for given, seen in (("", "iOS -"), ("ios,swift", "iOS ios,swift")):
+            with mock.patch.dict(os.environ):
+                os.environ.pop("KINGS_BOARD_TERMS", None)
+                self.add("own", self.CODE)
+                self.call(sr.approve, ids=["own"])
+                results, _ = self.run_all(board_terms=given)
+            self.assertEqual(results["own"]["jobs"][0]["title"], seen)
 
 
 class ApprovalTests(Base):
@@ -573,7 +587,7 @@ class BehaviourTests(Base):
         self.assertEqual(progress.state["patience"], 1200)
 
     def test_a_paused_source_is_read_again_by_the_run_that_goes_on(self):
-        finished = sr.Finished(os.path.join(self.tmp, "f.jsonl"), {"a": "x"}, argparse.Namespace(terms="ios", since=None, only=None))
+        finished = sr.Finished(os.path.join(self.tmp, "f.jsonl"), {"a": "x"}, argparse.Namespace(terms="ios", board_terms="", since=None, only=None))
         finished.add({"id": "a", "jobs": [], "paused": "today"}, 1)
         self.assertFalse(os.path.exists(finished.path))
 

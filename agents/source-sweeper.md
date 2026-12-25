@@ -12,6 +12,7 @@ caller decides; you report.
 
 - `SOURCES` — rows with name, access method, URL (templates already filled), login, open check
 - `TERMS` — search terms and location terms
+- `BOARD_TERMS` (optional) — what a Workday board is searched by; without it, the first of `TERMS`
 - `TARGET` — target roles, the **keep rule** (which titles count as the target role, which to
   drop even when they mention it) and the targeting rules (seniority, stack exclusions,
   eligibility). It comes from the profile; never apply a role of your own
@@ -43,14 +44,14 @@ small model for it), follow these steps literally, one source at a time, in the 
 browser, no WebFetch, no judgement beyond what each step says.
 
 1. **List.** Run `python3 -I <ATS_LIST> "<source URL>" --terms "<terms, comma-separated>" --since <SINCE minus 60 days>`
-   (`ATS_LIST` is the caller's path to `job-sweep/scripts/ats_list.py`).
+   (`ATS_LIST` is the caller's path to `job-sweep/scripts/ats_list.py`; add `--search "<BOARD_TERMS>"` when given).
    - JSON with `jobs` → step 2.
    - `"error": "no reader…"` → run it again with the source's method text instead of the URL.
      Still no reader → run the method text yourself with `curl` (browser User-Agent, `-m 25`) and
      filter the titles by the terms as whole words; then step 2.
    - `"error": "the board didn't answer"` → the source line is `down (<error>)`; next source.
    - A list with pages (`page`, `offset`, "load more", a sitemap) is read to its **last** page for
-     every term, never only the first — see **Pagination** below.
+     every term, never only the first (a Workday board is the exception: only the first term, or `BOARD_TERMS`) — see **Pagination** below.
    - Run each source's request on its own, one `curl` per call. A single script that loops over
      many sites gets blocked by the permission check, and a blocked group reads nothing.
 2. **Keep the candidates.** From `jobs`, apply `TARGET`'s keep rule to each title, literally:

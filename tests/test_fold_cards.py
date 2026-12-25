@@ -1,0 +1,82 @@
+"""Two aggregator cards fold into one only when both name the same company: a shared title proves nothing."""
+import contextlib
+import io
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+from notion_support import ProfileCase
+
+import fold_cards
+import refine_cards
+
+
+class FoldCards(ProfileCase):
+    def fold(self, items=(), **cards):
+        run = os.path.join(self.tmp, "run-2026-12-24")
+        os.makedirs(os.path.join(run, "cards"))
+        for name, value in cards.items():
+            with open(os.path.join(run, "cards", name + ".json"), "w") as f:
+                json.dump({"aggregator": True, "link": "https://x.test/" + name, "pais": ["Brazil"], **value}, f)
+        with mock.patch.object(fold_cards, "index_items", lambda: list(items)), mock.patch.object(sys, "argv", ["f", run]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            fold_cards.main()
+        return sorted(os.listdir(os.path.join(run, "cards")))
+
+    def test_cards_that_name_no_company_never_fold(self):
+        self.assertEqual(self.fold(a={"title": "iOS Developer", "local": "Lisbon"}, b={"title": "iOS Developer", "local": "Jakarta"}),
+                         ["a.json", "b.json"])
+
+    def test_a_card_that_names_no_company_is_not_a_known_page(self):
+        page = {"id": "p", "title": "iOS Developer", "ckey": "", "local": "", "country": "Brazil", "created": "2026-12-24"}
+        self.assertEqual(self.fold([page], a={"title": "iOS Developer"}), ["a.json"])
+
+    def test_the_company_field_counts_when_the_title_has_none(self):
+        self.assertEqual(self.fold(a={"title": "iOS Developer", "empresa": "Acme", "local": "Lisbon"},
+                                   b={"title": "iOS Developer", "empresa": "Beta", "local": "Porto"},
+                                   c={"title": "iOS Developer", "empresa": "Acme", "local": "Porto"}), ["a.json", "b.json"])
+
+    def test_the_company_field_is_cleaned_like_the_page_and_a_known_page_takes_the_card(self):
+        page = {"id": "p", "title": "Acme → iOS Developer", "ckey": "acme", "local": "", "country": "Brazil",
+                "created": "2026-12-24"}
+        self.assertEqual(self.fold([page], a={"title": "iOS Developer", "empresa": "Acme, Inc."}), [])
+
+    def test_the_text_for_no_company_is_not_a_company(self):
+        nobody = max(fold_cards.UNNAMED) + " → iOS Developer"
+        self.assertEqual(self.fold(a={"title": nobody, "local": "Lisbon"}, b={"title": nobody, "local": "Porto"}),
+                         ["a.json", "b.json"])
+
+    def refine(self):
+        run = os.path.join(self.tmp, "run-2026-12-24")
+        target = mock.Mock(is_target_role=lambda role: True)
+        with mock.patch.object(refine_cards.target_rule, "load", lambda: target), \
+                mock.patch.object(sys, "argv", ["r", run]), contextlib.redirect_stdout(io.StringIO()):
+            refine_cards.main()
+        return sorted(os.listdir(os.path.join(run, "cards")))
+
+    def test_the_second_pass_keeps_unnamed_cards_apart_too(self):
+        self.fold(a={"title": "iOS Developer", "local": "Lisbon"}, b={"title": "iOS Developer", "local": "Jakarta"},
+                  c={"title": "Acme → iOS Developer"}, d={"title": "Beta → iOS Developer"},
+                  e={"title": "iOS Engineer $90,000 a year"}, f={"title": "iOS Lead $95,000 a year"})
+        self.assertEqual(self.refine(), ["a.json", "b.json", "c.json", "d.json", "e.json", "f.json"])
+
+    def test_the_second_pass_reads_the_company_of_the_title_first(self):
+        nobody = max(fold_cards.UNNAMED)
+        self.fold(a={"title": "Acme → iOS Developer", "empresa": nobody}, b={"title": "Beta → iOS Developer", "empresa": nobody})
+        self.assertEqual(self.refine(), ["a.json", "b.json"])
+
+    def test_the_second_pass_still_folds_and_flags_a_named_employer(self):
+        self.fold(a={"title": "Acme → iOS Developer", "local": "Lisbon"},
+                  b={"title": "iOS Developer", "empresa": "The Acme Group", "local": "Porto"},
+                  c={"title": "Farm → iOS Engineer $900 a month"}, d={"title": "Farm → iOS Lead $950 a month"})
+        self.assertEqual(self.refine(), ["a.json"])
+
+    def test_copies_of_one_company_still_fold(self):
+        self.assertEqual(self.fold(a={"title": "Acme → iOS Developer", "local": "Lisbon"},
+                                   b={"title": "Acme → iOS Developer", "local": "Porto"}), ["a.json"])
+
+
+if __name__ == "__main__":
+    unittest.main()
