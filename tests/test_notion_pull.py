@@ -158,6 +158,13 @@ class SourcesPullTest(ProfileCase):
         self.assertEqual(seen, [(None, None), (True, None)])
         self.assertTrue(self.read(second)["recorded"])
 
+    def test_a_skipped_entry_is_counted_and_not_marked(self):
+        for entry in ({"name": "Delta", "create": True, "access": "api"}, {"id": "s1", "activation": "off"},
+                      {"name": "Nobody", "notes": "new"}):
+            lead = self.lead("a.json")
+            self.assertEqual(self.push_and_look([{**entry, "result": lead}])[-1], (1, 1))
+            self.assertNotIn("recorded", self.read(lead))
+
     def test_the_progress_moves_during_the_push(self):
         ticks = iter(range(0, 1000, 2))
         entries = [{"name": name, "create": True, "access": "browser"} for name in ("Delta", "Echo", "Fox")]

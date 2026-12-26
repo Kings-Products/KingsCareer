@@ -291,7 +291,8 @@ Companies worth watching: <name> — <why> (hire the target remotely, no open ro
 Then update each swept source's **last run** on the sources page (through the sources command when
 the profile has one; that write takes minutes with thousands of sources, and the plugin's
 `sources.py push <file> --progress <file>` keeps `{"done", "total"}` there: run it in the background and
-take the count to the report from that file, unless the report reads it by itself), and note sources whose access changed (a URL that moved, an API that started
+take the count to the report from that file, unless the report reads it by itself; wait for it to end before closing
+the report: exit 1 lists the rows that failed, and the same file run again sends only those), and note sources whose access changed (a URL that moved, an API that started
 failing) right there — the next run depends on it. A source a sweeper couldn't read (empty without
 a browser, blocked, moved) goes to `source-check`, which finds the cheapest way to read it and
 records it before the next run. A script to repair goes to `source-check` → **Repair the scripts**

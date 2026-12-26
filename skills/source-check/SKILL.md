@@ -113,7 +113,8 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    ([`sources-command.md`](sources-command.md)); a command without that key, or rows written by hand → send
    at most 20 entries at a time and mark them after each. A script
    stored apart from the entry, and a result that creates no source (`no-listing`, `dead`…: `recorded` once it is
-   in the report), are marked by you. When its result is fully marked, delete **its lead file**
+   in the report), are marked by you; a source recorded off, or with the browser, because no script
+   works gets `"wants_script": false`. When its result is fully marked, delete **its lead file**
    (a lead that arrived during the run has no result and stays for the next one). The result files stay
    until the end of the run, so the progress counts below stay true; delete `results/` only when every
    result is recorded. A scheduled run stores the scripts and leaves them **pending approval** (§4b): it
