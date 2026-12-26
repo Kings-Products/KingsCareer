@@ -16,6 +16,15 @@ from notion_schema import PROPERTIES  # noqa: E402
 REPORTS_ID = "33333333-3333-3333-3333-333333333333"
 
 
+def _read(block):
+    """A block as Notion answers it: every text with its plain form."""
+    inner = block[block["type"]]
+    if "rich_text" not in inner:
+        return block
+    texts = [dict(t, plain_text=t["text"]["content"]) for t in inner["rich_text"]]
+    return dict(block, **{block["type"]: dict(inner, rich_text=texts)})
+
+
 class FakeNotion:
     """The calls the Notion store makes. `down` makes every call fail; `log` keeps (method, path, body)."""
 
@@ -52,6 +61,7 @@ class FakeNotion:
             self.children.setdefault(parent, []).append(block)
             added.append(block)
             if inner:
+                block["has_children"] = True
                 self._add(block["id"], inner)
         return added
 
@@ -60,6 +70,16 @@ class FakeNotion:
             raise RuntimeError("no network")
         self.log.append((method, path, body))
         parts = path.strip("/").split("?")[0].split("/")[1:]
+        if parts[0] == "data_sources" and parts[-1] == "query":
+            wanted = body["filter"]
+            name = wanted["property"]
+            found = [{"id": page, "properties": properties} for page, properties in self.pages.items()
+                     if (properties[name]["status"] or {}).get("name") == wanted["status"]["equals"]]
+            started = body["sorts"][0]["property"]
+            found.sort(key=lambda page: page["properties"][started]["date"]["start"],
+                       reverse=body["sorts"][0]["direction"] == "descending")
+            at = int(body.get("start_cursor", 0))  # two pages a call, so that the pagination is walked
+            return {"results": found[at:at + 2], "has_more": at + 2 < len(found), "next_cursor": str(at + 2)}
         if parts[0] == "data_sources":
             return {"properties": {name: {"type": kind} for name, kind in self.types.items()}}
         if parts[0] == "pages" and method == "POST":
@@ -78,12 +98,18 @@ class FakeNotion:
             if method == "PATCH":
                 assert len(body["children"]) <= 100
                 return {"results": self._add(parts[1], body["children"])}
-            return {"results": self.children.get(parts[1], [])}
+            return {"results": [_read(block) for block in self.children.get(parts[1], [])]}
         if method == "DELETE":
             assert body is None
             for blocks in self.children.values():
                 blocks[:] = [b for b in blocks if b["id"] != parts[1]]
             return {}
+        if method == "GET":
+            for blocks in self.children.values():
+                for block in blocks:
+                    if block["id"] == parts[1]:
+                        return _read(block)
+            raise RuntimeError(f"GET {path}: Could not find block")
         for blocks in self.children.values():  # PATCH of one table row
             for block in blocks:
                 if block["id"] == parts[1]:

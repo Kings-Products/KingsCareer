@@ -4,6 +4,8 @@ import contextlib
 import datetime
 import json
 import os
+import re
+import uuid
 
 try:
     import fcntl
@@ -11,12 +13,17 @@ except ImportError:  # no lock where the system has none
     fcntl = None
 
 
+# The waiting section as it is in the file, and the mark that starts each of its items: comments, so unseen.
+SECTION = re.compile(r"<!-- waiting -->\n.*?(?:<!-- /waiting -->|(?=\n## )|\Z)", re.S)
+MARK = "<!-- item:%s -->"
+
+
 def write_atomic(path, text):
-    """A reader sees the old file or the new one, never half of one."""
+    """A reader sees the old file or the new one, never half of one. `text` may be bytes."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temporary = f"{path}.{os.getpid()}.tmp"
-    with open(temporary, "w", encoding="utf-8") as f:
-        f.write(text)
+    with open(temporary, "wb") as f:
+        f.write(text if isinstance(text, bytes) else text.encode())
     os.replace(temporary, path)
 
 
@@ -47,8 +54,46 @@ class MarkdownStore:
             if fcntl:
                 fcntl.flock(lock, fcntl.LOCK_EX)
             page = self._load(ref)
+            if page.get("waiting"):
+                # The user ticks and writes in the file: what is there now is what gets rendered back.
+                found = SECTION.search(self._text(ref))
+                if found:
+                    page["kept"] = found[0]
             yield page
             self._save(ref, page)
+
+    def _text(self, ref):
+        try:
+            with open(self.location(ref), encoding="utf-8") as f:
+                return f.read()
+        except FileNotFoundError:
+            return ""
+
+    def ask(self):
+        return self.config.t("ask-markdown")
+
+    def answers(self, ref, items):
+        """Per item, (ticked, what the user wrote in it), or None when its mark is gone."""
+        lines = self._text(ref).splitlines()
+        rendered = {line for item in items for line in item.get("lines", [])}
+        out = []
+        for item in items:
+            mark = MARK % item.get("mark")
+            start = next((i for i, line in enumerate(lines) if mark in line), None)
+            if start is None:
+                out.append(None)
+                continue
+            first = lines[start].replace(mark, "").strip()
+            box = re.match(r"(?:[-*+]|\d+\.) \[([ xX]?)\] *", first)
+            note = [first[box.end():].replace(item.get("line", ""), "") if box else first]
+            for line in lines[start + 1:]:
+                if "<!-- item:" in line or "<!-- /waiting -->" in line or line.startswith("## "):
+                    break
+                line = line.strip()
+                if line not in rendered:
+                    note.append(line.removeprefix(self.config.t("answer")))
+            out.append((bool(box and box[1] in ("x", "X")), "\n".join(x.strip() for x in note if x.strip())))
+        return out
 
     def open(self, job, title, phases, started):
         os.makedirs(self.config.state, exist_ok=True)
@@ -83,8 +128,22 @@ class MarkdownStore:
             if not still or still(page):
                 page.update(fields)
 
-    def write_body(self, ref, markdown, waiting):
-        self.set_fields(ref, body=markdown, waiting=waiting)
+    def write_body(self, ref, markdown, waiting, how="", answer="", choice=False):
+        """Returns the waiting items with their place in the file."""
+        items = []
+        for item in waiting:
+            title = item.get("title", "")
+            if not choice:
+                title = f"[{title}]({item['url']})" if item.get("url") else title
+                title = f"**{title}**: {item.get('need', '')}"
+            title = " ".join(title.split())
+            details = [] if choice else (item.get("details") or "").splitlines()
+            lines = [line.strip() for line in details + [answer] if line.strip()]
+            items.append(dict(item, mark=uuid.uuid4().hex[:8], line=title, lines=lines))
+        with self._change(ref) as page:
+            page.update(body=markdown, waiting=items, how=how, answer=answer, choice=choice)
+            page.pop("kept", None)
+        return items
 
     def _render(self, page):
         t = self.config.t
@@ -101,17 +160,27 @@ class MarkdownStore:
         if page.get("metrics"):
             out += ["", f"## {t('metrics')}"] + [f"- {name}: {value}" for name, value in page["metrics"].items()]
         if page.get("waiting"):
-            out += ["", f"## {t('waiting')}"]
-            for item in page["waiting"]:
-                title = f"[{item.get('title', '')}]({item['url']})" if item.get("url") else item.get("title", "")
-                out.append(f"- [ ] **{title}**: {item.get('need', '')}")
-                out += [f"  {line}" for line in (item.get("details") or "").splitlines()]
+            out += ["", f"## {t('waiting')}", "", page.get("kept") or _section(page)]
         if page["names"]:
             out += ["", f"## {t('phases')}", "", f"| {t('phase')} | {t('situation')} |", "|---|---|"]
             out += [f"| {i}. {name} | {_cell(row)} |" for i, (name, row) in enumerate(zip(page["names"], page["rows"]), 1)]
         if page.get("body"):
             out += ["", page["body"].strip()]
         return "\n".join(out) + "\n"
+
+
+def _section(page):
+    out = ["<!-- waiting -->"] + ([page["how"], ""] if page["how"] else [])
+    for item in page["waiting"]:
+        box = "x" if item.get("checked") else " "
+        out.append(f"- [{box}] {item['line']} {MARK % item['mark']}")
+        if page["choice"]:
+            continue
+        out += [f"  {line}" for line in (item.get("details") or "").splitlines()]
+        if page["answer"]:
+            said = f"{page['answer']} {item.get('answer', '')}".rstrip()
+            out += [""] + [f"  {line}" for line in said.splitlines()]
+    return "\n".join(out + ["<!-- /waiting -->"])
 
 
 def _time(value):

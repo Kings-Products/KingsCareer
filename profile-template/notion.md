@@ -170,7 +170,7 @@ Contacts (participants); the body is the note or transcript as recorded.
 |---|---|---|
 | Name | title | The flow's label |
 | Job | select | `job-sweep`, `source-check`, `source-repair`, `job-apply`, `opportunity-status` |
-| Status | status | `In progress`, `Done`, `Failed`, `Paused`, `Needs you` |
+| Status | status | `In progress`, `Done`, `Failed`, `Paused`, `Needs you`, `Continue` (you set it to go on with what you ticked) |
 | Started · Ended | date | |
 | Duration (min) | number | Without the time the run was paused |
 | Current phase · Phases | number | Records checked and to check, for a flow without phases |

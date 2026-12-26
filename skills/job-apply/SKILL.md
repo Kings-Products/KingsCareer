@@ -58,7 +58,9 @@ outside the run.
 
 A released role is a role file of an earlier `RUN` with **no `result`** and a `previous` field
 (`{"result", "detail"}`: how it ended), plus `released` (when) and, optionally, `user_note` (what the
-user answered). A profile whose reports let the user release roles there writes it; asked in a
+user answered). A report releases them with `continue` ([`lib/report`](../../lib/report/README.md): the user
+ticks them in the report; give each waiting entry its `role` path, and an invitation its `step`, `person` and
+`link`); the resumed run finds `RUN` in the report's `<state>/<ref>.waiting.json`. A profile with a report command of its own writes it its own way; asked in a
 conversation, this skill writes it: find the role file, move `result` and `detail` to `previous`, add
 `released` and the answer.
 

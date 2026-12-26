@@ -90,7 +90,7 @@ OPTIONS = {
     },
     "reports": {
         "status": {"in-progress": "In progress", "done": "Done", "failed": "Failed", "paused": "Paused",
-                   "needs-you": "Needs you"},
+                   "needs-you": "Needs you", "continue": "Continue"},
     },
 }
 OPEN_GROUPS = {("sources", "category"), ("sources", "region")}

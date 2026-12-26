@@ -8,7 +8,7 @@ import sys
 from career_profile import data_source, schema
 from markdown_store import write_atomic
 from notion_api import api
-from notion_blocks import blocks, heading, rich, table
+from notion_blocks import blocks, heading, paragraph, rich, table
 from notion_schema import REQUIRED
 
 FIELDS = ("phase", "phases", "ended", "minutes", "summary", "tokens", "cost", "opportunities")
@@ -120,10 +120,17 @@ class NotionStore:
             api(f"/v1/pages/{ref}", "PATCH",
                 {"properties": self.names.payload("status", self.names.option("status", status))})
 
-    def write_body(self, ref, markdown, waiting):
+    def ask(self):
+        return self.config.t("ask-notion", status=self.names.option("status", "continue"))
+
+    def write_body(self, ref, markdown, waiting, how="", answer="", choice=False):
+        """Returns the waiting items with their blocks."""
         children = []
         if waiting:
-            children = [heading(self.config.t("waiting"), 2, COLOR)] + [_todo(item) for item in waiting]
+            children = [heading(self.config.t("waiting"), 2, COLOR)] + ([paragraph(how)] if how else [])
+        first = len(children)
+        for item in waiting:
+            children.append(_option(item) if choice else _todo(item, answer))
         children += blocks(markdown, heading_color=COLOR)
         # The blocks of an earlier finish go first, so a report closed twice has one body.
         path = os.path.join(self.config.state, f"{ref}.body.json")
@@ -138,6 +145,67 @@ class NotionStore:
             done = api(f"/v1/blocks/{ref}/children", "PATCH", {"children": children[i:i + 100]})
             ids += [b["id"] for b in done.get("results", [])]
             write_atomic(path, json.dumps(ids))
+        items = []
+        for item, block in zip(waiting, ids[first:]):
+            # What was written inside the item apart from its last line, where the answer goes.
+            own = [b["id"] for b in _children(block)][:-1] if answer and not choice else []
+            # The item's line as Notion reads it back: its markdown is gone.
+            line = _plain(children[first + len(items)])
+            items.append(dict(item, block=block, own=own, line=line))
+        return items
+
+    def answers(self, ref, items):
+        """Per item, (ticked, what the user wrote in it), or None when it was deleted."""
+        out = []
+        for item in items:
+            try:
+                block = api(f"/v1/blocks/{item['block']}")
+            except RuntimeError as error:
+                if "Could not find" not in str(error):
+                    raise  # no network is not a deleted item
+                block = {"archived": True}
+            if block.get("archived") or block.get("in_trash"):
+                out.append(None)
+                continue
+            note = [_plain(block).replace(item.get("line", ""), "") if "value" not in item else ""]
+            if block.get("has_children"):
+                note += [_plain(b).strip().removeprefix(self.config.t("answer"))
+                         for b in _children(block["id"]) if b["id"] not in item.get("own", [])]
+            out.append((block["to_do"]["checked"], "\n".join(x.strip() for x in note if x.strip())))
+        return out
+
+    def _query(self, key, option):
+        """Every report with this status, oldest first."""
+        source = data_source("reports")
+        self.names.adapt(api(f"/v1/data_sources/{source}").get("properties"))
+        status, started = self.names.name(key), self.names.name("started")
+        body = {"page_size": 100, "sorts": [{"property": started, "direction": "ascending"}],
+                "filter": {"property": status, self.names.kind(key): {"equals": self.names.option(key, option)}}}
+        while True:
+            found = api(f"/v1/data_sources/{source}/query", "POST", body)
+            yield from found.get("results", [])
+            if not found.get("has_more"):
+                return
+            body = dict(body, start_cursor=found["next_cursor"])
+
+    def to_continue(self):
+        return [page["id"] for page in self._query("status", "continue")]
+
+    def done_days(self):
+        """{job: {day: done reports started that day}}."""
+        out = {}
+        for page in self._query("status", "done"):
+            job = self.names.get(page["properties"], "job")
+            day = (self.names.get(page["properties"], "started", required=False) or "")[:10]
+            days = out.setdefault(job, {})
+            days[day] = days.get(day, 0) + 1
+        return out
+
+
+def _plain(block):
+    """The text of a block, read from Notion or about to be sent to it."""
+    return "".join(t["plain_text"] if "plain_text" in t else t["text"]["content"]
+                   for t in block.get(block.get("type"), {}).get("rich_text", []))
 
 
 def _read(path):
@@ -156,12 +224,18 @@ def _minutes(value):
     return datetime.datetime.fromisoformat(value).isoformat(timespec="minutes")
 
 
-def _todo(item):
+def _todo(item, answer):
     url = item.get("url", "")
     title = {"type": "text", "annotations": {"bold": True},
              "text": {"content": item.get("title", ""), "link": {"url": url} if url.startswith("http") else None}}
-    made = {"checked": False, "rich_text": [title] + rich(": " + item.get("need", ""))}
-    details = blocks(item.get("details") or "", nest=False)[:100]
+    made = {"checked": bool(item.get("checked")), "rich_text": [title] + rich(": " + item.get("need", ""))}
+    details = blocks(item.get("details") or "", nest=False)[:99 if answer else 100]
+    if answer:
+        details.append(paragraph(f"{answer} {item.get('answer', '')}".rstrip()))
     if details:
         made["children"] = details
     return {"type": "to_do", "to_do": made}
+
+
+def _option(item):
+    return {"type": "to_do", "to_do": {"checked": bool(item.get("checked")), "rich_text": rich(item.get("title", ""))}}
