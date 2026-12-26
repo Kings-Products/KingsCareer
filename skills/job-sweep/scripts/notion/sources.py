@@ -48,6 +48,7 @@ Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--
        | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run] [--progress FILE]
 """
 import argparse
+import collections
 import concurrent.futures
 import datetime
 import json
@@ -428,33 +429,45 @@ def write_json(path, value):
 class Progress:
     """How far a push is, for whoever shows it: the entries done in a file, and each lead marked in its own."""
 
-    def __init__(self, path, total):
-        self.path, self.done, self.total = path, 0, total
+    def __init__(self, path, updates):
+        self.path, self.done, self.total = path and os.path.expanduser(path), 0, len(updates)
         self.lock, self.wrote = threading.Lock(), None
+        # A company with two boards may be two entries of one lead: it is marked when the last one is written.
+        self.left = collections.Counter(u["result"] for u in updates if u.get("result"))
+        self.scripted = {u["result"] for u in updates if u.get("result") and u.get("script")}
         self.save()
 
     def save(self):
-        if self.path:
+        if not self.path:
+            return
+        try:
             write_json(self.path, {"done": self.done, "total": self.total})
             self.wrote = time.monotonic()
+        except OSError as error:
+            # Showing the progress never stops the recording.
+            print(f"progress not shown: {error}", file=sys.stderr)
+            self.path = None
 
-    def step(self, entry=None):
-        """One entry ended; `entry` when its row is written, to mark its lead."""
-        if entry and entry.get("result"):
-            mark_result(entry)
+    def step(self, entry, written=False):
+        """One entry ended; `written` when its row, and its script when it has one, are in the database."""
         with self.lock:
+            lead = entry.get("result")
+            if written and lead:
+                self.left[lead] -= 1
+                if not self.left[lead]:
+                    mark_result(lead, lead in self.scripted)
             self.done += 1
-            if self.path and (self.done == self.total or time.monotonic() - self.wrote >= 1):
+            if self.done == self.total or self.path and time.monotonic() - self.wrote >= 1:
                 self.save()
 
 
-def mark_result(entry):
-    path = os.path.expanduser(entry["result"])
+def mark_result(path, scripted):
+    path = os.path.expanduser(path)
     try:
         with open(path, encoding="utf-8") as f:
             lead = json.load(f)
         lead["recorded"] = True
-        if entry.get("script"):
+        if scripted:
             lead["script"] = True
         write_json(path, lead)
     except (OSError, ValueError, TypeError) as error:
@@ -465,7 +478,7 @@ def mark_result(entry):
 def push(file, dry=False, progress=None):
     names = schema("sources")
     updates = json.load(open(file))
-    track = Progress(None if dry else progress, len(updates))
+    track = Progress(None if dry else progress, updates)
     by_name = None
     current = {p["id"]: p for p in rows()}
     # An empty database has no row to learn the column types from: its schema says them.
@@ -477,11 +490,11 @@ def push(file, dry=False, progress=None):
         if needs_script(u, u.get("id"), current):
             print(f"skip: {u.get('name') or u.get('id')} would be on through {u.get('access') or 'its access'} "
                   "without a script: give \"script\": <file>, or record it off with a reason", file=sys.stderr)
-            track.step()
+            track.step(u)
             continue
         if u.get("activation") == names.option("activation", "off") and not u.get("reason"):
             print(f"skip: {u.get('name') or u.get('id')} is switched off without a reason", file=sys.stderr)
-            track.step()
+            track.step(u)
             continue
         page_id = u.get("id")
         if not page_id and u.get("create"):
@@ -502,7 +515,7 @@ def push(file, dry=False, progress=None):
                 print(f"created {u['name']}: {page['id']}", flush=True)
                 if u.get("script"):
                     script_set(page["id"], u["script"])
-                track.step(u)
+                track.step(u, written=True)
                 continue
         if not page_id:
             if by_name is None:
@@ -510,7 +523,7 @@ def push(file, dry=False, progress=None):
             page_id = by_name.get(u["name"].lower())
             if not page_id:
                 print(f"skip: no source named {u['name']!r}", file=sys.stderr)
-                track.step()
+                track.step(u)
                 continue
         props = fields(u)
         if "activation" in u:
@@ -529,13 +542,13 @@ def push(file, dry=False, progress=None):
             if props:
                 api(f"v1/pages/{page_id}", "PATCH", {"properties": props})
             script_set(page_id, u["script"])
-            track.step(u)
+            track.step(u, written=True)
         elif props:
             jobs.append((u, (label, page_id, props, edited.get(page_id))))
         else:
             unchanged += 1
             if not dry:
-                track.step(u)
+                track.step(u, written=True)
     if dry:
         for _, (label, _, props, _) in jobs:
             print(f"would update {label}: {', '.join(props)}")
@@ -545,7 +558,7 @@ def push(file, dry=False, progress=None):
     def update(job):
         entry, row = job
         failure = patch(row)
-        track.step(None if failure else entry)
+        track.step(entry, written=not failure)
         return failure
 
     with concurrent.futures.ThreadPoolExecutor(PUSH_WORKERS) as pool:

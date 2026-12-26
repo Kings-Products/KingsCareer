@@ -91,7 +91,8 @@ leads went to the queue.
 When asked to process the queue, or as a scheduled job (which never asks a question):
 
 1. List the queue folder (not `failed/`). Files in `<queue>/results/` are a run that stopped before
-   recording: record them first (step 3); one already marked `recorded` only needs its lead file deleted. No lead files and no results → say so in one line and stop.
+   recording: record them first (step 3); one already marked `recorded` only needs
+   its lead file deleted, but with `wants_script` and no `script` its script comes first (§4b). No lead files and no results → say so in one line and stop.
 2. **Validate.** Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
    validators in batches of ~20 leads each (`LEADS`), then the browser pass only for the leads that pass
    left as `needs-browser`, one `SOURCE` per validator, **up to 4 at a time**, each in its own tab.
@@ -110,7 +111,9 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    `"script": true` go into its result file **the moment that source is written, never when the whole list
    ends**: give each entry of the command `"result": "<its result file>"` and the command marks it by itself
    ([`sources-command.md`](sources-command.md)); a command without that key, or rows written by hand → send
-   at most 20 entries at a time and mark them after each. Then delete **its lead file**
+   at most 20 entries at a time and mark them after each. A script
+   stored apart from the entry, and a result that creates no source (`no-listing`, `dead`…: `recorded` once it is
+   in the report), are marked by you. When its result is fully marked, delete **its lead file**
    (a lead that arrived during the run has no result and stays for the next one). The result files stay
    until the end of the run, so the progress counts below stay true; delete `results/` only when every
    result is recorded. A scheduled run stores the scripts and leaves them **pending approval** (§4b): it
@@ -245,8 +248,8 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 "When a script stops reading"). When asked, or as the scheduled run after a sweep:
 
 1. List the folder (not `failed/`). Empty → say so in one line and stop. Otherwise write one
-   `<OUT>/<queue file name>` per script, `{"name", "problem"}`, in this run's own folder: it is what a profile
-   that shows the progress counts. Add `"result"` to a script's file **as soon as that script is settled**
+   `<run folder>/<queue file name>` per script, `{"name", "problem"}`: it is what a profile that shows the
+   progress counts. The validator's `OUT` (step 3) is another folder, so it never writes over these files. Add `"result"` to a script's file **as soon as that script is settled**
    (`came back`, `repaired`, `waiting for approval`, `agent`, `off`, `not settled`, `needs the user`), never all
    of them at the end.
 2. **Run them again first, with no agent**: the runner with `--only <ids>`, the same `--health` and
@@ -271,7 +274,7 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 5. Pull when the profile has a pull, then **confirm**: the runner once more with `--only <ids>`. Only a
    script that reads well now counts as repaired. A script waiting for approval is not run, so it
    can't be confirmed yet: report it as "repaired, waiting for approval" and leave its queue file in place. The confirmation adds
-   `"confirmed": true` (or `false`, with the `result` corrected) to the script's file in `OUT`.
+   `"confirmed": true` (or `false`, with the `result` corrected) to the script's file in the run folder.
 
 **Progress.** Phases: read again, diagnosis and repair (files with `result`), confirmation (repaired ones with
 `confirmed`), report.
