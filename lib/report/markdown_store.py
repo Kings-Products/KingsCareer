@@ -1,5 +1,6 @@
 """The run report as one markdown file, `<folder>/<YYYY-MM-DD-HHMMSS>-<job>.md`. Its state is JSON beside the
 other run files, and the page is rendered whole from it on every change."""
+import collections
 import contextlib
 import datetime
 import json
@@ -14,7 +15,9 @@ except ImportError:  # no lock where the system has none
 
 
 # The waiting section as it is in the file, and the mark that starts each of its items: comments, so unseen.
-SECTION = re.compile(r"<!-- waiting -->\n.*?(?:<!-- /waiting -->|(?=\n## )|\Z)", re.S)
+# A heading ends it only when the end mark is gone: an answer may hold one.
+END = "<!-- /waiting -->"
+SECTION = re.compile(rf"<!-- waiting -->\n(?:.*?{END}|.*?(?=\n## )|.*)", re.S)
 MARK = "<!-- item:%s -->"
 
 
@@ -74,8 +77,8 @@ class MarkdownStore:
 
     def answers(self, ref, items):
         """Per item, (ticked, what the user wrote in it), or None when its mark is gone."""
-        lines = self._text(ref).splitlines()
-        rendered = {line for item in items for line in item.get("lines", [])}
+        text = self._text(ref)
+        lines, marked = text.splitlines(), END in text
         out = []
         for item in items:
             mark = MARK % item.get("mark")
@@ -84,13 +87,16 @@ class MarkdownStore:
                 out.append(None)
                 continue
             first = lines[start].replace(mark, "").strip()
+            rendered = collections.Counter(item.get("lines", []))  # each of its own lines, once
             box = re.match(r"(?:[-*+]|\d+\.) \[([ xX]?)\] *", first)
             note = [first[box.end():].replace(item.get("line", ""), "") if box else first]
             for line in lines[start + 1:]:
-                if "<!-- item:" in line or "<!-- /waiting -->" in line or line.startswith("## "):
+                if "<!-- item:" in line or END in line or (not marked and line.startswith("## ")):
                     break
                 line = line.strip()
-                if line not in rendered:
+                if rendered[line]:
+                    rendered[line] -= 1
+                else:
                     note.append(line.removeprefix(self.config.t("answer")))
             out.append((bool(box and box[1] in ("x", "X")), "\n".join(x.strip() for x in note if x.strip())))
         return out
@@ -180,7 +186,7 @@ def _section(page):
         if page["answer"]:
             said = f"{page['answer']} {item.get('answer', '')}".rstrip()
             out += [""] + [f"  {line}" for line in said.splitlines()]
-    return "\n".join(out + ["<!-- /waiting -->"])
+    return "\n".join(out + [END])
 
 
 def _time(value):

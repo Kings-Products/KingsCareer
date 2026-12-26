@@ -149,6 +149,9 @@ class Report:
     def resume(self, job, ref):
         """A paused run starts again: the same report back in progress, the time of the pause left out."""
         self.save_side(ref, "closed", False)
+        # What the earlier run listed as waiting is not listed again by this one.
+        if os.path.exists(self.report_path(ref)):
+            os.replace(self.report_path(ref), os.path.join(self.config.state, f"{ref}.previous.json"))
         parts = self.side(ref, "parts", [])
         until = parse(parts[-1]["end"]) if parts and parts[-1].get("end") else now()
         times = self.bank(self.side(ref, "phases", {}), until)
@@ -275,6 +278,10 @@ class Report:
         if choice and any(not item.get("value") for item in waiting):
             warn("report file: a 'waiting' option without a value, left out")
             waiting = [item for item in waiting if item.get("value")]
+        for item in waiting:
+            # The model writes the report file: only the user's page ticks or answers.
+            for key in ("answer", "note", "released") + (() if choice else ("checked",)):
+                item.pop(key, None)
         run = self.side(ref, "run")
         summary = fields["summary"] or left.get("summary", "")
         if not ok and not summary:
@@ -333,7 +340,7 @@ class Report:
         if not how and continues:
             how = f"{t('how-choice' if choice else 'how-roles')} {self.store.ask()}"
         if waiting:
-            waiting = proceed.carry(self, ref, waiting)
+            waiting = proceed.carry(self, ref, waiting, choice)
         items = self.store.write_body(ref, markdown.strip(), waiting, how,
                                       t("answer") if continues == "roles" else "", choice)
         if waiting:
@@ -592,7 +599,7 @@ def main(argv=None):
             # Never KINGS_JOB_REF: the scheduled job that calls this has a report of its own.
             return 0 if report.go_on(opts.ref) else 1
         if opts.command == "prune":
-            if not hasattr(report.store, "done_days"):
+            if not hasattr(report.store, "days"):
                 print("nothing to prune: the reports are the local files")
             else:
                 for line in proceed.prune(report, now(), opts.dry_run):

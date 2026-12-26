@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -9,7 +10,10 @@ from unittest import mock
 from report_support import REPORTS_ID, FakeNotion, ReportCase
 
 import notion_store
+import proceed
 import report
+from career_profile import schema
+from notion_schema import OPTIONS, PROPERTIES
 
 WAITING = [
     {"title": "Acme → iOS", "url": "https://example.com/1", "need": "log in to the site", "role": "",
@@ -300,6 +304,168 @@ class Flows:
         self.close(ref, self.items)
         self.assertIn("written before", self.body(ref))
 
+    def rewrite(self, path, **fields):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(data, **fields), f)
+
+    def resumed(self):
+        with open(self.log, encoding="utf-8") as f:
+            return len(f.read().splitlines())
+
+    def untick(self, ref, index):
+        self.tick(ref, index, False)
+
+    def test_a_role_that_is_not_waiting_is_never_put_back(self):
+        sent = {"result": "sent", "detail": "ok", "recorded": True}
+        for data, moved in ((sent, False), ({"result": "skipped"}, False), ({}, False),
+                            ({"result": "blocked"}, True), ({"previous": {"result": "waiting"}}, True)):
+            role = self.role("a", **(data or {"note": 1}))
+            ref = self.finished([{"title": "Acme", "need": "verify the e-mail", "role": role}])
+            before = self.files()
+            self.tick(ref, 0)
+            self.go_all(ref)
+            self.assertEqual(self.files() != before, moved, data)
+            self.assertTrue(self.waiting(ref)["items"][0]["released"])
+            if not moved:
+                self.assertIn("released 1", self.said)
+            self.forget(ref)
+
+    def test_a_resumed_run_does_not_list_the_first_report_again(self):
+        ref = self.finished()
+        self.tick(ref, 0)
+        self.go_all(ref)
+        self.report.finish("job-apply", ref)
+        self.assertEqual(self.status(ref), "done")
+        self.assertIsNone(self.waiting(ref))
+
+    def test_a_role_written_by_the_run_is_not_restored(self):
+        role = self.role("a")
+        script = f"open({role!r}, 'w').write('{{\"result\": \"sent\"}}'); raise SystemExit(1)"
+        ref = self.finished([{"title": "Acme", "need": "log in", "role": role}],
+                            settings={"resume": [sys.executable, "-c", script]})
+        self.tick(ref, 0)
+        self.set_to_continue(ref)
+        self.assertIn("written since", self.go(ref, False))
+        self.assertEqual(self.read_role(0), {"result": "sent"})
+
+    def test_a_command_that_fails_after_the_run_started_undoes_nothing(self):
+        ref = self.finished(settings=self.command(0))
+        self.tick(ref, 0)
+
+        def started(command, job, ref):
+            report.Report().resume(job, ref)
+            return 1, "timed out"
+        with mock.patch.object(proceed, "run_command", started):
+            self.assertIn("after the run started", self.go(ref, False))
+        self.assertIn("previous", self.read_role(0))
+        self.assertEqual(self.status(ref), "in progress")
+
+    def test_a_status_written_by_someone_else_is_not_put_back(self):
+        ref = self.finished(settings=self.command(0))
+        self.tick(ref, 0)
+
+        def closed_meanwhile(*args):
+            report.Report().store.set_fields(ref, status="done")
+            return 1, "no"
+        with mock.patch.object(proceed, "run_command", closed_meanwhile):
+            self.go(ref, False)
+        self.assertEqual(self.status(ref), "done")
+
+    def test_a_command_that_takes_too_long(self):
+        ref = self.finished(settings={"resume": [sys.executable, "-c", "import time; time.sleep(8)"]})
+        self.tick(ref, 0)
+        before = self.files()
+        with mock.patch.object(proceed, "TIMEOUT", 0.3):
+            self.assertIn("not resumed", self.go(ref, False))
+        self.assertEqual((self.files(), self.status(ref)), (before, "needs you"))
+
+    def test_a_second_call_while_one_is_resuming(self):
+        ref = self.finished(settings=self.command(0))
+        self.tick(ref, 2)
+        self.set_to_continue(ref)
+        real, calls, seen = proceed.run_command, [], []
+
+        def meanwhile(*args):
+            calls.append(1)
+            seen.append(self.status(ref))  # taken before the command runs
+            if len(calls) == 1:
+                seen.append(proceed.go_on(report.Report(), ref, "later"))
+                with mock.patch.object(proceed, "fcntl", None):
+                    seen.append(proceed.go_on(report.Report(), ref, "later"))
+            return real(*args)
+        with mock.patch.object(proceed, "run_command", meanwhile):
+            self.go(ref)
+        self.assertEqual((seen[0], seen[1][0]), ("in progress", True))
+        self.assertIn("busy", seen[1][1])
+        self.assertIn("nothing to continue", seen[2][1])  # without a lock the status still holds it back
+        self.assertEqual((self.resumed(), len(self.read_role(2)["released_steps"])), (1, 1))
+
+    def test_a_released_item_is_not_released_again(self):
+        ref = self.finished(settings=self.command(0))
+        self.tick(ref, 2)
+        self.go_all(ref)
+        self.report.store.set_fields(ref, status="needs-you")
+        self.set_to_continue(ref)
+        self.assertIn("already released", self.go(ref, False))
+        self.assertEqual((self.resumed(), len(self.read_role(2)["released_steps"])), (1, 1))
+
+    def test_a_run_that_ended_before_the_command_returned_keeps_its_status(self):
+        for code in (0, 75):
+            ref = self.finished(settings=self.command(0))
+            self.tick(ref, 0)
+
+            def fast(command, job, ref):
+                report.Report().resume(job, ref)
+                self.close(ref, self.items[1:2])
+                return code, ""
+            with mock.patch.object(proceed, "run_command", fast):
+                self.go(ref, code == 0)
+            self.assertEqual(self.status(ref), "needs you")
+            self.forget(ref)
+
+    def test_the_report_file_cannot_tick_or_answer(self):
+        ref = self.finished([{"title": "Acme", "need": "approve", "role": self.role("a"), "checked": True,
+                              "answer": "yes, send it", "note": "yes", "released": True}])
+        self.assertNotIn("yes, send it", self.body(ref))
+        self.go_all(ref)
+        self.assertEqual(self.read_role(0), {"result": "waiting", "detail": "needs you"})
+        self.assertEqual(self.status(ref), "done")
+
+    def test_a_tick_stays_only_on_the_same_text(self):
+        role = self.role("a")
+        item = {"title": "A", "need": "approve the text", "role": role, "details": "text one"}
+        for change in ({"details": "text two"}, {"need": "approve another"}):
+            ref = self.finished([item])
+            self.tick(ref, 0)
+            self.answer(ref, 0, "mind it")
+            self.close(ref, [dict(item, **change)])
+            self.go_all(ref)
+            self.assertEqual(self.status(ref), "done", change)
+            self.assertIn("mind it", self.body(ref))
+            self.forget(ref)
+
+    def test_an_unticked_choice_stays_unticked(self):
+        options = [{"value": "a", "title": "A", "checked": True}, {"value": "b", "title": "B"}]
+        ref = self.finished(options, {"flows": {"week": {"continues": "choice"}}}, "week")
+        self.untick(ref, 0)
+        self.tick(ref, 1)
+        self.close(ref, options, "week")
+        self.go_all(ref)
+        self.assertEqual(self.report.side(ref, "choice")["values"], ["b"])
+
+    def test_with_no_item_left_on_the_page_it_keeps_waiting(self):
+        settings = {"flows": {"week": {"continues": "choice"}}}
+        for job, waiting in (("job-apply", None), ("week", [{"value": "a", "title": "A"}])):
+            ref = self.finished(waiting, settings, job)
+            self.wipe(ref)
+            self.set_to_continue(ref)
+            self.assertIn("none of its items is on the page", self.go(ref, False))
+            self.assertEqual(self.status(ref), "needs you")
+            self.assertIsNone(self.report.side(ref, "choice"))
+            self.forget(ref)
+
     def test_two_reports_waiting(self):
         first = self.finished()
         items = self.items
@@ -341,9 +507,9 @@ class MarkdownContinueTest(Flows, ReportCase):
         with open(self.report.store.location(ref), "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
 
-    def tick(self, ref, index):
+    def tick(self, ref, index, on=True):
         def change(lines, at):
-            lines[at] = lines[at].replace("- [ ]", "- [x]")
+            lines[at] = lines[at].replace("- [ ]", "- [x]") if on else lines[at].replace("- [x]", "- [ ]")
         self._edit(ref, index, change)
 
     def answer(self, ref, index, text):
@@ -358,10 +524,53 @@ class MarkdownContinueTest(Flows, ReportCase):
             del lines[at:end]
         self._edit(ref, index, change)
 
+    def wipe(self, ref):
+        page = re.sub(r" ?<!--.*?-->", "", self.body(ref))
+        with open(self.report.store.location(ref), "w", encoding="utf-8") as f:
+            f.write(page)
+
     def go_all(self, *refs):
-        self.assertIn("pass --ref", self.go(ok=False))
+        with mock.patch.dict(os.environ, KINGS_JOB_REF=refs[0]):  # the caller's own report, never taken
+            self.assertIn("pass --ref", self.go(ok=False))
         for ref in refs:
             self.go(ref)
+
+    def under_the_answer(self, ref, index, *more):
+        def change(lines, at):
+            line = next(i for i in range(at, len(lines)) if lines[i].strip().startswith("Your answer:"))
+            lines[line + 1:line + 1] = more
+        self._edit(ref, index, change)
+
+    def test_a_heading_in_an_answer_cuts_nothing(self):
+        ref = self.finished()
+        self.tick(ref, 0)
+        self.tick(ref, 1)
+        self.under_the_answer(ref, 0, "## My reasons", "because X")
+        self.report.store.set_fields(ref, minutes=1)
+        for text in ("because X", "Beta → iOS"):
+            self.assertIn(text, self.body(ref))
+        self.go(ref)
+        self.assertEqual(self.read_role(0)["user_note"], "## My reasons\nbecause X")
+        self.assertIn("previous", self.read_role(1))
+
+    def test_without_the_end_mark_a_heading_ends_the_section(self):
+        ref = self.finished()
+        page = self.body(ref).replace("<!-- /waiting -->", "")
+        with open(self.report.store.location(ref), "w", encoding="utf-8") as f:
+            f.write(page)
+        self.tick(ref, 2)
+        self.report.store.set_fields(ref, minutes=1)
+        self.assertEqual(self.body(ref).count("## Status"), 1)
+        self.go(ref)
+        self.assertNotIn("user_note", self.read_role(2)["released_steps"][0])
+
+    def test_an_answer_equal_to_a_line_of_the_details(self):
+        ref = self.finished([{"title": "A", "need": "choose", "role": self.role("a"), "details": "- yes\n- no"},
+                             {"title": "B", "need": "x", "role": self.role("b"), "details": "maybe"}])
+        self.tick(ref, 0)
+        self.under_the_answer(ref, 0, "  - yes", "  maybe")
+        self.go(ref)
+        self.assertEqual(self.read_role(0)["user_note"], "- yes\nmaybe")
 
     def test_the_marks_do_not_show_and_the_section_reads_as_meant(self):
         ref = self.finished()
@@ -424,8 +633,13 @@ class NotionContinueTest(Flows, ReportCase):
     def todo(self, ref, index):
         return [b for b in self.fake.children[ref] if b["type"] == "to_do"][index]
 
-    def tick(self, ref, index):
-        self.todo(ref, index)["to_do"]["checked"] = True
+    def tick(self, ref, index, on=True):
+        self.todo(ref, index)["to_do"]["checked"] = on
+
+    def wipe(self, ref):
+        for block in self.fake.children[ref]:
+            if block["type"] == "to_do":
+                block["in_trash"] = True
 
     def answer(self, ref, index, text):
         last = self.fake.children[self.todo(ref, index)["id"]][-1]
@@ -474,6 +688,52 @@ class NotionContinueTest(Flows, ReportCase):
         with mock.patch.object(notion_store, "api", offline):
             self.assertIn("not continued", self.go(ok=False))
         self.assertEqual(self.status(ref), "continue")
+
+    def test_an_edit_inside_an_item_is_the_users_word(self):
+        ref = self.finished([{"title": "A", "need": "approve", "role": self.role("a"),
+                              "details": "Proposed: 5 years\n\nsame\n\nsame"}])
+        self.tick(ref, 0)
+        inside = self.fake.children[self.todo(ref, 0)["id"]]
+        inside[0]["paragraph"]["rich_text"][0]["text"]["content"] = "Proposed: 3 years"
+        self.fake._add(self.todo(ref, 0)["id"], [{"type": "paragraph", "paragraph": {
+            "rich_text": [{"type": "text", "text": {"content": "same"}}]}}])
+        self.go_all(ref)
+        self.assertEqual(self.read_role(0)["user_note"], "Proposed: 3 years\nsame")
+
+    def test_no_read_of_an_item_is_needed_to_keep_its_place(self):
+        ref = self.finished()
+        real = self.fake
+
+        deleted = []
+
+        def no_reads(path, method="GET", body=None):
+            if method == "DELETE":
+                deleted.append(path)  # from here on the old blocks are gone
+            if deleted and method == "GET" and "children?" in path and "/blocks/" + ref not in path:
+                raise RuntimeError("gave up after retries")
+            return real(path, method, body)
+        with mock.patch.object(notion_store, "api", no_reads):
+            self.close(ref, self.items)
+        self.tick(ref, 0)
+        self.go_all(ref)
+        self.assertIn("previous", self.read_role(0))
+        self.assertNotIn("user_note", self.read_role(0))
+
+    def test_a_database_without_the_continue_option(self):
+        ref = self.finished()
+
+        def options(path, method="GET", body=None):
+            answer = self.fake(path, method, body)
+            if path.startswith("/v1/data_sources/") and method == "GET":
+                answer["properties"]["Status"]["status"] = {"options": [{"name": "Needs you"}, {"name": "Done"}]}
+            return answer
+        with mock.patch.object(notion_store, "api", options):
+            self.assertIn("no 'Continue' option in 'Status'", self.go(ok=False))
+        self.assertEqual(self.status(ref), "needs you")
+        live = {"properties": {name: {"type": kind, kind: {"options": [
+            {"name": option} for key, option in OPTIONS["reports"]["status"].items() if key != "continue"]}}
+            for name, kind in PROPERTIES["reports"].values()}}
+        self.assertEqual([p for p in schema("reports").problems(live) if "Continue" in p], [])
 
     def test_an_item_gone_for_good_and_one_added_inside(self):
         ref = self.finished()
@@ -541,6 +801,17 @@ class PruneTest(ReportCase):
         self.assertTrue(os.path.exists(os.path.join(outside, "2026-02-10.md")))
         self.done(11)
         self.assertEqual(len(self.run_prune()), 2)
+
+    def test_a_day_with_any_run_not_done_stays(self):
+        self.keep("sweeps/2026-02-10.md", "sweeps/2026-02-11.md")
+        self.done(10)
+        for day in (9, 11):
+            self.done(day, job="job-apply")  # another job's pages say nothing about this one's files
+        for status, day in (("failed", 10),):
+            self.clock.now = self.clock.now.replace(month=2, day=day)
+            runner = report.Report()
+            runner.store.set_fields(runner.start("job-sweep"), status=status)
+        self.assertEqual(self.run_prune(), [])
 
     def test_nothing_to_prune_with_markdown_reports(self):
         self.write_notion({})

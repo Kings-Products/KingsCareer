@@ -71,10 +71,10 @@ class FakeNotion:
         self.log.append((method, path, body))
         parts = path.strip("/").split("?")[0].split("/")[1:]
         if parts[0] == "data_sources" and parts[-1] == "query":
-            wanted = body["filter"]
-            name = wanted["property"]
+            wanted = body.get("filter")
             found = [{"id": page, "properties": properties} for page, properties in self.pages.items()
-                     if (properties[name]["status"] or {}).get("name") == wanted["status"]["equals"]]
+                     if not wanted or (properties[wanted["property"]]["status"] or {}).get("name")
+                     == wanted["status"]["equals"]]
             started = body["sorts"][0]["property"]
             found.sort(key=lambda page: page["properties"][started]["date"]["start"],
                        reverse=body["sorts"][0]["direction"] == "descending")

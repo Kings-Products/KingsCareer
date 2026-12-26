@@ -1,5 +1,6 @@
 """The run report as a page of the profile's Notion reports database (`notion.json` → `data_sources.reports`),
 with the same interface as MarkdownStore. Property and status names are notion_schema's."""
+import collections
 import datetime
 import json
 import os
@@ -146,12 +147,12 @@ class NotionStore:
             ids += [b["id"] for b in done.get("results", [])]
             write_atomic(path, json.dumps(ids))
         items = []
-        for item, block in zip(waiting, ids[first:]):
-            # What was written inside the item apart from its last line, where the answer goes.
-            own = [b["id"] for b in _children(block)][:-1] if answer and not choice else []
-            # The item's line as Notion reads it back: its markdown is gone.
-            line = _plain(children[first + len(items)])
-            items.append(dict(item, block=block, own=own, line=line))
+        for item, block, sent in zip(waiting, ids[first:], children[first:]):
+            # The texts as Notion reads them back (markdown gone): the item's line, and the blocks inside it apart
+            # from its last one, where the answer goes. What differs from them later is the user's.
+            inside = sent["to_do"].get("children", [])
+            own = [_plain(b).strip() for b in (inside[:-1] if answer else inside)]
+            items.append(dict(item, block=block, own=own, line=_plain(sent)))
         return items
 
     def answers(self, ref, items):
@@ -169,18 +170,31 @@ class NotionStore:
                 continue
             note = [_plain(block).replace(item.get("line", ""), "") if "value" not in item else ""]
             if block.get("has_children"):
-                note += [_plain(b).strip().removeprefix(self.config.t("answer"))
-                         for b in _children(block["id"]) if b["id"] not in item.get("own", [])]
+                own = collections.Counter(item.get("own", []))
+                for inside in _children(block["id"]):
+                    text = _plain(inside).strip()
+                    if own[text]:
+                        own[text] -= 1
+                    else:
+                        note.append(text.removeprefix(self.config.t("answer")))
             out.append((block["to_do"]["checked"], "\n".join(x.strip() for x in note if x.strip())))
         return out
 
-    def _query(self, key, option):
-        """Every report with this status, oldest first."""
+    def _query(self, status=None):
+        """Every report, or those with this status, oldest first."""
         source = data_source("reports")
-        self.names.adapt(api(f"/v1/data_sources/{source}").get("properties"))
-        status, started = self.names.name(key), self.names.name("started")
-        body = {"page_size": 100, "sorts": [{"property": started, "direction": "ascending"}],
-                "filter": {"property": status, self.names.kind(key): {"equals": self.names.option(key, option)}}}
+        live = api(f"/v1/data_sources/{source}").get("properties") or {}
+        self.names.adapt(live)
+        body = {"page_size": 100,
+                "sorts": [{"property": self.names.name("started"), "direction": "ascending"}]}
+        if status:
+            name, kind = self.names.name("status"), self.names.kind("status")
+            option = self.names.option("status", status)
+            known = ((live.get(name) or {}).get(kind) or {}).get("options")
+            if known is not None and option not in [o["name"] for o in known]:
+                raise RuntimeError(f"the reports database has no '{option}' option in '{name}': add it to go on "
+                                   "with runs from their reports")
+            body["filter"] = {"property": name, kind: {"equals": option}}
         while True:
             found = api(f"/v1/data_sources/{source}/query", "POST", body)
             yield from found.get("results", [])
@@ -189,17 +203,20 @@ class NotionStore:
             body = dict(body, start_cursor=found["next_cursor"])
 
     def to_continue(self):
-        return [page["id"] for page in self._query("status", "continue")]
+        return [page["id"] for page in self._query("continue")]
 
-    def done_days(self):
-        """{job: {day: done reports started that day}}."""
-        out = {}
-        for page in self._query("status", "done"):
+    def days(self):
+        """({job: {day: done reports started that day}}, the (job, day) with a report that is not done)."""
+        done, unfinished = {}, set()
+        for page in self._query():
             job = self.names.get(page["properties"], "job")
             day = (self.names.get(page["properties"], "started", required=False) or "")[:10]
-            days = out.setdefault(job, {})
-            days[day] = days.get(day, 0) + 1
-        return out
+            if self.names.option_key("status", self.names.get(page["properties"], "status")) == "done":
+                days = done.setdefault(job, {})
+                days[day] = days.get(day, 0) + 1
+            else:
+                unfinished.add((job, day))
+        return done, unfinished
 
 
 def _plain(block):

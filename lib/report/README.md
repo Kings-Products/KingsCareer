@@ -65,11 +65,12 @@ on; with none ticked the report closes as done. With markdown reports they edit 
 conversation (`continue --ref <ref>`; the HTML comments in that section are its marks). With Notion they set
 the page's status to **Continue** and `continue`, run every few minutes, takes each such page, oldest first.
 
-A released item's role file is changed as `job-apply` §2b says, and `<state>/<ref>.waiting.json` keeps
+A released item's role file is changed as `job-apply` §2b says (one that is not `waiting` or `blocked`, a sent
+one say, is left alone), and `<state>/<ref>.waiting.json` keeps
 `{"run", "items"}` (`released`, `checked`, `note`) for the resumed job. The job is then resumed by the `resume`
-command of `reports.json`, e.g. `["<scheduler>", "resume", "{job}", "{ref}"]`, run without a shell: exit `0`
-resumed; `75` busy, nothing changed, tried again at the next call; anything else, role files restored and the
-reason printed. Without `resume`, `continue` puts the report back in progress and prints the run folder and the
+command of `reports.json`, e.g. `["<scheduler>", "resume", "{job}", "{ref}"]`, run without a shell. It must return as soon
+as the job has started. Exit `0` resumed; `75` busy, nothing changed, tried again at the next call; anything
+else, role files restored (unless written since) and the reason printed. The same release never runs twice. Without `resume`, `continue` puts the report back in progress and prints the run folder and the
 ref, and the session goes on itself.
 
 **Choices.** In a flow with `"continues": "choice"` each waiting item is an option
@@ -81,7 +82,7 @@ ref, and the session goes on itself.
 
 Only with Notion reports. `"prune": {"<job>": ["sweeps/*.md"]}` are globs inside the profile folder, the day
 being the first `YYYY-MM-DD` of the file name. Today and yesterday are kept, and so is a day with more files of
-a glob than done pages of the job.
+a glob than done pages of the job, or with any page of the job not done.
 
 ## Settings — `<profile>/reports.json`, optional
 

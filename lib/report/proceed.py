@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from markdown_store import write_atomic
+from markdown_store import fcntl, write_atomic
 
 BUSY = 75  # the resume command's exit for "not now"
 TIMEOUT = 600  # seconds a resume command is given
@@ -41,21 +41,29 @@ def _key(item):
             None if item.get("role") or item.get("value") else item.get("title"))
 
 
-def carry(report, ref, items):
-    """The items of a new finish, with what the user had ticked or written on the same ones and nobody acted on."""
+def _shown(item):
+    return item.get("need") or "", item.get("details") or ""
+
+
+def carry(report, ref, items, choice):
+    """The items of a new finish, with what the user had ticked or written on the same ones and nobody acted on.
+    A tick approves what the item showed, so it only stays on the same text; a choice keeps tick and untick."""
     waiting, _ = read_waiting(report, ref)
     old = {_key(item): item for item in (waiting or {}).get("items", []) if not item.get("released")}
     for item in items:
         before = old.get(_key(item), {})
         if before.get("note"):
             item["answer"] = before["note"]
-        if before.get("checked"):
+        if choice and before:
+            item["checked"] = bool(before.get("checked"))
+        elif before.get("checked") and _shown(before) == _shown(item):
             item["checked"] = True
     return items
 
 
 def release(item, note, when):
-    """The role file of a released item, changed as job-apply §2b defines it: (path, new text)."""
+    """The role file of a released item, changed as job-apply §2b defines it: (path, new text).
+    None as the text: the role is not waiting (sent, say), and its file is left alone."""
     path = os.path.expanduser(item["role"])
     with open(path, encoding="utf-8") as f:
         role = json.load(f)
@@ -66,8 +74,10 @@ def release(item, note, when):
         # The application itself is done: only this step of it was waiting.
         entry = {key: item[key] for key in ("step", "person", "link") if item.get(key)}
         role.setdefault("released_steps", []).append(dict(entry, released=when, **said))
+    elif role.get("result") not in ("waiting", "blocked") and ("result" in role or "previous" not in role):
+        return path, None
     else:
-        if "result" in role or "previous" not in role:
+        if "result" in role:
             role["previous"] = {"result": role.pop("result", None), "detail": role.pop("detail", None)}
         role.pop("user_note", None)
         role.update(released=when, recorded=False, **said)
@@ -83,8 +93,11 @@ def _bytes(path):
 
 
 def restore(before):
-    for path, content in before.items():
-        if content is None:
+    """`before`: {path: (content before, content written)}. A file the run has written since stays as it is."""
+    for path, (content, written) in before.items():
+        if _bytes(path) != written:
+            warn(f"not restored, written since: {path}")
+        elif content is None:
             os.remove(path)
         else:
             write_atomic(path, content)
@@ -101,7 +114,18 @@ def run_command(command, job, ref):
 
 
 def go_on(report, ref, when):
-    """(went well, what happened) for one report the user asked to continue."""
+    """(went well, what happened) for one report the user asked to continue; one caller at a time per report."""
+    os.makedirs(report.config.state, exist_ok=True)
+    with open(os.path.join(report.config.state, f"{ref}.continue.lock"), "w") as lock:
+        if fcntl:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True, f"{ref}: busy, another continue has it"
+        return _go_on(report, ref, when)
+
+
+def _go_on(report, ref, when):
     page = report.store.read(ref)
     job = page["job"]
     if page["status"] not in ("needs-you", "continue"):
@@ -118,20 +142,36 @@ def go_on(report, ref, when):
     if not waiting:
         # Not "done": the list may be on the machine that ran the job.
         return close("needs-you", f"cannot continue: no waiting list in {report.config.state}", False)
-    ticked = [(item, answer[1]) for item, answer in zip(waiting["items"], answers) if answer and answer[0]]
-    before, released = {}, []
+    if not any(answers):
+        return close("needs-you", "cannot continue: none of its items is on the page", False)
+    choice = continues == "choice"
+    on = [(item, answer[1]) for item, answer in zip(waiting["items"], answers) if answer and answer[0]]
+    ticked = [(item, note) for item, note in on if not item.get("released")]
+    if (choice and any(item.get("released") for item in waiting["items"])) or (on and not ticked):
+        return close("needs-you", "already released, not run again", False)
+    before, released, claimed = {}, [], False
+
+    def write(path, content):
+        before.setdefault(path, (_bytes(path), None))
+        write_atomic(path, content)
+        before[path] = before[path][0], _bytes(path)
+
+    def put_back():
+        # Only over "in progress": whatever else the page says by now was written by the run.
+        if claimed and report.store.read(ref)["status"] == "in-progress":
+            report.store.set_fields(ref, status=page["status"])
 
     def undo():
         restore(before)
         for item in released:
             item.pop("released", None)
         report.save_side(ref, "waiting", waiting)
+        put_back()
 
     try:
-        if continues == "choice":
-            path = os.path.join(report.config.state, f"{ref}.choice.json")
-            before[path] = _bytes(path)
-            report.save_side(ref, "choice", {"values": [item.get("value") for item, _ in ticked], "at": when})
+        if choice:
+            write(os.path.join(report.config.state, f"{ref}.choice.json"),
+                  json.dumps({"values": [item.get("value") for item, _ in ticked], "at": when}))
             released = [item for item, _ in ticked]
         else:
             if not ticked:
@@ -143,8 +183,8 @@ def go_on(report, ref, when):
                     except (OSError, ValueError, AttributeError) as error:
                         warn(f"{ref}: '{item.get('title')}' not released, role file {item['role']}: {error}")
                         continue
-                    before.setdefault(path, _bytes(path))
-                    write_atomic(path, text)
+                    if text is not None:
+                        write(path, text)
                 released.append(item)
             if not released:
                 return close("needs-you", "nothing could be released", False)
@@ -153,7 +193,11 @@ def go_on(report, ref, when):
             item["released"] = True
         report.save_side(ref, "waiting", waiting)
         command = report.config.resume
+        claimed = True
         if command:
+            started = len(report.side(ref, "parts", []))
+            # Before the command: from here on the page is the run's, and no other call takes it.
+            report.store.set_fields(ref, status="in-progress")
             code, reason = run_command(command, job, ref)
         else:
             report.resume(job, ref)
@@ -162,14 +206,13 @@ def go_on(report, ref, when):
         undo()
         raise
     if code:
+        if len(report.side(ref, "parts", [])) > started:
+            return False, f"{ref}: the resume command exited {code} after the run started, left as it is: {reason}"
         undo()
         if code == BUSY:
             return True, f"{ref}: busy, left for the next call"
         return False, f"{ref}: not resumed (exit {code}): {reason}"
     if command:
-        # Until the run starts, the next call must not resume it again.
-        if report.store.read(ref)["status"] in ("needs-you", "continue"):
-            report.store.set_fields(ref, status="in-progress")
         return True, f"{ref}: resumed ({len(released)} ticked)"
     return True, f"{ref}: released {len(released)}, back in progress; run folder: {waiting.get('run') or 'unknown'}"
 
@@ -177,7 +220,7 @@ def go_on(report, ref, when):
 def prune(report, today, dry=False):
     """Deletes the local files of runs that already have a done page; yields a line per file."""
     keep_from = (today - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
-    done = report.store.done_days()
+    done, unfinished = report.store.days()
     profile = os.path.realpath(report.config.profile)
     for job, patterns in report.config.prune.items():
         for pattern in patterns:
@@ -188,8 +231,8 @@ def prune(report, today, dry=False):
                 if day and inside and os.path.isfile(path) and day[0] < keep_from:
                     days.setdefault(day[0], []).append(path)
             for day, paths in sorted(days.items()):
-                # One page per run: a day with more files of this kind than done pages keeps them all.
-                if done.get(job, {}).get(day, 0) < len(paths):
+                # One page per run: a day with a run not done, or more files of this kind than done pages, stays.
+                if (job, day) in unfinished or done.get(job, {}).get(day, 0) < len(paths):
                     continue
                 for path in sorted(paths):
                     if not dry:
