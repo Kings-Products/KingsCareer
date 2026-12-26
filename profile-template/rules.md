@@ -94,7 +94,8 @@ Terms are comma-separated whole words, case-insensitive.
 
 ## Autonomy overrides
 
-The plugin's defaults are in the wiki's kings-career page, "AI autonomy". Override here only what differs for you.
+The plugin's defaults are in the guide [What stays with you](https://github.com/Kings-Products/KingsCareer/wiki/Autonomy). Override
+here only what differs for you.
 
 | Action | Your setting |
 |---|---|
