@@ -6,6 +6,9 @@
 
 - Conteúdo do plugin e README em **inglês**.
 - **Nada pessoal ou de empresa** — o repo é público; dados do candidato ficam no perfil privado.
+- **Toda revisão de PR confere isso** no diff, na wiki e no texto do PR: nome real de recrutador ou contato, empresa de um
+  processo seletivo, valor de proposta ou dado do candidato. Achou, o PR não entra até sair. Exemplo e teste usam pessoa
+  fictícia e `example.com`. A lista `private-names` do KingsActions é opcional e aqui fica vazia de propósito.
 
 ## Versionamento
 
