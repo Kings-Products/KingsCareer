@@ -46,10 +46,17 @@ social network post or a person's profile is not a board: skip it.
 ## 3. Validate — in parallel
 
 One `source-validator` agent per source (Sonnet), all in the same turn, with `SOURCE`, `TERMS`
-(from the sources page), `OUT` (a scratch file per source) and `LANG` (the profile's). Agents
+(from the sources page), `OUT` (a scratch file per source), `LANG` (the profile's) and, unless the index's
+**Reverse API engineering** setting is `off`, `REVERSE_API` (the path of [reverse-api.md](reverse-api.md), plus the
+index's **Reverse API cost limit** when it has a value: empty or `none` is no limit). Agents
 that open the browser each use their own tab; before the batch, open an **anchor tab**
 (`tabs_context_mcp` with `createIfEmpty`) and keep it until the last agent returns — Chrome removes
 an empty tab group, and with it the tabs of the agents still running.
+
+**Reverse API engineering** is the last try before a source is left to the browser: an optional third-party tool,
+used only when it is installed, for one source at a time. The report says what it found, what it cost, and which
+sources stayed on the browser without it because it is missing (once, with the link to install it; never per run
+of a schedule).
 
 **Company leads go in batches**: one validator per ~20 leads (`LEADS`, curl only), not one per
 company — a lead is mostly a few requests, and a batch of 100 one-company agents would cost several

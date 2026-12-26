@@ -21,6 +21,8 @@ results files below), as soon as each source or lead ends: the caller reads the 
 - `REPAIR` — optional, `true` when the source's script stopped reading: `SOURCE` then also brings the
   current script, the problem and the last good total. Start from what the script does, compare it with
   what the site answers now, and say in `changed` what is different before climbing the ladder
+- `REVERSE_API` — optional: the path of the reverse API engineering guide, with the cost limit when there is one.
+  Missing → rung 6 is skipped
 - `LANG` — the language of `how` and `notes` (URLs and field names stay as they are)
 
 ## Rung 0 — a company lead: find its listing
@@ -92,7 +94,11 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    page works, **request it a second time ~10 s later**: some protections let the first load in and block
    the next; a method that only works once is not a method. Never time a request to land before a block does: that is
    getting around it.
-6. Nothing works → `browser-only` with what blocked each rung. A real barrier (access policy below) is
+6. **Reverse API engineering**: one `SOURCE` only (never `LEADS`), with `REVERSE_API` given and no real barrier met:
+   read that guide and follow it. It runs an optional tool that records the page's traffic and points to the call
+   rung 4 missed; the call counts only after you replayed it with `curl` → `api`. When rung 5 already read the whole
+   list, skip this rung.
+7. Nothing works → `browser-only` with what blocked each rung. A real barrier (access policy below) is
    recorded as such, with what it said, and left.
    Before recording a source off because a widget refuses bots, look for another public listing: another
    ATS host, a sitemap, `wp-json`, or the company in LinkedIn's guest job search. List what was checked in
@@ -226,7 +232,7 @@ names when it records the source.
 
 | Verdict | When | Access |
 |---|---|---|
-| `api` | Rung 1, 2 or 4 gave a structured list, tested | `api` |
+| `api` | Rung 1, 2, 4 or 6 gave a structured list, tested | `api` |
 | `page-ok` | Rung 3: the HTML holds the whole list | `page` |
 | `browser-only` | The list exists only in a rendered page and no call replays | `browser` |
 | `login` | A login or paid plan stands between you and the list | `browser-login` |
