@@ -1,2 +1,6 @@
 # Documentation site, built by .github/scripts/build-site.sh. The guides come from the wiki.
 icon: docs/assets/icon-small.svg
+guides:
+  attach:
+    source-check: How-a-source-is-read
+    source-validator: How-a-source-is-read
