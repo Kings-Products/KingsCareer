@@ -89,6 +89,139 @@ class SourcesPullTest(ProfileCase):
             self.push_into_an_empty_database({"object": "error", "message": "Status is expected to be status"})
         self.assertIn("did not create Delta", str(error.exception))
 
+    def push_and_look(self, entries, refuse=(), dry=False, before=None, clock=None, script_set=None, cli=False):
+        """Pushes the entries over one existing row and returns the --progress states; `before` sees every write to Notion."""
+        row = {"id": "s1", "last_edited_time": "t", "properties": {
+            "Source": title("Acme"), "Active": select("On"), "Status": select("Active"), "Access": select("Browser"),
+            "Notes": rt("old")}}
+        progress, states = os.path.join(self.tmp, "progress.json"), []
+        save = sources.write_json
+
+        def seen(path, value):
+            save(path, value)
+            if path == progress:
+                states.append((value["done"], value["total"]))
+
+        def fake_api(path, method="GET", body=None):
+            if path.endswith("/query"):
+                return {"results": [row], "has_more": False}
+            if before and method in ("POST", "PATCH"):
+                before(path, body)
+            if method == "PATCH" and any(path.endswith(r) for r in refuse):
+                raise ValueError("refused")
+            return {"id": "new", "last_edited_time": "t2"}
+
+        updates = os.path.join(self.tmp, "updates.json")
+        with open(updates, "w", encoding="utf-8") as f:
+            json.dump(entries, f)
+        with mock.patch.object(sources, "api", fake_api), mock.patch.object(sources, "write_json", seen), \
+                mock.patch.object(sources, "script_set", script_set or mock.Mock()), \
+                mock.patch.object(sources, "keep_cached_body"), mock.patch.object(sources.time, "sleep"), \
+                mock.patch.object(sources.time, "monotonic", clock or (lambda: 0)), \
+                mock.patch("sys.stdout"), mock.patch("sys.stderr"), \
+                mock.patch("sys.argv", ["sources.py", "push", updates, "--progress", progress]):
+            try:
+                sources.main() if cli else sources.push(updates, dry, progress)
+            except SystemExit:
+                pass
+        return states
+
+    def lead(self, name):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"name": "Olá", "wants_script": True}, f)
+        return path
+
+    def read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_each_lead_is_marked_when_its_row_is_written(self):
+        created, updated, browser = self.lead("a.json"), self.lead("b.json"), self.lead("c.json")
+        states = self.push_and_look([
+            {"name": "Delta", "create": True, "access": "api", "script": "x.txt", "result": created},
+            {"id": "s1", "notes": "new", "result": updated},
+            {"name": "Echo", "create": True, "access": "browser", "result": browser},
+        ])
+        self.assertEqual(self.read(created), {"name": "Olá", "wants_script": True, "recorded": True, "script": True})
+        self.assertTrue(self.read(updated)["recorded"])
+        self.assertNotIn("script", self.read(browser))
+        self.assertEqual((states[0], states[-1]), ((0, 3), (3, 3)))
+
+    def test_a_lead_is_marked_before_the_next_source_is_created(self):
+        first, second = self.lead("a.json"), self.lead("b.json")
+        seen = []
+        self.push_and_look([{"name": "Delta", "create": True, "access": "browser", "result": first},
+                            {"name": "Echo", "create": True, "access": "browser", "result": second}],
+                           before=lambda path, body: seen.append((self.read(first).get("recorded"),
+                                                                  self.read(second).get("recorded"))))
+        self.assertEqual(seen, [(None, None), (True, None)])
+        self.assertTrue(self.read(second)["recorded"])
+
+    def test_a_skipped_entry_is_counted_and_not_marked(self):
+        for entry in ({"name": "Delta", "create": True, "access": "api"}, {"id": "s1", "activation": "off"},
+                      {"name": "Nobody", "notes": "new"}):
+            lead = self.lead("a.json")
+            self.assertEqual(self.push_and_look([{**entry, "result": lead}])[-1], (1, 1))
+            self.assertNotIn("recorded", self.read(lead))
+
+    def test_the_progress_moves_during_the_push(self):
+        ticks = iter(range(0, 1000, 2))
+        entries = [{"name": name, "create": True, "access": "browser"} for name in ("Delta", "Echo", "Fox")]
+        self.assertEqual(self.push_and_look(entries, clock=lambda: next(ticks)), [(0, 3), (1, 3), (2, 3), (3, 3)])
+
+    def test_the_command_line_takes_the_progress_file(self):
+        self.assertEqual(self.push_and_look([{"id": "s1", "notes": "new"}], cli=True), [(0, 1), (1, 1)])
+
+    def test_a_source_whose_script_was_not_stored_is_not_marked(self):
+        for entry in ({"name": "Delta", "create": True, "access": "api"}, {"id": "s1", "notes": "new"}):
+            lead = self.lead("a.json")
+            self.push_and_look([{**entry, "script": "x.txt", "result": lead}], script_set=mock.Mock(side_effect=SystemExit("no")))
+            self.assertNotIn("recorded", self.read(lead))
+
+    def test_an_update_with_a_script_and_an_unchanged_row_are_marked(self):
+        scripted, same = self.lead("a.json"), self.lead("b.json")
+        self.push_and_look([{"id": "s1", "notes": "new", "script": "x.txt", "result": scripted},
+                            {"id": "s1", "notes": "old", "result": same}])
+        self.assertTrue(self.read(scripted)["script"])
+        self.assertTrue(self.read(same)["recorded"])
+
+    def test_a_lead_with_two_rows_waits_for_both(self):
+        lead = self.lead("a.json")
+        entries = [{"name": "Delta", "create": True, "access": "browser", "result": lead},
+                   {"id": "s1", "notes": "new", "result": lead}]
+        self.push_and_look(entries, refuse=["s1"])
+        self.assertNotIn("recorded", self.read(lead))
+        self.push_and_look(entries)
+        self.assertTrue(self.read(lead)["recorded"])
+
+    def test_a_progress_file_that_cannot_be_written_does_not_stop_the_push(self):
+        lead = self.lead("a.json")
+        updates = os.path.join(self.tmp, "updates.json")
+        with open(updates, "w", encoding="utf-8") as f:
+            json.dump([{"name": "Delta", "create": True, "access": "browser", "result": lead}], f)
+        with mock.patch.object(sources, "api", lambda path, *a: {"id": "new", "results": [], "has_more": False, "properties": {}}), \
+                mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            sources.push(updates, progress=os.path.join(self.tmp, "missing", "progress.json"))
+        self.assertTrue(self.read(lead)["recorded"])
+
+    def test_a_row_notion_refuses_is_counted_and_not_marked(self):
+        refused = self.lead("a.json")
+        states = self.push_and_look([{"id": "s1", "notes": "new", "result": refused}], refuse=["s1"])
+        self.assertNotIn("recorded", self.read(refused))
+        self.assertEqual(states[-1], (1, 1))
+
+    def test_a_missing_lead_file_does_not_stop_the_push(self):
+        gone = os.path.join(self.tmp, "gone.json")
+        states = self.push_and_look([{"id": "s1", "notes": "new", "result": gone}])
+        self.assertEqual(states[-1], (1, 1))
+        self.assertFalse(os.path.exists(gone))
+
+    def test_a_dry_run_marks_nothing(self):
+        lead = self.lead("a.json")
+        self.assertEqual(self.push_and_look([{"id": "s1", "notes": "old", "result": lead}], dry=True), [])
+        self.assertNotIn("recorded", self.read(lead))
+
     def test_neutral_values_become_the_databases_options(self):
         self.assertEqual(sources.localize({"activation": "on", "access": "plain page", "type": "company board",
                                            "status": "needs login", "reason": ["captcha"]}),
