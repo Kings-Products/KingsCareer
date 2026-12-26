@@ -36,6 +36,7 @@ writes its own command follows it, and the skills send exactly these keys.
 | `activation` | `on` / `off` in the profile's names — whether the sweep reads the source | A switch |
 | `reason` | **Required when `activation` is `off`** — why, from the off-reason list below, so a later search for another stack or person can switch the source back on by reason. The command refuses an off switch without it | With `activation: off` |
 | `last_run` | ISO date of the sweep that read the source | After a sweep |
+| `result` | The lead's file in the queue's `results/` folder. The command sets `"recorded": true` in it when the row is written, and `"script": true` when the entry's script is stored, before it goes on to the next source: a long list shows its progress source by source | Queue run |
 | `status` | The source's health, in the profile's names: active, needs login, down, record only, off | A change |
 
 Every key but the identifier is optional; a key left out is a column left unchanged (or empty on a new

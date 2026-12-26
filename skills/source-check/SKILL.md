@@ -91,7 +91,7 @@ leads went to the queue.
 When asked to process the queue, or as a scheduled job (which never asks a question):
 
 1. List the queue folder (not `failed/`). Files in `<queue>/results/` are a run that stopped before
-   recording: record them first (step 3). No lead files and no results → say so in one line and stop.
+   recording: record them first (step 3); one already marked `recorded` only needs its lead file deleted. No lead files and no results → say so in one line and stop.
 2. **Validate.** Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
    validators in batches of ~20 leads each (`LEADS`), then the browser pass only for the leads that pass
    left as `needs-browser`, one `SOURCE` per validator, **up to 4 at a time**, each in its own tab.
@@ -106,8 +106,11 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    and the report names it. Never record it `browser-only` on `curl` alone.
 3. **Record after each batch, not once at the end**: the entries of the files that batch wrote, through §4
    (the command and the pull), each with **its script (§4b) in this same run** — a source recorded on
-   and left without its script is read by an agent in every sweep. Set `"recorded": true` and then
-   `"script": true` in its result file as each step is done, and delete **its lead file** right after
+   and left without its script is read by an agent in every sweep. `"recorded": true` and then
+   `"script": true` go into its result file **the moment that source is written, never when the whole list
+   ends**: give each entry of the command `"result": "<its result file>"` and the command marks it by itself
+   ([`sources-command.md`](sources-command.md)); a command without that key, or rows written by hand → send
+   at most 20 entries at a time and mark them after each. Then delete **its lead file**
    (a lead that arrived during the run has no result and stays for the next one). The result files stay
    until the end of the run, so the progress counts below stay true; delete `results/` only when every
    result is recorded. A scheduled run stores the scripts and leaves them **pending approval** (§4b): it
@@ -117,7 +120,8 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
 
 **Progress.** A profile that shows the run's progress (the sweep's phases in a Notion page) counts
 these files: leads in `<queue>/*.json`, results in `<queue>/results/`, `wants_script`, `script` and
-`recorded` inside them. Phases: queue, validation, record, scripts, report.
+`recorded` inside them. Phases: queue, validation, record, scripts, report. The page is how other people
+know what the run is doing, so a file is marked as soon as its item ends, in every phase.
 
 ## 4. Record
 
@@ -240,7 +244,11 @@ Cases met, so they aren't repeated:
 The sweep's runner leaves one file per broken script in the profile's **Repair queue** (the contract's
 "When a script stops reading"). When asked, or as the scheduled run after a sweep:
 
-1. List the folder (not `failed/`). Empty → say so in one line and stop.
+1. List the folder (not `failed/`). Empty → say so in one line and stop. Otherwise write one
+   `<OUT>/<queue file name>` per script, `{"name", "problem"}`, in this run's own folder: it is what a profile
+   that shows the progress counts. Add `"result"` to a script's file **as soon as that script is settled**
+   (`came back`, `repaired`, `waiting for approval`, `agent`, `off`, `not settled`, `needs the user`), never all
+   of them at the end.
 2. **Run them again first, with no agent**: the runner with `--only <ids>`, the same `--health` and
    `--repair`, into a scratch `--out`. What reads well now leaves the queue by itself: the site was down
    or refusing requests. Report it as "came back". An entry of kind `empty` (0 openings, never confirmed)
@@ -262,7 +270,11 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 
 5. Pull when the profile has a pull, then **confirm**: the runner once more with `--only <ids>`. Only a
    script that reads well now counts as repaired. A script waiting for approval is not run, so it
-   can't be confirmed yet: report it as "repaired, waiting for approval" and leave its queue file in place.
+   can't be confirmed yet: report it as "repaired, waiting for approval" and leave its queue file in place. The confirmation adds
+   `"confirmed": true` (or `false`, with the `result` corrected) to the script's file in `OUT`.
+
+**Progress.** Phases: read again, diagnosis and repair (files with `result`), confirmation (repaired ones with
+`confirmed`), report.
 
 A repaired script is never stored on the strength of valid JSON alone: the count has to match the page,
 because a half-read list is the failure this step exists to catch. With no human to check it (a scheduled

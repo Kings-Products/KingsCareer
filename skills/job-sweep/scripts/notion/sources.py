@@ -33,6 +33,9 @@ changed since the last pull (bodies are cached by last_edited_time).
          Only the properties that differ from the row are sent (a row already up to date costs no request), a
          few at a time; a failed row is tried again with a pause, the rest go on, and the failures are listed at
          the end (exit 1). Running the same file again sends only what is still missing.
+         "result" is the lead's file of the source queue: "recorded" (and "script", when the entry has one) turn
+         true in it as soon as the row is written, so a report counts the sources one by one.
+         --progress FILE keeps {"done", "total"} there while the push runs, for any other report.
 
 A script is one of two things. Lines like `ats_list <board URL or method text>` run the shared ATS
 reader once per line and merge the jobs (one source may hold several boards). Anything else is a
@@ -42,7 +45,7 @@ filters the terms and the date, the same way for every source.
 
 Usage: sources.py pull [--out FILE] | run --out DIR --terms T [--since DATE] [--only ID …] [--accept [--proof TEXT]]
          [--board-terms T] [--no-playwright] [--detach]
-       | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run]
+       | script-set PAGE FILE | script-clear PAGE | push FILE [--dry-run] [--progress FILE]
 """
 import argparse
 import concurrent.futures
@@ -415,9 +418,54 @@ def patch(job):
             time.sleep(3 * 3 ** attempt)
 
 
-def push(file, dry=False):
+def write_json(path, value):
+    """A reader of the file never sees it half written."""
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(value, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+class Progress:
+    """How far a push is, for whoever shows it: the entries done in a file, and each lead marked in its own."""
+
+    def __init__(self, path, total):
+        self.path, self.done, self.total = path, 0, total
+        self.lock, self.wrote = threading.Lock(), None
+        self.save()
+
+    def save(self):
+        if self.path:
+            write_json(self.path, {"done": self.done, "total": self.total})
+            self.wrote = time.monotonic()
+
+    def step(self, entry=None):
+        """One entry ended; `entry` when its row is written, to mark its lead."""
+        if entry and entry.get("result"):
+            mark_result(entry)
+        with self.lock:
+            self.done += 1
+            if self.path and (self.done == self.total or time.monotonic() - self.wrote >= 1):
+                self.save()
+
+
+def mark_result(entry):
+    path = os.path.expanduser(entry["result"])
+    try:
+        with open(path, encoding="utf-8") as f:
+            lead = json.load(f)
+        lead["recorded"] = True
+        if entry.get("script"):
+            lead["script"] = True
+        write_json(path, lead)
+    except (OSError, ValueError, TypeError) as error:
+        # The row is in the database: a lead file that can't be marked never stops the rest.
+        print(f"not marked: {path}: {error}", file=sys.stderr)
+
+
+def push(file, dry=False, progress=None):
     names = schema("sources")
     updates = json.load(open(file))
+    track = Progress(None if dry else progress, len(updates))
     by_name = None
     current = {p["id"]: p for p in rows()}
     # An empty database has no row to learn the column types from: its schema says them.
@@ -429,9 +477,11 @@ def push(file, dry=False):
         if needs_script(u, u.get("id"), current):
             print(f"skip: {u.get('name') or u.get('id')} would be on through {u.get('access') or 'its access'} "
                   "without a script: give \"script\": <file>, or record it off with a reason", file=sys.stderr)
+            track.step()
             continue
         if u.get("activation") == names.option("activation", "off") and not u.get("reason"):
             print(f"skip: {u.get('name') or u.get('id')} is switched off without a reason", file=sys.stderr)
+            track.step()
             continue
         page_id = u.get("id")
         if not page_id and u.get("create"):
@@ -449,9 +499,10 @@ def push(file, dry=False):
                                                  "properties": props})
                 if not page.get("id"):
                     raise SystemExit(f"Notion did not create {u['name']}: {page.get('message') or page}")
-                print(f"created {u['name']}: {page['id']}")
+                print(f"created {u['name']}: {page['id']}", flush=True)
                 if u.get("script"):
                     script_set(page["id"], u["script"])
+                track.step(u)
                 continue
         if not page_id:
             if by_name is None:
@@ -459,6 +510,7 @@ def push(file, dry=False):
             page_id = by_name.get(u["name"].lower())
             if not page_id:
                 print(f"skip: no source named {u['name']!r}", file=sys.stderr)
+                track.step()
                 continue
         props = fields(u)
         if "activation" in u:
@@ -477,17 +529,27 @@ def push(file, dry=False):
             if props:
                 api(f"v1/pages/{page_id}", "PATCH", {"properties": props})
             script_set(page_id, u["script"])
+            track.step(u)
         elif props:
-            jobs.append((label, page_id, props, edited.get(page_id)))
+            jobs.append((u, (label, page_id, props, edited.get(page_id))))
         else:
             unchanged += 1
+            if not dry:
+                track.step(u)
     if dry:
-        for label, _, props, _ in jobs:
+        for _, (label, _, props, _) in jobs:
             print(f"would update {label}: {', '.join(props)}")
         print(f"{len(jobs)} rows to update, {unchanged} already up to date (dry run)")
         return
+
+    def update(job):
+        entry, row = job
+        failure = patch(row)
+        track.step(None if failure else entry)
+        return failure
+
     with concurrent.futures.ThreadPoolExecutor(PUSH_WORKERS) as pool:
-        failures = [f for f in pool.map(patch, jobs) if f]
+        failures = [f for f in pool.map(update, jobs) if f]
     print(f"{len(jobs) - len(failures)} rows updated, {unchanged} already up to date, {len(failures)} failed")
     for failure in failures:
         print(f"FAILED {failure}", file=sys.stderr)
@@ -503,6 +565,7 @@ def main():
     q = sub.add_parser("push")
     q.add_argument("file")
     q.add_argument("--dry-run", action="store_true")
+    q.add_argument("--progress", help="a file that holds {\"done\", \"total\"} while the push runs")
     r = sub.add_parser("run")
     r.add_argument("--out", required=True)
     r.add_argument("--terms", required=True)
@@ -523,7 +586,7 @@ def main():
     if opts.cmd == "pull":
         pull(opts.out or path_of("out"))
     elif opts.cmd == "push":
-        push(opts.file, opts.dry_run)
+        push(opts.file, opts.dry_run, opts.progress)
     elif opts.cmd == "run":
         run(opts)
     elif opts.cmd == "script-clear":
