@@ -28,7 +28,8 @@ from markdown_store import MarkdownStore, write_atomic  # noqa: E402
 
 MISSES = 30  # unanswered reads in a row that end `watch`
 STALL = 6 * 3600  # seconds with nothing written in the run folder that end it, and the report as failed
-RETRY = 120  # seconds `watch` gives a finish before running it again
+RETRY = 900  # seconds `watch` gives a finish before running it again: a slow Notion can take minutes
+RETRIES = 5  # runs of a finish that never gets through before `watch` gives up
 # The keys of a report file and their types.
 KEYS = {"summary": str, "markdown": str, "file": str, "opportunities": list, "metrics": dict, "waiting": list}
 
@@ -175,7 +176,7 @@ class Report:
     def watch(self, ref, run, interval=60):
         # The end of the run reads the same folder, for the report.
         self.save_side(ref, "run", os.path.abspath(run))
-        missed, written, started = 0, {}, now().timestamp()
+        missed, retried, written, started = 0, 0, {}, now().timestamp()
         while missed < MISSES:
             try:
                 page = self.store.read(ref)
@@ -192,6 +193,9 @@ class Report:
                 if closed:  # a finish that did not get through, once it has had its time
                     marker = os.path.join(self.config.state, f"{ref}.closed.json")
                     if now().timestamp() - os.path.getmtime(marker) > RETRY:
+                        if retried == RETRIES:
+                            return warn("report not closed: finish never got through")
+                        retried += 1
                         self.finish(page["job"], ref, closed["status"], closed["summary"], parse(closed["ended"]))
                         return
                 elif now().timestamp() - max(started, last_write(run)) > STALL:

@@ -329,12 +329,21 @@ class Closing:
             # The first finish may still be at work: nothing happens until it has had its time.
             waited.append(self.status(ref))
             self.clock.tick(1)
-            assert len(waited) < 10
+            assert len(waited) < 30
         with mock.patch.object(report.time, "sleep", sleep):
             self.report.watch(ref, self.run_dir)
         self.assertEqual(waited[:3], ["in progress"] * 3)
         self.assertEqual(self.status(ref), "done")
         self.assertEqual(self.field(ref, "minutes"), 3)
+
+    def test_watch_gives_up_on_a_finish_that_never_gets_through(self):
+        ref = self.open("job-apply")
+        self.report.save_side(ref, "closed", {"status": "ok", "summary": "", "ended": self.clock.now.isoformat()})
+        with mock.patch.object(report.os.path, "getmtime", return_value=0), \
+                mock.patch.object(report.time, "sleep"), \
+                mock.patch.object(self.report, "finish", side_effect=RuntimeError("refused")) as finish:
+            self.report.watch(ref, self.run_dir)
+        self.assertEqual(finish.call_count, report.RETRIES)
 
     def test_resume_clears_what_the_end_had_written(self):
         ref = self.open("job-apply")
