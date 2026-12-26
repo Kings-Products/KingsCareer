@@ -70,6 +70,7 @@ runner uses (`command -v python3`); write both forms, because a run may call eit
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py export *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py check *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py report *)",
+      "Bash(python3 -I <plugin>/lib/report/report.py *)",
       "Bash(python3 -I <plugin>/lib/linkedin_pause.py status)",
       "Bash(python3 -I <plugin>/lib/linkedin_pause.py write *)",
       "ClaudeInChromeDomain(www.linkedin.com)", "ClaudeInChromeDomain(boards.greenhouse.io)",

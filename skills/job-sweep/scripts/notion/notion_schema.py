@@ -22,8 +22,8 @@ database's own option name keeps working.
 """
 import sys
 
-DBS = ("opportunities", "sources", "applications")
-TYPES = ("title", "rich_text", "url", "email", "date", "select", "status", "multi_select", "checkbox", "relation")
+DBS = ("opportunities", "sources", "applications", "reports")
+TYPES = ("title", "rich_text", "url", "email", "date", "select", "status", "multi_select", "checkbox", "relation", "number")
 
 # key -> (default name, type)
 PROPERTIES = {
@@ -49,7 +49,17 @@ PROPERTIES = {
         "title": ("Title", "title"), "status": ("Status", "select"), "channel": ("Channel", "select"),
         "opportunity": ("Opportunity", "relation"),
     },
+    # A run's report (lib/report).
+    "reports": {
+        "title": ("Name", "title"), "job": ("Job", "select"), "status": ("Status", "status"),
+        "started": ("Started", "date"), "ended": ("Ended", "date"), "minutes": ("Duration (min)", "number"),
+        "phase": ("Current phase", "number"), "phases": ("Phases", "number"), "summary": ("Summary", "rich_text"),
+        "tokens": ("Tokens", "number"), "cost": ("Cost (USD)", "number"),
+        "opportunities": ("Opportunities", "relation"),
+    },
 }
+# Properties a database cannot do without, besides its title.
+REQUIRED = {"reports": ("job", "status", "started", "phase")}
 
 # group (a property key) -> {canonical value: default option name}
 OPTIONS = {
@@ -77,6 +87,10 @@ OPTIONS = {
         "status": {"queued": "Queued", "to-decide": "To decide", "blocked": "Blocked", "applied": "Applied",
                    "confirmed": "Confirmed", "closed": "Closed"},
         "channel": {"ats": "ATS", "easy-apply": "Easy Apply", "email": "E-mail", "dm": "DM", "site": "Site"},
+    },
+    "reports": {
+        "status": {"in-progress": "In progress", "done": "Done", "failed": "Failed", "paused": "Paused",
+                   "needs-you": "Needs you"},
     },
 }
 OPEN_GROUPS = {("sources", "category"), ("sources", "region")}
@@ -112,6 +126,7 @@ TEXTS = {
                        "`sources.py push <file>` writes {last_run} / {status} / {notes} back.",
     },
     "applications": {"link_prefix": "Link: "},
+    "reports": {},  # every text of a report is reports.json's
 }
 
 # Property keys of a card file on disk (written by the sweep prompts) and the English aliases accepted for them.
@@ -168,10 +183,15 @@ class Db:
             if other not in DBS:
                 raise SchemaError(f"names.{other} in notion.json: unknown database (known: {', '.join(DBS)})")
         config = names.get(db) or {}
+        sections = ("properties", "options", "texts") + (("metrics",) if db == "reports" else ())
         for section in config:
-            if section not in ("properties", "options", "texts"):
+            if section not in sections:
                 raise SchemaError(f"names.{db} in notion.json: unknown section '{section}' "
-                                  "(known: properties, options, texts)")
+                                  f"(known: {', '.join(sections)})")
+        # A report's metric name -> the number property it goes to.
+        self.metrics = config.get("metrics") or {}
+        if not isinstance(self.metrics, dict) or not all(isinstance(v, str) for v in self.metrics.values()):
+            raise SchemaError(f"names.{db}.metrics must map metric names to property names")
         self.db = db
         self.plain_text = db == "sources"
         self.props = dict(PROPERTIES[db])
@@ -181,6 +201,8 @@ class Db:
             if value is None:
                 if key in ("title", "name"):
                     raise SchemaError(f"names.{db}.properties.{key}: the title property cannot be null")
+                if key in REQUIRED.get(db, ()):
+                    raise SchemaError(f"names.{db}.properties.{key}: a report cannot do without it")
                 self.props[key] = (None, kind)
             elif isinstance(value, str):
                 self.props[key] = (value, kind)
@@ -291,6 +313,8 @@ class Db:
             return bool(value)
         if kind == "relation":
             return [r["id"] for r in value]
+        if kind == "number":
+            return value
         return value or ""
 
     def _family(self, key, prop):
@@ -321,7 +345,7 @@ class Db:
                 return {name: {kind: [{"text": {"content": value[:2000]}}]}}
             from notion_blocks import rich
             return {name: {kind: rich(value)}}
-        if kind in ("url", "email"):
+        if kind in ("url", "email", "number"):
             return {name: {kind: value}}
         if kind == "date":
             return {name: {"date": {"start": value}}}

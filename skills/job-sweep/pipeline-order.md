@@ -28,7 +28,7 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 
 | # | Step | Who | Needs | Leaves |
 |---|---|---|---|---|
-| 0 | Open the report and write `since.txt` | the session | | the report page or file; `since.txt` |
+| 0 | Open the report (SKILL §1b) and write `since.txt` | the session | | the run report; `since.txt` |
 | 1 | Index of the pipeline | `scripts/notion/vagas_index.py` | `notion` pipeline | `vagas-index.tsv` in the profile folder |
 | 2 | Scripted sources | `scripts/sources_run.py run` (a Notion sources database: `scripts/notion/sources.py run`), then `scripts/notion/script_cards.py <run>` | the index's **Scripted sources** | `scripts/script-results.json`, cards, `known-by-link.tsv`, `scripts/no-text.tsv` |
 | 3 | Sweep | `source-sweeper` agents, in parallel (groups and waves: SKILL §3) | | cards; per group `.sources.json`, then `.done` |

@@ -122,10 +122,13 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
 4. A run never ends with validated leads unrecorded, unless it is out of time: then `results/` stays as
    it is and the next run starts by recording it (step 1), and the report says how many wait.
 
-**Progress.** A profile that shows the run's progress (the sweep's phases in a Notion page) counts
-these files: leads in `<queue>/*.json`, results in `<queue>/results/`, `wants_script`, `script` and
-`recorded` inside them. Phases: queue, validation, record, scripts, report. The page is how other people
-know what the run is doing, so a file is marked as soon as its item ends, in every phase.
+**Progress.** The [run report](../../lib/report/README.md): `start source-check` when `KINGS_JOB_REF` is unset,
+`stage <n>` as each phase starts (1 queue · 2 validation · 3 recording · 4 scripts · 5 report), `watch <queue>` in
+the background, and `finish source-check` when this run did the `start`. It counts leads in `<queue>/*.json` and
+results in `<queue>/results/*.json`, and in each result `verdict`, `recorded`, `script` and `wants_script`; a long
+push adds `--progress <queue>/progress-<phase>.json`. The report is how other people know what the run is doing,
+so a file is marked as soon as its item ends, in every phase. That includes a script the session writes to test many
+leads at once: it writes each `results/<lead file name>` itself, never a scratch file to be copied at the end.
 
 ## 4. Record
 
@@ -277,8 +280,10 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
    can't be confirmed yet: report it as "repaired, waiting for approval" and leave its queue file in place. The confirmation adds
    `"confirmed": true` (or `false`, with the `result` corrected) to the script's file in the run folder.
 
-**Progress.** Phases: read again, diagnosis and repair (files with `result`), confirmation (repaired ones with
-`confirmed`), report.
+**Progress.** The [run report](../../lib/report/README.md), job `source-repair`, on the run folder of step 1, as in
+§3c: `start` when `KINGS_JOB_REF` is unset, `stage <n>`, `watch <run folder>` in the background, `finish` when
+this run did the `start`. Phases: 1 read again · 2 diagnosis and repair (`<run folder>/*.json` with `problem`;
+done: `result`) · 3 confirmation (those with `result` `repaired`; done: `confirmed`) · 4 report.
 
 A repaired script is never stored on the strength of valid JSON alone: the count has to match the page,
 because a half-read list is the failure this step exists to catch. With no human to check it (a scheduled
