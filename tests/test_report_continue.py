@@ -640,6 +640,20 @@ class MarkdownContinueTest(Flows, ReportCase):
             self.assertNotIn("previous", self.read_role(0))
             self.forget(ref)
 
+    def test_the_details_of_an_item_that_lost_its_first_and_answer_lines_are_not_the_previous_ones_note(self):
+        ref = self.finished([{"title": "A", "need": "x", "role": self.role("a")},
+                             {"title": "B", "need": "x", "role": self.role("b"), "details": "Dear B, hello"}])
+        self.tick(ref, 0)
+
+        def all_but_the_details(lines, at):
+            del lines[at]
+            del lines[next(i for i in range(at, len(lines)) if "Your answer:" in lines[i])]
+        self._edit(ref, 1, all_but_the_details)
+        self.assertIn("Dear B, hello", self.body(ref))
+        self.go(ref, False)
+        self.assertEqual(self.status(ref), "needs you")
+        self.assertNotIn("previous", self.read_role(0))
+
     def test_what_was_read_before_the_lines_got_mixed_is_kept(self):
         ref = self.finished(settings=self.command(75))
         self.tick(ref, 0)

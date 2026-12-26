@@ -77,9 +77,12 @@ class MarkdownStore:
 
     def answers(self, ref, items):
         """Per item, (ticked, what the user wrote in it), or None when its mark is gone. The text is None when the
-        item holds another's answer line: that one lost its first line, and whose words these are is not known."""
+        item holds lines of another that lost its first line: whose words these are is not known."""
         text = self._text(ref)
         lines, marked = text.splitlines(), END in text
+        label = self.config.t("answer")
+        orphans = {line for item in items if MARK % item.get("mark") not in text
+                   for line in item.get("lines", [])} - {label}
         out = []
         for item in items:
             mark = MARK % item.get("mark")
@@ -91,7 +94,6 @@ class MarkdownStore:
             rendered = collections.Counter(item.get("lines", []))  # each of its own lines, once
             box = re.match(r"(?:[-*+]|\d+\.) \[([ xX]?)\] *", first)
             note = [first[box.end():].replace(item.get("line", ""), "") if box else first]
-            label = self.config.t("answer")
             answers = -sum(said.startswith(label) for said in item.get("lines", [])[:-1])  # the details' own
             for line in lines[start + 1:]:
                 if "<!-- item:" in line or END in line or (not marked and line.startswith("## ")):
@@ -104,7 +106,7 @@ class MarkdownStore:
                     note.append(line.removeprefix(label))
             said = "\n".join(x.strip() for x in note if x.strip())
             # Only an item with an answer line (the last of its own) can tell.
-            if item.get("lines", [])[-1:] == [label] and answers > 1:
+            if item.get("lines", [])[-1:] == [label] and (answers > 1 or orphans.intersection(note)):
                 said = None
             out.append((bool(box and box[1] in ("x", "X")), said))
         return out
