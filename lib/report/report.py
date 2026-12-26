@@ -7,6 +7,8 @@ profile, or a Notion page when `notion.json` sets `data_sources.reports`. See RE
   report.py watch <run dir> [--ref REF]    counts the running phase's files every minute, until the report closes
   report.py finish <job> [--ref REF] [--status ok|failed|paused]
   report.py file [--ref REF]               prints where the run leaves its report file, before finish
+  report.py continue [--ref REF]           goes on with what the user ticked in a report that waits for them
+  report.py prune [--dry-run]              deletes local files whose run already has a done Notion page
 
 The ref is --ref, else KINGS_JOB_REF. A scheduler also passes KINGS_JOB_STATUS (ok, failed, paused, resuming),
 KINGS_JOB_EXIT, KINGS_JOB_LOG and KINGS_JOB_RESUME_AT.
@@ -23,6 +25,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as report_config  # noqa: E402  also puts lib/ and the Notion scripts on the path
 import flows  # noqa: E402
+import proceed  # noqa: E402
 from career_profile import data_source_or_none, profile_dir  # noqa: E402
 from markdown_store import MarkdownStore, write_atomic  # noqa: E402
 
@@ -31,7 +34,8 @@ STALL = 6 * 3600  # seconds with nothing written in the run folder that end it, 
 RETRY = 900  # seconds `watch` gives a finish before running it again: a slow Notion can take minutes
 RETRIES = 5  # runs of a finish that never gets through before `watch` gives up
 # The keys of a report file and their types.
-KEYS = {"summary": str, "markdown": str, "file": str, "opportunities": list, "metrics": dict, "waiting": list}
+KEYS = {"summary": str, "markdown": str, "file": str, "opportunities": list, "metrics": dict, "waiting": list,
+        "waiting_note": str}
 
 
 def now():
@@ -67,7 +71,7 @@ def checked(found):
         if len(out[key]) < len(items):
             warn(f"report file: an entry of '{key}' is not a {kind.__name__}, left out")
     for item in out["waiting"]:
-        for key in [k for k, v in item.items() if not isinstance(v, str)]:
+        for key in [k for k, v in item.items() if not isinstance(v, bool if k == "checked" else str)]:
             warn(f"report file: 'waiting' {key} is not a text, left out")
             del item[key]
     return {key: value for key, value in out.items() if value}
@@ -145,6 +149,10 @@ class Report:
     def resume(self, job, ref):
         """A paused run starts again: the same report back in progress, the time of the pause left out."""
         self.save_side(ref, "closed", False)
+        # After a release, what the earlier run listed as waiting is not listed again by this one. A run that was
+        # only paused keeps its file.
+        if any(item.get("released") for item in self.waiting_items(ref)) and self.store.read(ref)["status"] != "paused" and os.path.exists(self.report_path(ref)):
+            os.replace(self.report_path(ref), os.path.join(self.config.state, f"{ref}.previous.json"))
         parts = self.side(ref, "parts", [])
         until = parse(parts[-1]["end"]) if parts and parts[-1].get("end") else now()
         times = self.bank(self.side(ref, "phases", {}), until)
@@ -155,9 +163,19 @@ class Report:
             times[str(phase)] = now().isoformat()
             self.store.set_row(ref, phase, f"⏳ {self.t('row-resumed')}")
         self.save_side(ref, "phases", times)
-        self.store.write_body(ref, "", [])
+        proceed.read_waiting(self, ref)  # the page loses the section: keep what the user wrote in it
         self.store.set_fields(ref, summary="", ended=None, minutes=None, status="in-progress")
+        try:
+            self.store.write_body(ref, "", [])
+        except (OSError, RuntimeError) as error:  # the next finish replaces the body anyway
+            warn(f"old report body not removed: {error}")
         return ref
+
+    def waiting_items(self, ref):
+        """The items of `<ref>.waiting.json`; [] without a usable list."""
+        waiting = self.side(ref, "waiting")
+        items = waiting.get("items") if isinstance(waiting, dict) else None
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
     def stage(self, ref, number):
         when = now()
@@ -262,6 +280,20 @@ class Report:
         ok, t, flow = fields["status"] == "done", self.t, self.config.flow(job)
         left = self.report_file(ref)
         waiting = left.get("waiting", []) if ok else []
+        continues = flow.get("continues")
+        choice = continues == "choice"
+        if ok and not left and continues == "roles" and len(parts) > 1:
+            # A resumed run that left no report file: what nobody released is still waiting.
+            gone = ("mark", "line", "lines", "block", "own", "note", "answer", "checked")
+            waiting = [{k: v for k, v in item.items() if k not in gone}
+                       for item in self.waiting_items(ref) if not item.get("released")]
+        if choice and any(not item.get("value") for item in waiting):
+            warn("report file: a 'waiting' option without a value, left out")
+            waiting = [item for item in waiting if item.get("value")]
+        for item in waiting:
+            # The model writes the report file: only the user's page ticks or answers.
+            for key in ("answer", "note", "released") + (() if choice else ("checked",)):
+                item.pop(key, None)
         run = self.side(ref, "run")
         summary = fields["summary"] or left.get("summary", "")
         if not ok and not summary:
@@ -269,7 +301,8 @@ class Report:
         if not summary and run and flow.get("live"):
             summary = flow["live"](run, t)
         if waiting:
-            summary = " · ".join(filter(None, [summary, self.waiting_summary(waiting)]))
+            if not choice:
+                summary = " · ".join(filter(None, [summary, self.waiting_summary(waiting)]))
             fields["status"] = "needs-you"
         fields["summary"] = summary
         markdown = left.get("markdown", "")
@@ -315,7 +348,17 @@ class Report:
                 self.store.set_row(ref, i, f"❌ {t('row-failed')}")
         if ok and rows:
             fields["phase"] = len(rows)
-        self.store.write_body(ref, markdown.strip(), waiting)
+        how = left.get("waiting_note", "")
+        if not how and continues:
+            how = f"{t('how-choice' if choice else 'how-roles')} {self.store.ask()}"
+        if waiting:
+            waiting = proceed.carry(self, ref, waiting, choice)
+        items = self.store.write_body(ref, markdown.strip(), waiting, how,
+                                      t("answer") if continues == "roles" else "", choice)
+        if waiting:
+            self.save_side(ref, "waiting", {"run": run or "", "items": items})
+        elif ok:
+            self.save_side(ref, "waiting", None)
 
     def pause(self, job, ref, page, ended):
         """Stopped by the usage limit: paused, with when it resumes; nothing of the report yet."""
@@ -350,6 +393,8 @@ class Report:
     def waiting_summary(self, items):
         """Short enough for a notification: how many items wait and what kinds of thing they need."""
         def kind(item):
+            if item.get("kind") in ("login", "captcha", "review", "invite"):
+                return item["kind"]  # `need` can be in any language
             if item.get("step") == "invite":
                 return "invite"
             need = item.get("need", "")
@@ -360,6 +405,21 @@ class Report:
         kinds = [self.t(k) for k in ("login", "captcha", "review", "invite") if k in found]
         listed = kinds[0] if len(kinds) == 1 else f"{', '.join(kinds[:-1])} {self.t('and')} {kinds[-1]}"
         return self.t("waiting-one" if len(items) == 1 else "waiting-many", n=len(items), kinds=listed)
+
+    def go_on(self, ref=""):
+        """`continue`: one report, or every one the user set to continue. False when one failed."""
+        if not ref and not hasattr(self.store, "to_continue"):
+            warn("report continue: pass --ref")
+            return False
+        went = True
+        for each in [ref] if ref else self.store.to_continue():
+            try:
+                ok, message = proceed.go_on(self, each, now().isoformat(timespec="minutes"))
+            except (OSError, RuntimeError, ValueError, KeyError) as error:  # the others still go
+                ok, message = False, f"{each}: not continued: {error}"
+            print(message, file=sys.stdout if ok else sys.stderr)
+            went = went and ok
+        return went
 
     # tokens
 
@@ -538,14 +598,25 @@ def main(argv=None):
         if name == "finish":
             sub.add_argument("--status", choices=("ok", "failed", "paused"), default="")
     commands.add_parser("file").add_argument("--ref", default="")
+    commands.add_parser("continue").add_argument("--ref", default="")
+    commands.add_parser("prune").add_argument("--dry-run", action="store_true")
     opts = parser.parse_args(argv)
-    ref = opts.ref or env("REF")
-    if opts.command != "start" and not ref:
+    ref = getattr(opts, "ref", "") or env("REF")
+    if opts.command not in ("start", "continue", "prune") and not ref:
         print("no report named: pass --ref or set KINGS_JOB_REF", file=sys.stderr)
         return 1
     try:
         report = Report()
-        if opts.command == "file":
+        if opts.command == "continue":
+            # Never KINGS_JOB_REF: the scheduled job that calls this has a report of its own.
+            return 0 if report.go_on(opts.ref) else 1
+        if opts.command == "prune":
+            if not hasattr(report.store, "days"):
+                print("nothing to prune: the reports are the local files")
+            else:
+                for line in proceed.prune(report, now(), opts.dry_run):
+                    print(line)
+        elif opts.command == "file":
             print(report.report_path(ref))
         elif opts.command == "start":
             print(report.start(opts.job, ref))

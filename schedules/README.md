@@ -46,6 +46,10 @@ trigger job-apply` from the sweep's `--on-finish` hook), `kings schedule resume 
 usage limit paused (the index's **Sweep resume command**), `kings schedule list` / `logs` for status.
 [Its page](https://github.com/Kings-Platform/KingsScript/tree/main/Scripts/Kings/Schedule) has the details; `kings schedule check` is a real run, not a status check.
 
+A run report that waits for you goes on with `lib/report`'s `continue`: with Notion reports, schedule
+`report.py continue` every few minutes and set `resume` in `reports.json` to your scheduler's resume command
+([how](../lib/report/README.md#going-on-with-a-run)).
+
 **Claude Code's `/schedule`** (cloud routines): a cron-scheduled run in a cloud session. It fits the
 browser-free runs (an API-only sweep, the brief from the pipeline); the ones that need your logged-in
 Chrome run on your machine.

@@ -138,6 +138,14 @@ class ScriptsTest(ReportCase):
         finally:
             sweep.tearDown()
 
+    def test_the_scheduled_applications_go_on_with_released_items(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        for doc in (("schedules", "job-apply.md"), ("skills", "job-apply", "SKILL.md")):
+            with open(os.path.join(root, *doc), encoding="utf-8") as f:
+                text = f.read()
+            for needed in ("<state>/", ".waiting.json", "`released`", "KINGS_JOB_REF"):
+                self.assertIn(needed, text, doc)
+
 
 if __name__ == "__main__":
     unittest.main()

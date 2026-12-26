@@ -35,6 +35,11 @@ TEXTS = {
     "waiting": "Waiting for you", "waiting-one": "{n} waits for you: {kinds}",
     "waiting-many": "{n} wait for you: {kinds}", "login": "login", "captcha": "captcha", "review": "review",
     "invite": "invitation", "and": "and",
+    "continue": "continue", "answer": "Your answer:",
+    "how-roles": "Tick what you released. Unticked items stay as they are. A ticked item's text is approved as "
+                 "shown. An answer goes inside its item, after \"Your answer:\".",
+    "how-choice": "Tick your choice.",
+    "ask-markdown": "Then ask to continue this run.", "ask-notion": "Then set this page's status to {status}.",
     "sources-by-script": "sources by script", "second-try": "second try", "agent-groups": "groups by an agent",
     "in-minutes": "in {n} min", "fronts": "Sources read", "front": "Front", "read": "Read", "failures": "Failures",
     "time": "Time", "fronts-took": "Read side by side: the step took {n} min",
@@ -59,6 +64,10 @@ def _known(keys, allowed, where):
             raise ConfigError(f"{where}: unknown key '{key}' (known: {', '.join(allowed)})")
 
 
+def _texts(value):
+    return isinstance(value, list) and all(isinstance(entry, str) for entry in value)
+
+
 def _spec(value, where):
     if not isinstance(value, str) or (value.startswith("json:") and value.count(":") < 2):
         raise ConfigError(f"{where} must be a counter: a glob, json:<glob>:<test>, union:, lines: or items:")
@@ -67,8 +76,14 @@ def _spec(value, where):
 
 def _flow(job, entry):
     where = f"flows.{job} in reports.json"
-    _known(entry, ("label", "phases"), where)
-    flow = dict(FLOWS.get(job, {"label": job, "phases": []}))
+    _known(entry, ("label", "phases", "as", "continues"), where)
+    if "as" in entry and entry["as"] not in FLOWS:
+        raise ConfigError(f"{where}: as must be a built-in job ({', '.join(FLOWS)})")
+    flow = dict(FLOWS.get(entry.get("as", job), {"label": job, "phases": []}))
+    if "continues" in entry:
+        if entry["continues"] not in ("roles", "choice"):
+            raise ConfigError(f"{where}: continues is \"roles\" or \"choice\"")
+        flow["continues"] = entry["continues"]
     if "label" in entry:
         flow["label"] = str(entry["label"])
     if "phases" in entry:
@@ -89,8 +104,15 @@ def _flow(job, entry):
 class Config:
     def __init__(self, data=None, profile=None):
         data = {} if data is None else data
-        _known(data, ("folder", "state", "texts", "flows"), "reports.json")
+        _known(data, ("folder", "state", "texts", "flows", "resume", "prune"), "reports.json")
         profile = profile or profile_dir()
+        self.profile = profile
+        self.resume = data.get("resume")
+        if self.resume is not None and not (_texts(self.resume) and self.resume):
+            raise ConfigError("resume in reports.json must be a command as a list of strings")
+        self.prune = data.get("prune", {})
+        if not isinstance(self.prune, dict) or not all(_texts(globs) for globs in self.prune.values()):
+            raise ConfigError('prune in reports.json must be {"<job>": ["<glob>", ...]}')
         for key in ("folder", "state"):
             if key in data and not (isinstance(data[key], str) and data[key]):
                 raise ConfigError(f"{key} in reports.json must be a path")

@@ -27,7 +27,7 @@ otherwise.
 | [cv-vocabulary.json](cv-vocabulary.json) | The terms of your field and their aliases, for the keyword match of a tailored CV | `ats-apply` (CV match command), `cv-tailor`, `cv-match-reviewer` |
 | [sites.md](sites.md) | Site notes: selectors, traps and quirks of specific job sites, careers pages and talent platforms, learned form by form | `ats-apply`, `platform-profile` |
 | [processes.md](processes.md) | Only with a markdown pipeline: how each selection process is kept as a file in the Processes folder (status, phase, offer, history, pending items, contacts) | `process-log`, `process-analyst`, `history-keeper`, `inbox-triage` |
-| `reports/` (written by the runs), `reports.json` (optional) | One report per run of a flow, and its settings: folder, texts, extra flows (the plugin's `lib/report/README.md`) | `job-sweep`, `source-check`, `job-apply` |
+| `reports/` (written by the runs), `reports.json` (optional) | One report per run of a flow, and its settings: folder, texts, extra flows, the resume command, what to prune, e.g. `{"resume": ["<scheduler>", "resume", "{job}", "{ref}"], "prune": {"job-sweep": ["sweeps/*.md"]}}` (the plugin's `lib/report/README.md`) | `job-sweep`, `source-check`, `job-apply` |
 | [notion.md](notion.md) | Only with `Pipeline format: notion`: the databases (ids, a creation checklist), property and mapping rules, page model, status updates, the options in use, the plan-file shape | `opportunity-log`, `opportunity-analyst`, `opportunity-writer`, `process-log`, `inbox-triage`, `reply-drafter` |
 
 ## Settings

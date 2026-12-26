@@ -185,7 +185,7 @@ FLOWS = {
         ("Confirmation", ("json:*.json:confirmed", "json:*.json:result=repaired", "repaired")),
         ("Report", None),
     ]},
-    "job-apply": {"label": "Job applications", "live": apply_counts, "phases": [
+    "job-apply": {"label": "Job applications", "live": apply_counts, "continues": "roles", "phases": [
         ("List and check", ("roles/*.json", "roles/*.json", "roles")),
         ("Applications", ("json:roles/*.json:result", "roles/*.json", "roles")),
         ("LinkedIn invitations", ("json:roles/*.json:invite", "json:roles/*.json:result=sent", "sent")),
