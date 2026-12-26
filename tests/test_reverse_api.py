@@ -133,6 +133,11 @@ class ReverseApi(unittest.TestCase):
         self.assertEqual((said["status"], said["cost"], said["ran"]), ("error", 0.9, True))
         self.assertIn("no result", self.go({})["reason"])
 
+    def test_a_site_that_is_down_is_tried_again_another_day(self):
+        for why, ran in (("site_down", False), ("timeout", False), ("login", True)):
+            said = self.go({"result": {"report": {"outcome": "blocked", "blocked_by": why}}})
+            self.assertEqual((said["status"], said["ran"]), ("nothing", ran), why)
+
     def test_only_a_failure_that_says_something_about_the_site_counts_as_ran(self):
         for kind, ran in (("network", False), ("engine_failure", False), (None, False), ("budget_exceeded", True)):
             said = self.go({"result": {"status": "error", "error_kind": kind, "error": "x", "script_path": None}})

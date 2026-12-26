@@ -31,6 +31,16 @@ GOAL = (
 )
 
 
+def stop(process, seconds):
+    """Asks it to stop, so it also ends the helpers it started in sessions of their own."""
+    if process.poll() is None:
+        process.send_signal(signal.SIGINT)
+        try:
+            process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def run(command, cwd, limit):
     """(exit code or None when it ran out of time, stdout). The whole process group ends with it."""
     with open(os.path.join(cwd, "stdout"), "w+", encoding="utf-8") as out:
@@ -40,12 +50,9 @@ def run(command, cwd, limit):
             code = process.wait(limit)
         except subprocess.TimeoutExpired:
             code = None
-            process.send_signal(signal.SIGINT)  # it stops and still says what it spent
-            try:
-                process.wait(GRACE)
-            except subprocess.TimeoutExpired:
-                pass
+            stop(process, GRACE)  # it still says what it spent
         finally:
+            stop(process, 2)
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
@@ -96,7 +103,8 @@ def find(url, max_cost, folder):
     report = event.get("report") or {}
     if report.get("outcome") == "blocked":
         why = report.get("blocked_by") or report.get("reason") or "no reason given"
-        return said("nothing", f"blocked: {why}", cost, True)
+        # A site that is down today says nothing about how it is read.
+        return said("nothing", f"blocked: {why}", cost, why not in ("dns", "timeout", "site_down"))
     needs = (report.get("access") or {}).get("needs")
     if needs in ("browser", "browser_tls"):
         return said("nothing", f"it only works with {needs}, not with plain requests", cost, True)
