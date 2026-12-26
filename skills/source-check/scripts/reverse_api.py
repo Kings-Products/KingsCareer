@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """One held run of the optional reverse-api-engineer on a source's listing page. See ../reverse-api.md.
 
-  reverse_api.py <listing URL> --client <file> [--max-cost USD]
+  reverse_api.py <listing URL> [--max-cost USD]
 
-Prints one JSON object: {"status": "found" | "nothing" | "skipped" | "error", "reason", "cost"}. With "found", --client
-holds the client the tool wrote, as text to read. Everything else the run captured is deleted, whatever the outcome.
+Prints one JSON object: {"status": "found" | "nothing" | "skipped" | "error", "reason", "cost", "ran"}. `ran` is true
+when a retry would only pay again for the same answer; `cost` is null when unknown. With "found" also `report`, what
+the tool says about the call, and `client`, the text of the client it wrote. No file is left behind.
 The tool always runs in its own sandbox with a separate headless browser; a version that cannot is "skipped".
 """
 import argparse
@@ -18,7 +19,10 @@ import sys
 import tempfile
 
 TOOL = "reverse-api-engineer"
-LIMIT = 540  # seconds: a shell call of an agent ends at 10 minutes
+LIMIT = 470  # seconds of the paid run: with the checks before it, under the 10 minutes of an agent's shell call
+GRACE = 15  # seconds the tool has to save its result once told to stop
+LEADS = ("endpoints", "pagination", "items", "access", "notes")  # what its report says about the call
+LONGEST = 20000  # characters of the client that are printed
 GOAL = (
     "Fetch every open job of this careers page with title, location, link and posted date, including pagination. "
     "Prefer a JSON API over HTML. Use plain HTTP requests only: no TLS or browser impersonation (httpcloak, "
@@ -29,13 +33,18 @@ GOAL = (
 
 def run(command, cwd, limit):
     """(exit code or None when it ran out of time, stdout). The whole process group ends with it."""
-    with open(os.path.join(cwd, "stdout"), "w+", encoding="utf-8") as out, open(os.devnull, "w") as null:
-        process = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=null,
-                                   start_new_session=True)
+    with open(os.path.join(cwd, "stdout"), "w+", encoding="utf-8") as out:
+        process = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             code = process.wait(limit)
         except subprocess.TimeoutExpired:
             code = None
+            process.send_signal(signal.SIGINT)  # it stops and still says what it spent
+            try:
+                process.wait(GRACE)
+            except subprocess.TimeoutExpired:
+                pass
         finally:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -58,14 +67,16 @@ def result(stdout):
     return None
 
 
-def said(status, reason="", cost=None):
-    return {"status": status, "reason": reason, "cost": cost}
+def said(status, reason="", cost=None, ran=False, **more):
+    return dict({"status": status, "reason": reason, "cost": cost, "ran": ran}, **more)
 
 
-def find(url, client, max_cost, folder):
+def find(url, max_cost, folder):
+    if not hasattr(os, "killpg"):
+        return said("skipped", "not on Windows")
     if not shutil.which(TOOL):
         return said("skipped", "not installed")
-    code, text = run([TOOL, "agent", "--help"], folder, 60)
+    code, text = run([TOOL, "agent", "--help"], folder, 30)
     missing = [flag for flag in ("--headless", "--sandbox") + (("--max-cost",) if max_cost else ())
                if not re.search(re.escape(flag) + r"\b", text)]
     if code or missing:
@@ -76,23 +87,29 @@ def find(url, client, max_cost, folder):
         return said("skipped", f"its own check fails here: {TOOL} agent --headless --sandbox --dry-run says why")
     limit = ["--max-cost", str(max_cost)] if max_cost else []
     code, text = run(command + limit + ["--json-stream", "-o", os.path.join(folder, "runs")], folder, LIMIT)
-    if code is None:
-        return said("error", f"stopped after {LIMIT // 60} minutes")
-    event = result(text)
-    if event is None:
-        return said("error", f"ended with no result (exit {code})")
+    event = result(text) or {}
     cost = (event.get("usage") or {}).get("total_cost_usd")
+    if code is None:
+        return said("error", f"stopped after {LIMIT // 60} minutes", cost, True)
+    if not event:
+        return said("error", f"ended with no result (exit {code})")
     report = event.get("report") or {}
     if report.get("outcome") == "blocked":
-        return said("nothing", f"blocked: {report.get('blocked_by') or report.get('reason') or 'no reason given'}", cost)
+        why = report.get("blocked_by") or report.get("reason") or "no reason given"
+        return said("nothing", f"blocked: {why}", cost, True)
     needs = (report.get("access") or {}).get("needs")
     if needs in ("browser", "browser_tls"):
-        return said("nothing", f"it only works with {needs}, not with plain requests", cost)
+        return said("nothing", f"it only works with {needs}, not with plain requests", cost, True)
+    if event.get("status") != "ok":
+        kind = event.get("error_kind") or "unknown"
+        # Out of budget is an answer; no network, no sign-in or a crash says nothing about the site.
+        return said("error", f"{kind}: {event.get('error') or ''}"[:200], cost, "budget" in kind)
     path = event.get("script_path")
-    if event.get("status") != "ok" or not path or not os.path.isfile(path):
-        return said("nothing", str(event.get("error") or "no client written")[:200], cost)
-    shutil.copyfile(path, client)
-    return said("found", "", cost)
+    if not path or not os.path.isfile(path):
+        return said("nothing", "no client written", cost, True)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        client = f.read(LONGEST)
+    return said("found", "", cost, True, report={key: report[key] for key in LEADS if report.get(key)}, client=client)
 
 
 def web_address(value):
@@ -113,11 +130,15 @@ def dollars(value):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("url", type=web_address)
-    parser.add_argument("--client", required=True)
     parser.add_argument("--max-cost", type=dollars, default=None)
     opts = parser.parse_args(argv)
+    # Told to stop (a shell timeout, a stopped job), it still ends the paid run and deletes the capture. SIGINT too: a
+    # shell starts background commands with it ignored, and the tool would inherit that and not hear `run` stop it.
+    for name in ("SIGTERM", "SIGHUP", "SIGINT"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, _: sys.exit(128 + number))
     with tempfile.TemporaryDirectory(prefix="reverse-api-") as folder:
-        print(json.dumps(find(opts.url, os.path.abspath(opts.client), opts.max_cost, folder), ensure_ascii=False))
+        print(json.dumps(find(opts.url, opts.max_cost, folder), ensure_ascii=False))
     return 0
 
 

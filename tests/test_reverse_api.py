@@ -5,8 +5,12 @@ import importlib.util
 import io
 import json
 import os
+import signal
 import stat
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,7 +35,12 @@ if "--help" in args:
 if "--dry-run" in args:
     sys.exit(fake.get("dry", 0))
 if fake.get("sleep"):
-    time.sleep(fake["sleep"])
+    open(os.environ["CALLS"] + ".pid", "w").write(str(os.getpid()))
+    try:
+        time.sleep(fake["sleep"])
+    except KeyboardInterrupt:
+        print(json.dumps({"event": "result", "status": "error", "error_kind": "interrupted", "usage": {"total_cost_usd": 0.9}}))
+        sys.exit(1)
 runs = args[args.index("-o") + 1]
 os.makedirs(runs)
 path = os.path.join(runs, "api_client.py")
@@ -48,10 +57,11 @@ class ReverseApi(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        self.client = os.path.join(self.folder, "client.txt")
         self.calls = os.path.join(self.folder, "calls")
         self.scratch = os.path.join(self.folder, "scratch")
         os.mkdir(self.scratch)
+        for name in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):  # main() takes them over
+            self.addCleanup(signal.signal, name, signal.getsignal(name))
         tool = os.path.join(self.folder, reverse_api.TOOL)
         Path(tool).write_text(FAKE)
         os.chmod(tool, os.stat(tool).st_mode | stat.S_IXUSR)
@@ -62,7 +72,7 @@ class ReverseApi(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "tempdir", self.scratch), \
                 contextlib.redirect_stdout(out):
-            self.assertEqual(reverse_api.main([URL, "--client", self.client, *args]), 0)
+            self.assertEqual(reverse_api.main([URL, *args]), 0)
         self.assertEqual(glob.glob(self.scratch + "/*"), [], "captured files left behind")
         return json.loads(out.getvalue())
 
@@ -71,10 +81,11 @@ class ReverseApi(unittest.TestCase):
             return []
         return [json.loads(line) for line in Path(self.calls).read_text().splitlines()]
 
-    def test_the_client_is_kept_with_its_cost(self):
-        said = self.go({"result": {"usage": {"total_cost_usd": 0.34}}})
-        self.assertEqual(said, {"status": "found", "reason": "", "cost": 0.34})
-        self.assertEqual(Path(self.client).read_text(), "the client")
+    def test_the_client_and_what_the_report_says_come_back_with_the_cost(self):
+        said = self.go({"result": {"usage": {"total_cost_usd": 0.34},
+                                   "report": {"endpoints": [{"url": "u"}], "sample": [1]}}})
+        self.assertEqual(said, {"status": "found", "reason": "", "cost": 0.34, "ran": True, "client": "the client",
+                                "report": {"endpoints": [{"url": "u"}]}})
 
     def test_it_is_always_held_headless_and_told_not_to_pass_for_a_browser(self):
         self.go({"result": {}})
@@ -109,23 +120,44 @@ class ReverseApi(unittest.TestCase):
     def test_a_client_that_needs_more_than_plain_requests_is_discarded(self):
         for needs in ("browser_tls", "browser"):
             said = self.go({"result": {"report": {"access": {"needs": needs}}, "usage": {"total_cost_usd": 0.2}}})
-            self.assertEqual((said["status"], said["cost"]), ("nothing", 0.2))
+            self.assertEqual((said["status"], said["cost"], "client" in said), ("nothing", 0.2, False))
         self.assertEqual(self.go({"result": {"report": {"outcome": "blocked", "blocked_by": "challenge"}}})["reason"],
                          "blocked: challenge")
-        self.assertFalse(os.path.exists(self.client))
         for needs in ("http", "session", None):  # whose session it is, the agent reads in the client
             self.assertEqual(self.go({"result": {"report": {"access": {"needs": needs}}}})["status"], "found")
 
     def test_a_run_that_hangs_or_dies_ends_as_an_error(self):
-        with mock.patch.object(reverse_api, "LIMIT", 1):
-            self.assertEqual(self.go({"sleep": 30})["status"], "error")
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # as a shell leaves it for a background command
+        with mock.patch.object(reverse_api, "LIMIT", 4):
+            said = self.go({"sleep": 30})
+        self.assertEqual((said["status"], said["cost"], said["ran"]), ("error", 0.9, True))
         self.assertIn("no result", self.go({})["reason"])
-        self.assertEqual(self.go({"result": {"status": "error", "error": "x", "script_path": None}})["status"], "nothing")
+
+    def test_only_a_failure_that_says_something_about_the_site_counts_as_ran(self):
+        for kind, ran in (("network", False), ("engine_failure", False), (None, False), ("budget_exceeded", True)):
+            said = self.go({"result": {"status": "error", "error_kind": kind, "error": "x", "script_path": None}})
+            self.assertEqual((said["status"], said["ran"]), ("error", ran), kind)
+
+    def test_stopped_from_outside_it_ends_the_paid_run_and_deletes_the_capture(self):
+        env = dict(os.environ, FAKE=json.dumps({"sleep": 60}), CALLS=self.calls, TMPDIR=self.scratch,
+                   PATH=f"{self.folder}{os.pathsep}{os.environ['PATH']}")
+        script = subprocess.Popen([sys.executable, "-I", reverse_api.__file__, URL], env=env, stdout=subprocess.DEVNULL)
+        self.addCleanup(script.kill)
+        pid = Path(self.calls + ".pid")
+        for _ in range(200):
+            if pid.exists() and pid.read_text():
+                break
+            time.sleep(0.05)
+        script.send_signal(signal.SIGTERM)
+        self.assertEqual(script.wait(10), 128 + signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+        self.assertEqual(os.listdir(self.scratch), [])
 
     def test_an_address_the_shell_could_run_is_refused(self):
         for url in ("https://a.example.com/$(id)", "https://a.example.com/`id`", "file:///etc/passwd", "https://a b"):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                reverse_api.main([url, "--client", self.client])
+                reverse_api.main([url])
 
 
 if __name__ == "__main__":
