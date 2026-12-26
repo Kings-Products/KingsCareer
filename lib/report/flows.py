@@ -18,6 +18,12 @@ def read_json(path):
         return json.load(f)
 
 
+def files(run, pattern):
+    """The files of a glob; a step's progress-<n>.json is never one of the things counted."""
+    return [f for f in glob.glob(os.path.join(run, pattern))
+            if not (os.path.basename(f).startswith("progress-") and f.endswith(".json"))]
+
+
 def count(run, spec):
     kind, _, name = spec.partition(":")
     if kind in ("lines", "items"):
@@ -27,13 +33,13 @@ def count(run, spec):
         except (OSError, ValueError, TypeError):
             return 0
     if kind == "union":
-        return len({os.path.basename(f) for pattern in name.split("+") for f in glob.glob(os.path.join(run, pattern))})
+        return len({os.path.basename(f) for pattern in name.split("+") for f in files(run, pattern)})
     if kind != "json":
-        return len(glob.glob(os.path.join(run, spec)))
+        return len(files(run, spec))
     pattern, _, test = name.partition(":")
     tests = [t.partition("=")[::2] for t in test.split("&")]
     total = 0
-    for f in glob.glob(os.path.join(run, pattern)):
+    for f in files(run, pattern):
         try:
             item = read_json(f)
             total += all(item.get(field) in value.split("|") if value else bool(item.get(field)) for field, value in tests)
@@ -45,7 +51,7 @@ def count(run, spec):
 def _values(run, pattern, field):
     """The `field` of every readable JSON file of the glob."""
     out = []
-    for f in glob.glob(os.path.join(run, pattern)):
+    for f in files(run, pattern):
         try:
             out.append(read_json(f).get(field))
         except (OSError, ValueError, AttributeError):
@@ -115,17 +121,19 @@ def check_counts(run, text, t):
     if not text:
         return text
     api = page = browser = none = waiting = 0
-    for f in glob.glob(os.path.join(run, "results", "*.json")):
+    for f in files(run, os.path.join("results", "*.json")):
         try:
             lead = read_json(f)
             verdict = lead.get("verdict")
-            if lead.get("script") and verdict == "api":
+            # What is in the sources already counts by how it is read, with or without its script yet.
+            done = lead.get("recorded") or lead.get("script")
+            if done and verdict == "api":
                 api += 1
-            elif lead.get("script"):
+            elif done and verdict == "page-ok":
                 page += 1
-            elif verdict in ("needs-browser", "browser-only"):
+            elif verdict in ("needs-browser", "browser-only") or done and verdict == "login":
                 browser += 1
-            elif verdict in ("no-listing", "no-site", "dead", "not-tech", "captcha") or lead.get("recorded"):
+            elif done or verdict in ("no-listing", "no-site", "dead", "not-tech", "captcha"):
                 none += 1
             else:
                 waiting += 1
@@ -136,7 +144,7 @@ def check_counts(run, text, t):
 
 
 def apply_counts(run, t):
-    """The applications' outcomes so far, for the report's summary while the run goes on."""
+    """The applications' outcomes so far, for the report's summary."""
     results = _values(run, os.path.join("roles", "*.json"), "result")
     if not results:
         return ""
@@ -145,7 +153,7 @@ def apply_counts(run, t):
              f"{results.count('skipped')} {t('not-sent')}"]
     if results.count(None):
         parts.append(f"{results.count(None)} {t('to-do')}")
-    return "⏳ " + " · ".join(parts)
+    return " · ".join(parts)
 
 
 FLOWS = {

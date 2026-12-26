@@ -2,9 +2,13 @@
 other run files, and the page is rendered whole from it on every change."""
 import contextlib
 import datetime
-import fcntl
 import json
 import os
+
+try:
+    import fcntl
+except ImportError:  # no lock where the system has none
+    fcntl = None
 
 
 def write_atomic(path, text):
@@ -31,14 +35,17 @@ class MarkdownStore:
             return json.load(f)
 
     def _save(self, ref, page):
+        # Rendered first: a state that cannot be shown is never kept.
+        text = self._render(page)
         write_atomic(self._state_path(ref), json.dumps(page, ensure_ascii=False, indent=1))
-        write_atomic(self.location(ref), self._render(page))
+        write_atomic(self.location(ref), text)
 
     @contextlib.contextmanager
     def _change(self, ref):
         """`watch` and `stage` are two processes on one page: one change at a time."""
         with open(os.path.join(self.config.state, f"{ref}.lock"), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX)
             page = self._load(ref)
             yield page
             self._save(ref, page)
@@ -65,13 +72,16 @@ class MarkdownStore:
     def rows(self, ref):
         return self._load(ref)["rows"]
 
-    def set_row(self, ref, number, text):
+    def set_row(self, ref, number, text, still=None):
+        """`still(page)`, asked under the lock, can call the write off."""
         with self._change(ref) as page:
-            page["rows"][number - 1] = text
+            if not still or still(page):
+                page["rows"][number - 1] = text
 
-    def set_fields(self, ref, **fields):
+    def set_fields(self, ref, still=None, **fields):
         with self._change(ref) as page:
-            page.update(fields)
+            if not still or still(page):
+                page.update(fields)
 
     def write_body(self, ref, markdown, waiting):
         self.set_fields(ref, body=markdown, waiting=waiting)

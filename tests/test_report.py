@@ -1,8 +1,12 @@
 """The run report, the same scenarios through the markdown file and through the Notion page."""
+import datetime
+import fcntl
 import io
 import json
 import os
 import re
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -12,6 +16,7 @@ from notion_support import live
 
 import config as report_config
 import flows
+import markdown_store
 import notion_check
 import notion_store
 from notion_schema import OPTIONS, PROPERTIES
@@ -98,6 +103,7 @@ class Scenarios:
         self.assertEqual(report.Report().start("job-sweep", ref), ref)
         self.assertEqual(self.status(ref), "in progress")
         self.assertEqual(self.report.store.rows(ref)[1], "⏳ in progress (resumed)")
+        self.assertFalse(self.field(ref, "summary"))
         self.clock.tick(5)
         self.report.stage(ref, 3)
         self.assertEqual(self.report.store.rows(ref)[1], "✅ done · 15 min")
@@ -107,7 +113,7 @@ class Scenarios:
 
     def test_waiting_needs_you(self):
         ref = self.open("job-apply")
-        self.leave(ref, {"resumo": "1 sent", "vagas": ["opp-1"], "waiting": [
+        self.leave(ref, {"summary": "1 sent", "opportunities": "opp-1", "waiting": [
             {"title": "Acme → iOS", "url": "https://example.com/1", "need": "log in to the site", "details": "- step"},
             {"title": "Beta → iOS", "need": "approve", "step": "invite"}]})
         self.report.finish("job-apply", ref)
@@ -148,11 +154,11 @@ class Scenarios:
         self.put("groups/a.md")
         real, calls = self.report.store.set_row, []
 
-        def flaky(*args):
+        def flaky(*args, **kwargs):
             calls.append(args)
             if len(calls) == 1:
                 raise RuntimeError("no network")
-            real(*args)
+            real(*args, **kwargs)
         with mock.patch.object(self.report.store, "set_row", flaky), mock.patch("sys.stderr"):
             self.watch(ref, ticks=2)
         self.assertEqual(self.report.store.rows(ref)[1], "⏳ 0/1 groups")
@@ -179,7 +185,162 @@ class Scenarios:
         self.assertEqual(self.report.store.rows(ref), ["⏳ 0/1 files", "—"])
 
 
-class MarkdownTest(Scenarios, ReportCase):
+class Closing:
+    """What closes a report, and what must not undo it; run by both stores."""
+
+    def test_wrong_types_in_the_report_file_are_said_and_left_out(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"summary": ["a"], "markdown": ["b"], "metrics": [1], "waiting": 3, "file": 1,
+                         "opportunities": "opp-1"})
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.report.finish("job-apply", ref)
+        self.assertEqual(self.status(ref), "done")
+        self.assertEqual(self.field(ref, "opportunities"), ["opp-1"])
+        for key in ("summary", "markdown", "metrics", "waiting", "file"):
+            self.assertIn(f"'{key}' is not", err.getvalue())
+
+    def test_wrong_types_inside_a_waiting_item(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"waiting": [{"title": "Acme", "need": None, "details": ["x"]}, "text"],
+                         "opportunities": [1]})
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.report.finish("job-apply", ref)
+        self.assertEqual(self.status(ref), "needs you")
+        for text in ("need is not", "details is not", "'waiting' is not", "'opportunities' is not"):
+            self.assertIn(text, err.getvalue())
+
+    def test_the_status_is_written_when_the_content_fails(self):
+        ref = self.open("job-apply")
+        with mock.patch.object(self.report.store, "write_body", side_effect=TypeError("bad")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.report.finish("job-apply", ref)
+        self.assertEqual(self.status(ref), "done")
+        self.assertIn("report incomplete: bad", err.getvalue())
+
+    def test_the_hourglass_never_outlives_the_run(self):
+        ref = self.open("job-apply")
+        self.put("roles/a.json", '{"result": "sent"}')
+        self.watch(ref)
+        self.report.finish("job-apply", ref)
+        self.assertEqual(self.field(ref, "summary"), "1 sent · 0 need you · 0 not sent")
+        ref = self.open("source-repair")
+        self.report.store.set_fields(ref, summary="⏳ old")
+        self.report.finish("source-repair", ref)
+        self.assertFalse(self.field(ref, "summary"))
+
+    def test_a_tick_never_writes_over_a_closed_report_or_a_phase_left(self):
+        for close in ("finish", "paused"):
+            ref = self.open("job-apply")
+            self.report.stage(ref, 2)
+            page = self.report.store.read(ref)
+            self.put("roles/a.json", "{}")
+            self.report.finish("job-apply", ref, "paused" if close == "paused" else "ok")
+            before = self.report.store.rows(ref), self.field(ref, "summary")
+            self.report.tick(ref, self.run_dir, page, {})
+            self.assertEqual((self.report.store.rows(ref), self.field(ref, "summary")), before, close)
+        report.Report().resume("job-apply", ref)
+        self.report.tick(ref, self.run_dir, self.report.store.read(ref), {})
+        self.assertEqual(self.report.store.rows(ref)[1], "⏳ 0/1 roles")
+        page = self.report.store.read(ref)
+        self.report.stage(ref, 3)
+        self.report.tick(ref, self.run_dir, page, {})
+        self.assertEqual(self.report.store.rows(ref)[1], "✅ done")
+
+    def test_watch_returns_at_once_on_every_closed_status(self):
+        ref = self.open()
+        for status in ("done", "failed", "needs-you", "paused"):
+            self.report.store.set_fields(ref, status=status)
+            with mock.patch.object(report.time, "sleep", side_effect=AssertionError(status)):
+                self.report.watch(ref, self.run_dir)
+
+    def test_a_run_that_writes_nothing_for_six_hours_is_closed_as_failed(self):
+        ref = self.open()
+        self.report.stage(ref, 2)
+        self.clock.now = datetime.datetime.now(datetime.timezone.utc)
+        self.put("groups/a.md")
+
+        slept = []
+
+        def sleep(_):
+            # The run writes every hour for five hours, then nothing more.
+            self.clock.tick(60)
+            slept.append(1)
+            if len(slept) <= 5:
+                os.utime(os.path.join(self.run_dir, "groups", "a.md"), (self.clock.now.timestamp(),) * 2)
+            assert len(slept) < 30, "watch never closed the report"
+        with mock.patch.object(report.time, "sleep", sleep):
+            self.report.watch(ref, self.run_dir)
+        self.assertEqual(len(slept), 5 + 7)
+        self.assertEqual(self.status(ref), "failed")
+        self.assertEqual(self.field(ref, "summary"), "Stopped: nothing written in the run folder for 6 h")
+        self.report.finish("job-sweep", ref, "ok")
+        self.assertEqual(self.status(ref), "done")
+        self.assertEqual(report.Report().resume("job-sweep", ref), ref)
+        self.assertEqual(self.status(ref), "in progress")
+
+    def test_going_back_resets_the_later_phases(self):
+        ref = self.open()
+        self.report.stage(ref, 2)
+        self.clock.tick(5)
+        self.report.stage(ref, 4)
+        self.clock.tick(5)
+        self.report.stage(ref, 2)
+        self.assertEqual(self.report.store.rows(ref)[1:4], ["⏳ in progress", "—", "—"])
+        self.assertEqual(sorted(self.report.side(ref, "phases")), ["2"])
+
+    def test_misses_only_count_in_a_row(self):
+        ref = self.open()
+        read, answers = self.report.store.read, ([False] * 29 + [True]) * 2 + [False] * 30
+
+        def flaky(r):
+            if not answers.pop(0):
+                raise RuntimeError("no network")
+            return read(r)
+        with mock.patch.object(report.time, "sleep"), mock.patch.object(self.report.store, "read", flaky), \
+                mock.patch("sys.stderr"):
+            self.report.watch(ref, self.run_dir)
+        self.assertEqual(answers, [])
+
+    def test_a_run_without_a_report_file_ends_with_the_log(self):
+        ref = self.open()
+        log = os.path.join(self.tmp, "job.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("== start\nlast words\n")
+        os.environ["KINGS_JOB_LOG"] = log
+        self.report.finish("job-sweep", ref)
+        self.assertIn("last words", self.body(ref))
+        self.assertNotIn("== start", self.body(ref))
+        self.assertIn("No report file", self.field(ref, "summary"))
+
+    def test_a_failed_run_shows_the_end_of_the_log_and_nothing_waits(self):
+        ref = self.open("job-apply")
+        log = os.path.join(self.tmp, "job.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("it broke\n")
+        os.environ["KINGS_JOB_LOG"] = log
+        self.leave(ref, {"summary": "s", "waiting": [{"title": "Acme", "need": "approve"}]})
+        self.report.finish("job-apply", ref, "failed")
+        self.assertEqual(self.status(ref), "failed")
+        self.assertIn("it broke", self.body(ref))
+        self.assertNotIn("Waiting for you", self.body(ref))
+
+    def test_the_sweep_ends_with_the_table_of_fronts(self):
+        ref = self.open()
+        self.put("scripts/run-progress.json", json.dumps({"read": 1, "total": 1, "minutes": 3, "fronts": [
+            {"name": "Workday wd5", "read": 1, "total": 1, "failed": 0, "minutes": 2}]}))
+        self.watch(ref)
+        self.report.finish("job-sweep", ref)
+        self.assertIn("Workday wd5", self.body(ref).split("Sources read")[1])
+
+    def test_the_old_names_of_the_report_keys_are_not_read(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"resumo": "old", "vagas": ["x"], "markdown": "m"})
+        self.report.finish("job-apply", ref)
+        self.assertFalse(self.field(ref, "summary"))
+        self.assertFalse(self.field(ref, "opportunities"))
+
+
+class MarkdownTest(Scenarios, Closing, ReportCase):
     translated = True  # the status names are reports.json's
 
     def state(self, ref):
@@ -197,6 +358,29 @@ class MarkdownTest(Scenarios, ReportCase):
 
     body = page
 
+    def test_a_state_that_cannot_be_rendered_is_not_kept(self):
+        ref = self.open()
+        with self.assertRaises(AttributeError):
+            self.report.store.set_fields(ref, metrics=[1])
+        self.assertNotIn("metrics", self.state(ref))
+
+    def test_a_change_waits_for_the_lock(self):
+        ref = self.open()
+        with open(os.path.join(self.report.config.state, f"{ref}.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            writer = threading.Thread(target=self.report.store.set_row, args=(ref, 1, "x"), daemon=True)
+            writer.start()
+            writer.join(0.2)
+            self.assertEqual(self.report.store.rows(ref)[0], "—")
+        writer.join(5)
+        self.assertEqual(self.report.store.rows(ref)[0], "x")
+
+    def test_without_fcntl_the_report_is_still_written(self):
+        with mock.patch.object(markdown_store, "fcntl", None):
+            ref = self.open()
+            self.report.store.set_row(ref, 1, "x")
+        self.assertEqual(self.report.store.rows(ref)[0], "x")
+
     def test_the_file_is_named_after_the_start_and_shows_the_run(self):
         ref = self.open()
         self.assertEqual(ref, "2026-03-01-090000-job-sweep")
@@ -210,7 +394,7 @@ class MarkdownTest(Scenarios, ReportCase):
         self.assertEqual([f for f in os.listdir(self.report.config.folder) if f.endswith(".tmp")], [])
 
 
-class NotionTest(Scenarios, ReportCase):
+class NotionTest(Scenarios, Closing, ReportCase):
     translated = False  # the status options are notion.json's
 
     def setUp(self):
@@ -237,6 +421,51 @@ class NotionTest(Scenarios, ReportCase):
         return json.dumps([self.fake.pages[ref], self.fake.children], ensure_ascii=False)
 
     body = page
+
+    def test_columns_the_database_lacks_are_not_sent(self):
+        for name in ("Cost (USD)", "Summary"):
+            del self.fake.types[name]
+        ref = self.open()
+        self.leave(ref, {"summary": "s"})
+        self.report.finish("job-sweep", ref)
+        self.assertEqual(self.status(ref), "done")
+        self.assertEqual(self.value(ref, "Duration (min)"), 0)
+
+    def test_refused_fields_still_leave_the_status(self):
+        ref = self.open()
+
+        def refuse(path, method="GET", body=None):
+            if method == "PATCH" and "/pages/" in path and "Status" not in body["properties"]:
+                raise RuntimeError("validation_error")
+            return self.fake(path, method, body)
+        with mock.patch.object(notion_store, "api", refuse), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.report.finish("job-sweep", ref)
+        self.assertEqual(self.status(ref), "done")
+        self.assertIn("validation_error", err.getvalue())
+
+    def test_a_long_body_goes_in_parts_and_a_second_finish_replaces_it(self):
+        ref = self.open()
+        self.leave(ref, {"markdown": "\n".join(f"- item {i}" for i in range(250))})
+
+        def items():
+            return [b for b in self.fake.children[ref] if b["type"] == "bulleted_list_item"]
+        self.report.finish("job-sweep", ref)
+        self.assertEqual(len(items()), 250)
+        self.report.finish("job-sweep", ref)
+        self.assertEqual(len(items()), 250)
+        self.assertEqual(sum(b["type"] == "table" for b in self.fake.children[ref]), 1)
+
+    def test_a_relation_takes_a_hundred_pages(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"opportunities": [f"o{i}" for i in range(150)]})
+        self.report.finish("job-apply", ref)
+        self.assertEqual(len(self.field(ref, "opportunities")), 100)
+
+    def test_a_property_a_report_cannot_do_without(self):
+        self.write_notion({"data_sources": {"reports": REPORTS_ID},
+                           "names": {"reports": {"properties": {"job": None}}}})
+        with self.assertRaisesRegex(SystemExit, "cannot do without"):
+            report.Report()
 
     def test_no_markdown_file_is_written(self):
         ref = self.open()
@@ -290,6 +519,18 @@ class CommandTest(ReportCase):
             self.assertEqual((code, out), (1, ""), text)
             self.assertIn(expected, err)
 
+    def test_file_prints_where_the_report_file_goes(self):
+        _, ref, _ = self.call("start", "job-apply")
+        _, path, _ = self.call("file", "--ref", ref)
+        self.assertEqual(path, os.path.join(self.profile, "reports", ".state", ref + ".json"))
+
+    def test_a_notion_json_that_cannot_be_read_never_falls_back_to_markdown(self):
+        for text in ("{", "[1]"):
+            self.write("notion.json", text)
+            code, out, err = self.call("start", "job-sweep")
+            self.assertEqual((code, out), (1, ""), text)
+            self.assertIn("notion.json", err)
+
     def test_folder_and_state_of_the_profile(self):
         state = os.path.join(self.tmp, "state")
         self.write("reports.json", json.dumps({"folder": "runs", "state": state}))
@@ -312,6 +553,40 @@ class TokensTest(ReportCase):
         os.makedirs(folder)
         with open(os.path.join(folder, "s.jsonl"), "w", encoding="utf-8") as f:
             f.write(lines)
+
+    @unittest.skipUnless(hasattr(os.stat(__file__), "st_birthtime"), "needs file birth times")
+    def test_the_first_session_of_the_run_counts_each_message_once(self):
+        def session(tokens):
+            usage = {"message": {"id": "m", "model": "claude-x", "usage": {"input_tokens": tokens}}}
+            state = {"type": "cost-state", "modelUsage": {"x": {"inputTokens": tokens}}}
+            line = json.dumps(usage) + "\n"
+            return line + line + json.dumps(state, separators=(",", ":")) + "\n"
+        report.now = self.saved_now
+        run = report.Report()
+        ref = run.start("job-apply")
+        self.session(session(11))
+        time.sleep(0.02)
+        folder = os.path.join(self.home, ".claude", "projects")
+        with open(os.path.join(folder, os.listdir(folder)[0], "later.jsonl"), "w", encoding="utf-8") as f:
+            f.write(session(99))
+        run.finish("job-apply", ref)
+        with open(run.store.location(ref), encoding="utf-8") as f:
+            self.assertIn("| Main session | x | 11 | 0 | 0 | 0 | 11 |", f.read())
+
+    def test_a_resumed_run_adds_up_its_parts(self):
+        paths = []
+        for i, tokens in enumerate((5, 7)):
+            paths.append(os.path.join(self.tmp, f"{i}.jsonl"))
+            with open(paths[-1], "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "cost-state", "totalCostUSD": 1, "modelUsage": {
+                    "x": {"inputTokens": tokens}}}, separators=(",", ":")) + "\n")
+        run = report.Report()
+        parts = [{"start": "2026-03-01T09:00:00+00:00"}] * 2
+        with mock.patch.object(report, "transcript", side_effect=paths):
+            total, cost, text = run.run_tokens("job-apply", parts)
+        self.assertEqual((total, cost), (12, 2))
+        for line in ("Total of 2 parts: **12**", "### Part 1", "### Part 2"):
+            self.assertIn(line, text)
 
     def finish(self, lines):
         # The real clock: the transcript's birth time is compared with the start.
@@ -371,6 +646,29 @@ class CountTest(ReportCase):
         self.put("results/b.json", "{}")
         flow = flows.FLOWS["source-check"]
         self.assertTrue(flows.phase_text(flow, self.run_dir, 2, str).startswith("⏳ 2/2 sources"))
+
+    def test_the_sweep_row_adds_the_groups_an_agent_reads(self):
+        self.put("scripts/run-progress.json", '{"read": 1, "total": 2}')
+        self.put("groups/a.md")
+        self.put("groups/b.md")
+        self.put("groups/a.done")
+        self.assertEqual(flows.phase_text(flows.FLOWS["job-sweep"], self.run_dir, 2, str),
+                         "⏳ 1/2 sources-by-script · 1/2 agent-groups")
+
+    def test_every_lead_falls_in_one_outcome_and_progress_is_not_a_lead(self):
+        leads = [{"verdict": "api", "recorded": True, "wants_script": True}, {"verdict": "api", "script": True},
+                 {"verdict": "page-ok", "recorded": True}, {"verdict": "browser-only", "recorded": True},
+                 {"verdict": "needs-browser"}, {"verdict": "login", "recorded": True}, {"verdict": "no-listing"},
+                 {"verdict": "dead", "recorded": True}, {"verdict": "captcha"}, {"verdict": "api"}]
+        for i, lead in enumerate(leads):
+            self.put(f"results/{i}.json", json.dumps(lead))
+        self.put("progress-2.json", '{"done": 1, "total": 2}')
+        self.put("results/progress-3.json", "{}")
+        flow = flows.FLOWS["source-check"]
+        text = flows.phase_text(flow, self.run_dir, 3, str)
+        self.assertEqual(text, "⏳ 5/10 sources · recorded: 2 via-api, 1 via-page · 3 browser-only"
+                               " · 3 not-recorded · 1 still-waiting")
+        self.assertTrue(flows.phase_text(flow, self.run_dir, 2, str).startswith("⏳ 10/10 sources"))
 
 
 if __name__ == "__main__":

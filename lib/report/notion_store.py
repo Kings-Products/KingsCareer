@@ -1,8 +1,12 @@
 """The run report as a page of the profile's Notion reports database (`notion.json` → `data_sources.reports`),
 with the same interface as MarkdownStore. Property and status names are notion_schema's."""
 import datetime
+import json
+import os
+import sys
 
 from career_profile import data_source, schema
+from markdown_store import write_atomic
 from notion_api import api
 from notion_blocks import blocks, heading, rich, table
 
@@ -59,15 +63,18 @@ class NotionStore:
         self.tables[ref] = self._row_blocks(ref)
         return ["".join(t.get("plain_text", "") for t in row["table_row"]["cells"][1]) for row in self.tables[ref]]
 
-    def set_row(self, ref, number, text):
+    def set_row(self, ref, number, text, still=None):
+        """`still(page)`, asked right before the write, can call it off."""
         found = self.tables.get(ref) or self.tables.setdefault(ref, self._row_blocks(ref))
-        if number <= len(found):
+        if number <= len(found) and (not still or still(self.read(ref))):
             row = found[number - 1]
             api(f"/v1/blocks/{row['id']}", "PATCH",
                 {"table_row": {"cells": [row["table_row"]["cells"][0], rich(text)]}})
 
-    def set_fields(self, ref, status=None, metrics=None, **fields):
+    def set_fields(self, ref, status=None, metrics=None, still=None, **fields):
         """Everything else first, the status last: an automation on it then fires on a complete page."""
+        if still and not still(self.read(ref)):
+            return
         live = (self.pages.get(ref) or self._page(ref)).get("properties") or {}
         properties = {}
         for key in FIELDS:
@@ -84,8 +91,15 @@ class NotionStore:
             name = self.names.metrics.get(metric)
             if (live.get(name) or {}).get("type") == "number" and isinstance(value, (int, float)):
                 properties[name] = {"number": value}
+        # A column the database does not have, or one refused value, never keeps a report from closing.
+        properties = {name: value for name, value in properties.items() if name in live}
         if properties:
-            api(f"/v1/pages/{ref}", "PATCH", {"properties": properties})
+            try:
+                api(f"/v1/pages/{ref}", "PATCH", {"properties": properties})
+            except RuntimeError as error:
+                if not status:
+                    raise
+                print(f"report fields not written: {error}", file=sys.stderr)
         if status:
             api(f"/v1/pages/{ref}", "PATCH",
                 {"properties": self.names.payload("status", self.names.option("status", status))})
@@ -95,8 +109,27 @@ class NotionStore:
         if waiting:
             children = [heading(self.config.t("waiting"), 2, COLOR)] + [_todo(item) for item in waiting]
         children += blocks(markdown, heading_color=COLOR)
+        # The blocks of an earlier finish go first, so a report closed twice has one body.
+        path = os.path.join(self.config.state, f"{ref}.body.json")
+        for block in _read(path):
+            try:
+                api(f"/v1/blocks/{block}", "DELETE")
+            except RuntimeError:
+                pass  # deleted by hand meanwhile
+        ids = []
+        write_atomic(path, "[]")
         for i in range(0, len(children), 100):
-            api(f"/v1/blocks/{ref}/children", "PATCH", {"children": children[i:i + 100]})
+            done = api(f"/v1/blocks/{ref}/children", "PATCH", {"children": children[i:i + 100]})
+            ids += [b["id"] for b in done.get("results", [])]
+            write_atomic(path, json.dumps(ids))
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
 
 
 def _children(block):

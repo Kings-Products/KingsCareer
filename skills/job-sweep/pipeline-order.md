@@ -55,7 +55,7 @@ pipeline the same order holds with what the format has:
 | 6, 7 | `mode_level.py` and `fold_cards.py` are Notion scripts: the verifier and the analyst fill the mode and level, and merge copies |
 | 8 | Same agent, same rules, compared with the pipeline's rows |
 | 9 | Same agent, with `scripts/known_links.py` as its `KNOWN`; there is no page to write. A `same-origin` card updates its row's status when the job had closed |
-| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5) |
+| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5); the session then sets `created` on the card |
 | 10b | The same `rejected.py collect <run>` |
 
 ## Duplicates
@@ -102,6 +102,7 @@ session) goes on from the files and never starts over:
 
 A resumed run:
 
+0. Starts `watch` again (it ended when the run was paused).
 1. Reads `since.txt`; every date it writes (report, triage, last run) is the **run's** date, not today's.
 2. Finds the earliest step whose marks are missing and goes on from there, keeping what is on disk:
    steps 0 to 2, 4a, 4b and 5 to 7 are cheap and safe to run again; 3 launches sweepers only for groups with no

@@ -6,6 +6,7 @@ profile, or a Notion page when `notion.json` sets `data_sources.reports`. See RE
   report.py stage <n> [--ref REF]          the run moved to phase n
   report.py watch <run dir> [--ref REF]    counts the running phase's files every minute, until the report closes
   report.py finish <job> [--ref REF] [--status ok|failed|paused]
+  report.py file [--ref REF]               prints where the run leaves its report file, before finish
 
 The ref is --ref, else KINGS_JOB_REF. A scheduler also passes KINGS_JOB_STATUS (ok, failed, paused, resuming),
 KINGS_JOB_EXIT, KINGS_JOB_LOG and KINGS_JOB_RESUME_AT.
@@ -22,10 +23,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as report_config  # noqa: E402  also puts lib/ and the Notion scripts on the path
 import flows  # noqa: E402
-from career_profile import data_source_or_none  # noqa: E402
+from career_profile import data_source_or_none, profile_dir  # noqa: E402
 from markdown_store import MarkdownStore, write_atomic  # noqa: E402
 
 MISSES = 30  # unanswered reads in a row that end `watch`
+STALL = 6 * 3600  # seconds with nothing written in the run folder that end it, and the report as failed
+# The keys of a report file and their types.
+KEYS = {"summary": str, "markdown": str, "file": str, "opportunities": list, "metrics": dict, "waiting": list}
 
 
 def now():
@@ -40,9 +44,55 @@ def env(name):
     return os.environ.get(f"KINGS_JOB_{name}", "").strip()
 
 
+def warn(message):
+    print(message, file=sys.stderr)
+
+
+def checked(found):
+    """A report file with what has the wrong type coerced or left out, each said on stderr."""
+    out = {}
+    for key, kind in KEYS.items():
+        value = found.get(key)
+        if key == "opportunities" and isinstance(value, str):
+            value = [value]
+        if isinstance(value, kind):
+            out[key] = value
+        elif value is not None:
+            warn(f"report file: '{key}' is not a {kind.__name__}, left out")
+    for key, kind in (("opportunities", str), ("waiting", dict)):
+        items = out.get(key, [])
+        out[key] = [item for item in items if isinstance(item, kind)]
+        if len(out[key]) < len(items):
+            warn(f"report file: an entry of '{key}' is not a {kind.__name__}, left out")
+    for item in out["waiting"]:
+        for key in [k for k, v in item.items() if not isinstance(v, str)]:
+            warn(f"report file: 'waiting' {key} is not a text, left out")
+            del item[key]
+    return {key: value for key, value in out.items() if value}
+
+
+def last_write(folder):
+    """When something was last written in the folder; 0 when it cannot be told."""
+    last = 0
+    for root, _, names in os.walk(folder):
+        for path in [root] + [os.path.join(root, name) for name in names]:
+            try:
+                last = max(last, os.path.getmtime(path))
+            except OSError:
+                pass
+    return last
+
+
 class Report:
     def __init__(self, config=None):
         self.config = config or report_config.load()
+        # A notion.json that cannot be read must not turn a Notion report into a file.
+        notion = os.path.join(profile_dir(), "notion.json")
+        if os.path.exists(notion):
+            try:
+                flows.read_json(notion).get("data_sources")
+            except (OSError, ValueError, AttributeError) as error:
+                raise report_config.ConfigError(f"cannot read {notion}: {error}")
         if data_source_or_none("reports"):
             from notion_store import NotionStore
             self.store = NotionStore(self.config)
@@ -50,7 +100,7 @@ class Report:
             self.store = MarkdownStore(self.config)
         self.t = self.config.t
 
-    # run state beside the report: <state>/<ref>.parts.json, .phases.json, .run.json
+    # run state beside the report: <state>/<ref>.parts.json, .phases.json, .run.json, .closed.json
 
     def side(self, ref, kind, default=None):
         try:
@@ -87,6 +137,7 @@ class Report:
 
     def resume(self, job, ref):
         """A paused run starts again: the same report back in progress, the time of the pause left out."""
+        self.save_side(ref, "closed", False)
         parts = self.side(ref, "parts", [])
         times = self.side(ref, "phases", {})
         phases, phase = len(self.config.flow(job)["phases"]), self.store.read(ref)["phase"]
@@ -109,6 +160,12 @@ class Report:
                 self.store.set_row(ref, i, self.done_row(times, i))
             elif i == number:
                 self.store.set_row(ref, i, f"⏳ {self.t('row-running')}")
+            elif i > number and row != "—":
+                self.store.set_row(ref, i, "—")
+        # A run that went back will time the later phases again.
+        for kept in (times, times.get("spent", {})):
+            for key in [k for k in kept if k.isdigit() and int(k) > number]:
+                del kept[key]
         times[str(number)] = now().isoformat()
         self.save_side(ref, "phases", times)
         self.store.set_fields(ref, phase=number)
@@ -116,7 +173,7 @@ class Report:
     def watch(self, ref, run, interval=60):
         # The end of the run reads the same folder, for the report.
         self.save_side(ref, "run", os.path.abspath(run))
-        missed, written = 0, {}
+        missed, written, started = 0, {}, now().timestamp()
         while missed < MISSES:
             try:
                 page = self.store.read(ref)
@@ -129,53 +186,79 @@ class Report:
             if page["status"] != "in-progress":
                 return
             try:
+                if now().timestamp() - max(started, last_write(run)) > STALL:
+                    self.finish(page["job"], ref, "failed", self.t("stalled", n=round(STALL / 3600)))
+                    return
                 self.tick(ref, run, page, written)
             except Exception as error:  # the next minute writes it
                 print(f"report not updated: {error}", file=sys.stderr)
             time.sleep(interval)
 
     def tick(self, ref, run, page, written):
-        flow = self.config.flow(page["job"])
+        flow, number = self.config.flow(page["job"]), page["phase"]
+
+        def running(_):  # nothing is written over a closed report
+            return not self.side(ref, "closed")
+
+        def same(current):  # nor onto a phase the run has left
+            return running(current) and current["phase"] == number
+
         if flow.get("bar"):
             pair = tuple(flows.count(run, spec) for spec in flow["bar"])
             if pair[1] and pair != written.get("bar"):
-                self.store.set_fields(ref, phase=pair[0], phases=pair[1])
+                self.store.set_fields(ref, still=running, phase=pair[0], phases=pair[1])
                 written["bar"] = pair
             return
         if flow.get("live"):
             live = flow["live"](run, self.t)
             if live and live != written.get("live"):
-                self.store.set_fields(ref, summary=live)
+                self.store.set_fields(ref, still=same, summary=f"⏳ {live}")
                 written["live"] = live
-        number = page["phase"]
         text = flows.phase_text(flow, run, number, self.t)
         if text and (number, text) != written.get("row"):
-            self.store.set_row(ref, number, text)
+            self.store.set_row(ref, number, text, still=same)
             written["row"] = (number, text)
 
-    def finish(self, job, ref, status=""):
+    def finish(self, job, ref, status="", summary=""):
         status = status or env("STATUS") or "ok"
+        self.save_side(ref, "closed", True)
         page = self.store.read(ref)
         if status == "paused":
-            return self.pause(ref, page)
-        ok, ended, t = status == "ok", now(), self.t
-        parts = self.side(ref, "parts") or [{"start": page["started"]}]
+            return self.pause(job, ref, page)
+        ok, ended = status == "ok", now()
+        parts = self.side(ref, "parts") or [{"start": page["started"] or ended.isoformat()}]
         parts[-1]["end"] = ended.isoformat()
         self.save_side(ref, "parts", parts)
         # A resumed run counts the time it ran, not the pause.
         minutes = round(sum((parse(p["end"]) - parse(p["start"])).total_seconds() for p in parts if p.get("end")) / 60)
+        fields = {"status": "done" if ok else "failed", "ended": ended.isoformat(), "minutes": minutes,
+                  "summary": summary}
+        try:
+            self.content(job, ref, page, parts, fields)
+        except Exception as error:  # the report still closes
+            warn(f"report incomplete: {error}")
+        self.store.set_fields(ref, **fields)
+        return self.store.location(ref)
+
+    def content(self, job, ref, page, parts, fields):
+        """The rows and the body of a finished report; what goes in its properties is added to `fields`."""
+        ok, t, flow = fields["status"] == "done", self.t, self.config.flow(job)
         left = self.report_file(ref)
-        waiting = [i for i in left.get("waiting") or [] if isinstance(i, dict)] if ok else []
-        summary = left.get("summary") or left.get("resumo") or ""
+        waiting = left.get("waiting", []) if ok else []
+        run = self.side(ref, "run")
+        summary = fields["summary"] or left.get("summary", "")
         if not ok and not summary:
             summary = t("failed-summary") + (f" (exit {env('EXIT')})" if env("EXIT") else "")
+        if not summary and run and flow.get("live"):
+            summary = flow["live"](run, t)
         if waiting:
             summary = " · ".join(filter(None, [summary, self.waiting_summary(waiting)]))
-        markdown = left.get("markdown") or ""
-        run = self.side(ref, "run")
+            fields["status"] = "needs-you"
+        fields["summary"] = summary
+        markdown = left.get("markdown", "")
         if job == "job-sweep" and run:
             markdown += flows.fronts_section(run, t)
-        full = os.path.expanduser(left.get("file") or "")
+        full = os.path.expanduser(left.get("file", ""))
         if full and os.path.isfile(full):
             with open(full, encoding="utf-8", errors="ignore") as f:
                 details = drop_repeated(markdown, f.read(), t("details-suffix"))
@@ -190,28 +273,22 @@ class Report:
             # A run that left no report file still told its result in its last words, which are in the log.
             tail = [line for line in lines if not line.startswith("== ")][-40:]
             if tail:
-                summary = t("no-report")
+                fields["summary"] = t("no-report")
                 markdown = f"## {t('log-end')}\n" + "\n".join(tail)
-        fields = {"ended": ended.isoformat(), "minutes": minutes}
         try:
             tokens = self.run_tokens(job, parts)
         except Exception as error:  # the section is a bonus: it never fails the report
             tokens = None
-            print(f"tokens not read: {error}", file=sys.stderr)
+            warn(f"tokens not read: {error}")
         if tokens:
             fields.update(tokens=tokens[0], cost=round(tokens[1], 2))
             markdown += "\n" + tokens[2]
         if not ok:
             markdown += f"\n## {t('failure')}\n" + (f"Exit {env('EXIT') or '?'} · log: {log}\n" if log else "")
             markdown += "\n".join(lines[-15:])
-        if summary:
-            fields["summary"] = summary
-        opportunities = left.get("opportunities") or left.get("vagas")
-        if opportunities:
-            fields["opportunities"] = opportunities
-        if left.get("metrics"):
-            fields["metrics"] = left["metrics"]
-        rows = self.store.rows(ref)
+        fields.update({key: left[key] for key in ("opportunities", "metrics") if key in left})
+        # Without phases the page's first table, if any, belongs to the body.
+        rows = self.store.rows(ref) if flow["phases"] else []
         times = self.side(ref, "phases", {})
         for i, row in enumerate(rows, 1):
             if ok or i < page["phase"]:
@@ -222,33 +299,35 @@ class Report:
         if ok and rows:
             fields["phase"] = len(rows)
         self.store.write_body(ref, markdown.strip(), waiting)
-        self.store.set_fields(ref, status="needs-you" if waiting else "done" if ok else "failed", **fields)
-        return self.store.location(ref)
 
-    def pause(self, ref, page):
+    def pause(self, job, ref, page):
         """Stopped by the usage limit: paused, with when it resumes; nothing of the report yet."""
         parts = self.side(ref, "parts")
         if parts:
             parts[-1]["end"] = now().isoformat()
             self.save_side(ref, "parts", parts)
         resumes = self.t("resumes", time=env("RESUME_AT")) if env("RESUME_AT") else ""
-        if 0 < page["phase"] <= len(self.store.rows(ref)):
+        if 0 < page["phase"] <= len(self.config.flow(job)["phases"]):
             self.store.set_row(ref, page["phase"], " · ".join(filter(None, [f"⏸ {self.t('row-paused')}", resumes])))
         self.store.set_fields(ref, summary=" · ".join(filter(None, [self.t("paused-summary"), resumes])),
                               status="paused")
         return self.store.location(ref)
 
+    def report_path(self, ref):
+        return os.path.join(self.config.state, f"{ref}.json")
+
     def report_file(self, ref):
         """What the run left at <state>/<ref>.json; {} without one or when it cannot be read."""
-        path = os.path.join(self.config.state, f"{ref}.json")
+        path = self.report_path(ref)
         if not os.path.exists(path):
             return {}
         try:
             found = flows.read_json(path)
             if isinstance(found, dict):
-                return found
+                return checked(found)
+            warn(f"report file is not an object: {path}")
         except (OSError, ValueError) as error:
-            print(f"report file not read: {path}: {error}", file=sys.stderr)
+            warn(f"report file not read: {path}: {error}")
         return {}
 
     def waiting_summary(self, items):
@@ -441,6 +520,7 @@ def main(argv=None):
             sub.add_argument("--interval", type=float, default=60, help=argparse.SUPPRESS)
         if name == "finish":
             sub.add_argument("--status", choices=("ok", "failed", "paused"), default="")
+    commands.add_parser("file").add_argument("--ref", default="")
     opts = parser.parse_args(argv)
     ref = opts.ref or env("REF")
     if opts.command != "start" and not ref:
@@ -448,7 +528,9 @@ def main(argv=None):
         return 1
     try:
         report = Report()
-        if opts.command == "start":
+        if opts.command == "file":
+            print(report.report_path(ref))
+        elif opts.command == "start":
             print(report.start(opts.job, ref))
         elif opts.command == "stage":
             report.stage(ref, opts.number)

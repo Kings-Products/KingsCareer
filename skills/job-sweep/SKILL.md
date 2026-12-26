@@ -38,18 +38,15 @@ From the sources page take:
 
 ## 1b. Open the report — before any reading
 
-The user can follow a run from its first minute. The report lives in **one** place:
-
-- **The profile opens its reports with a command of its own:** use that one, and nothing below.
-- **Otherwise** the plugin's run report ([`lib/report`](../../lib/report/README.md), which holds the commands):
-  `start job-sweep` when `KINGS_JOB_REF` is unset (keep the ref it prints), `stage <n>` as each phase starts,
-  `watch <run>` in the background once the run folder exists, and, only when this run did the `start`,
-  `finish job-sweep` at the end.
+The user can follow a run from its first minute, through the plugin's run report
+([`lib/report`](../../lib/report/README.md): the commands, and the profile that has a report command of its own):
+`start job-sweep` when `KINGS_JOB_REF` is unset (keep the ref it prints), `stage <n>` as each phase starts,
+`watch <run>` in the background once the run folder exists, and, only when this run did the `start`,
+`finish job-sweep` at the end.
 
 Phases: 1 index of the pipeline · 2 source sweep (§2b, §3) · 3 browser re-read · 4 duplicates · 5 verification ·
-6 enrichment · 7 recording · 8 triage and report. Before `finish`, leave the report of §5 for it:
-`<state>/<ref>.json` with `summary`, `file` (the sweep report) and `opportunities` (see the lib's README; with a
-scheduler the ref is `KINGS_JOB_REF`). **The counts come from files, so write each the moment its item
+6 enrichment · 7 recording · 8 triage and report. Before `finish`, leave `<state>/<ref>.json` (`report.py file` prints the path) with `summary`, `file` (the sweep
+report of §5) and `opportunities`. **The counts come from files, so write each the moment its item
 ends:**
 
 | Phase | Files in `<run>` |
@@ -57,7 +54,7 @@ ends:**
 | 2 | `groups/<name>.md` as a sweeper starts and `groups/<name>.done` as it is in; the runner's `scripts/run-progress.json` |
 | 3 | `groups/reroute-<n>.md` and `groups/reroute-<n>.done` |
 | 5 | `verify/list<n>.txt` per verifier and its `verify/list<n>.done` |
-| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script) |
+| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script; with a markdown pipeline, the session, once the card's row is written) |
 
 ## 2. Pick what is due
 

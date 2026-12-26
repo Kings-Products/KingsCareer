@@ -29,6 +29,7 @@ TEXTS = {
     "row-done": "done", "row-running": "in progress", "row-resumed": "in progress (resumed)",
     "row-paused": "paused here", "row-failed": "failed here",
     "resumes": "resumes at {time}", "paused-summary": "Paused at the usage limit", "failed-summary": "Failed",
+    "stalled": "Stopped: nothing written in the run folder for {n} h",
     "no-report": "No report file from the run (incomplete?): see the end of the log in the body",
     "log-end": "End of the log", "failure": "Failure", "details": "Details", "details-suffix": "details",
     "waiting": "Waiting for you", "waiting-one": "{n} waits for you: {kinds}",

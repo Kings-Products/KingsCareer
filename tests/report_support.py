@@ -41,6 +41,7 @@ class FakeNotion:
         return out
 
     def _add(self, parent, blocks):
+        added = []
         for block in blocks:
             block = dict(block, id=self._id())
             kind = block["type"]
@@ -49,8 +50,10 @@ class FakeNotion:
                 cells = [[dict(t, plain_text=t["text"]["content"]) for t in c] for c in block[kind]["cells"]]
                 block[kind] = {"cells": cells}
             self.children.setdefault(parent, []).append(block)
+            added.append(block)
             if inner:
                 self._add(block["id"], inner)
+        return added
 
     def __call__(self, path, method="GET", body=None):
         if self.down:
@@ -73,8 +76,14 @@ class FakeNotion:
             return {"id": parts[1], "url": f"https://notion.test/{parts[1]}", "properties": self.pages[parts[1]]}
         if parts[-1] == "children":
             if method == "PATCH":
-                self._add(parts[1], body["children"])
+                assert len(body["children"]) <= 100
+                return {"results": self._add(parts[1], body["children"])}
             return {"results": self.children.get(parts[1], [])}
+        if method == "DELETE":
+            assert body is None
+            for blocks in self.children.values():
+                blocks[:] = [b for b in blocks if b["id"] != parts[1]]
+            return {}
         for blocks in self.children.values():  # PATCH of one table row
             for block in blocks:
                 if block["id"] == parts[1]:

@@ -6,13 +6,16 @@ markdown file in the profile, or a page of a Notion database when the profile se
 
 ## Commands
 
+A profile that opens its reports with a command of its own uses that one, and none of what follows.
+
 `python3 -I <plugin>/lib/report/report.py`, then:
 
 | Command | When |
 |---|---|
 | `start <job>` | Before any work. Prints the run's **ref** and nothing else |
 | `stage <n> --ref <ref>` | As phase `n` starts |
-| `watch <run folder> --ref <ref>` | Once, **in the background**, as soon as the run folder exists. Every minute it counts the running phase's files, until the report leaves "in progress" |
+| `watch <run folder> --ref <ref>` | Once, **in the background**, as soon as the run folder exists. Every minute it counts the running phase's files, until the report leaves "in progress": done, failed, needs you or paused, so start it again after a resume. After 6 hours with nothing written in the run folder it closes the report as failed; a later `finish` or resume still works |
+| `file --ref <ref>` | Prints the path of the report file (below), to write before `finish` |
 | `finish <job> --ref <ref> [--status ok\|failed\|paused]` | At the end; `ok` by default. Prints the report's path or page |
 
 `--ref` defaults to `KINGS_JOB_REF`. A report command that fails says why on stderr and exits 1: it never stops
@@ -38,7 +41,8 @@ that keeps `<run folder>/progress-<phase number>.json` (`{"done", "total", "unit
 
 ## The report file
 
-A run may leave `<state>/<ref>.json` before `finish`. Every key is optional:
+A run leaves `<state>/<ref>.json` before `finish`, at the path `file` prints. Every key is optional, and one of
+the wrong type is left out:
 
 ```json
 {"summary": "one line", "markdown": "## ...", "file": "<path of the run's full report>",
