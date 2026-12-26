@@ -11,4 +11,5 @@ Applications after a sweep — a scheduled run with no human present, started wh
 - ROLE FILES: a role file may carry `ready` (what an earlier session prepared): the skill's §2.
 - EMAIL applications go only through the profile's send command (it attaches the CV), never a connector; no send command → `waiting: send the e-mail`, with the ready message in the report.
 - Never log in, create accounts, accept terms or solve a CAPTCHA; never close a tab left for the user.
+- PROGRESS: the run report, as the skill's §2 says: `stage <n>` on each phase and `watch <RUN>` in the background; `start` and `finish` only when `KINGS_JOB_REF` is unset.
 - REPORT: `RUN/summary.json` (`{"sent", "waiting", "blocked", "skipped"}`) and the skill's report: Sent (role, platform, confirmation), Waiting for you (what's missing, "tab open", the proposed free-text answer in full), Blocked (what the user must do, "tab open"), Not applied (the reason). Then every free-text answer sent in the user's name, under its role. Write it to `RUN/report.md`. Finish inside the turn.

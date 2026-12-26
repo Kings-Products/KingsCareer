@@ -28,7 +28,7 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 
 | # | Step | Who | Needs | Leaves |
 |---|---|---|---|---|
-| 0 | Open the report and write `since.txt` | the session | | the report page or file; `since.txt` |
+| 0 | Open the report (SKILL §1b) and write `since.txt` | the session | | the run report; `since.txt` |
 | 1 | Index of the pipeline | `scripts/notion/vagas_index.py` | `notion` pipeline | `vagas-index.tsv` in the profile folder |
 | 2 | Scripted sources | `scripts/sources_run.py run` (a Notion sources database: `scripts/notion/sources.py run`), then `scripts/notion/script_cards.py <run>` | the index's **Scripted sources** | `scripts/script-results.json`, cards, `known-by-link.tsv`, `scripts/no-text.tsv` |
 | 3 | Sweep | `source-sweeper` agents, in parallel (groups and waves: SKILL §3) | | cards; per group `.sources.json`, then `.done` |
@@ -55,7 +55,7 @@ pipeline the same order holds with what the format has:
 | 6, 7 | `mode_level.py` and `fold_cards.py` are Notion scripts: the verifier and the analyst fill the mode and level, and merge copies |
 | 8 | Same agent, same rules, compared with the pipeline's rows |
 | 9 | Same agent, with `scripts/known_links.py` as its `KNOWN`; there is no page to write. A `same-origin` card updates its row's status when the job had closed |
-| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5) |
+| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5); the session then sets `created` on the card |
 | 10b | The same `rejected.py collect <run>` |
 
 ## Duplicates
@@ -102,6 +102,7 @@ session) goes on from the files and never starts over:
 
 A resumed run:
 
+0. Starts `watch` again (it ended when the run was paused).
 1. Reads `since.txt`; every date it writes (report, triage, last run) is the **run's** date, not today's.
 2. Finds the earliest step whose marks are missing and goes on from there, keeping what is on disk:
    steps 0 to 2, 4a, 4b and 5 to 7 are cheap and safe to run again; 3 launches sweepers only for groups with no

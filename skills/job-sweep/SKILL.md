@@ -38,18 +38,23 @@ From the sources page take:
 
 ## 1b. Open the report — before any reading
 
-The user can follow a run from its first minute. The report lives in **one** place, decided by the
-profile:
+The user can follow a run from its first minute, through the plugin's run report
+([`lib/report`](../../lib/report/README.md): the commands, and the profile that has a report command of its own):
+`start job-sweep` when `KINGS_JOB_REF` is unset (keep the ref it prints), `stage <n>` as each phase starts,
+`watch <run>` in the background once the run folder exists, and, only when this run did the `start`,
+`finish job-sweep` at the end.
 
-- **The profile keeps its reports in a tool of its own** (a Notion page opened by its own command,
-  for example): open that page now, at the start, and update its progress as each item ends, not only
-  after each step: a phase of more than a few minutes shows its count (`3/7`). No markdown copy.
-- **Otherwise**: create `<Sweep reports folder>/<date>.md` when the profile has one, else `report.md`
-  in the run folder, now, at the start.
+Phases: 1 index of the pipeline · 2 source sweep (§2b, §3) · 3 browser re-read · 4 duplicates · 5 verification ·
+6 enrichment · 7 recording · 8 triage and report. Before `finish`, leave `<state>/<ref>.json` (`report.py file` prints the path) with `summary`, `file` (the sweep
+report of §5) and `opportunities`. **The counts come from files, so write each the moment its item
+ends:**
 
-Either way it starts with the status (`running`), the start time, the sources that will run and one
-line per step below (`pending`); after each step, update that step's line (done, with its counts, or
-the problem found) — never only at the end.
+| Phase | Files in `<run>` |
+|---|---|
+| 2 | `groups/<name>.md` as a sweeper starts and `groups/<name>.done` as it is in; the runner's `scripts/run-progress.json` |
+| 3 | `groups/reroute-<n>.md` and `groups/reroute-<n>.done` |
+| 5 | `verify/list<n>.txt` per verifier and its `verify/list<n>.done` |
+| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script; with a markdown pipeline, the session, once the card's row is written) |
 
 ## 2. Pick what is due
 

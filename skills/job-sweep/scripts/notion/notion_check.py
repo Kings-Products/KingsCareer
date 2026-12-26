@@ -3,7 +3,7 @@
 `notion.json`, compares the configured property names, types and option names with the live data source and
 prints what is missing.
 
-Usage: notion_check.py [opportunities|sources|applications ...]     (default: every database that has an id)
+Usage: notion_check.py [opportunities|sources|applications|reports ...]     (default: every database that has an id)
        notion_check.py --schema                        every canonical key with its default name
 
 Exit 0 when everything configured matches, 1 otherwise. Optional databases without an id are skipped.
@@ -22,6 +22,8 @@ def check(fetch, ids, names=None, only=None):
     for db in only or DBS:
         source = ids.get(db)
         if not source:
+            if db == "reports" and not only:
+                continue  # without an id the reports are markdown files: nothing to say
             lines.append(f"{db}: no id in notion.json -> data_sources.{db} (skipped)")
             continue
         checked += 1

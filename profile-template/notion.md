@@ -25,8 +25,9 @@ page; everything else in Notion stays read-only unless the index says otherwise.
 | Meetings (optional, with Processes) | `collection://<data-source-id>` | Interview notes and transcripts |
 | Contacts (optional, with Processes) | `collection://<data-source-id>` | Recruiters and interviewers |
 | Sources (optional — the sources page can stay in markdown) | `collection://<data-source-id>` | One page per job source, when you want the sweep's sources in Notion |
+| Reports (optional — markdown files otherwise) | `collection://<data-source-id>` | Private: one page per run, with its progress |
 
-Two databases are required; the other four are optional and each unlocks one skill or setting. A
+Two databases are required; the other five are optional and each unlocks one skill or setting. A
 posting without an Application is one saved for someone else — that's how the two kinds are told apart.
 
 ## Where each id goes
@@ -39,6 +40,7 @@ id (its `collection://` value) to the place in the last column, then check the l
 | Opportunities | `notion.json` → `data_sources.opportunities`, and the table above | The sweep's scripts (index, dedupe, page creation) and the opportunity agents |
 | Sources | `notion.json` → `data_sources.sources`, and the table above | `sources.py` (pull, push, run), only when sources live in Notion |
 | Applications | the table above; also `notion.json` → `data_sources.applications` when the application queue lives in Notion | `opportunity-writer`, `inbox-triage`, `reply-drafter` and `job-apply`, through the Notion connector; `apply_queue.py` for the queue |
+| Reports | `notion.json` → `data_sources.reports`, and the table above | `lib/report`, only when the runs report to Notion |
 | Processes · Meetings · Contacts | the table above | `process-log` and its agents, through the Notion connector, when you track processes |
 
 `notion_check.py` checks the databases that have an id in `notion.json`: the ones the scripts read and write. The
@@ -160,6 +162,24 @@ Contacts (participants); the body is the note or transcript as recorded.
 | Notes | text | |
 | Script | checkbox | Ticked when the page body holds a `Script` section (the per-source script, `job-sweep/script-contract.md`) |
 | Off reason | multi-select | `Not tech`, `Browser only`, `CAPTCHA`, `Login`, `Robots forbid`, `Down`, `No listing`, `Split`, `Duplicate`, `Paid`, `Not jobs`, `To investigate` — required whenever Active is `Off` (the neutral names and meanings: `source-check/sources-command.md`) |
+
+**Reports** (optional; one page per run of a flow, replacing the markdown reports — set
+`data_sources.reports` in `notion.json`; how they work: the plugin's `lib/report/README.md`)
+
+| Property | Type | Options / notes |
+|---|---|---|
+| Name | title | The flow's label |
+| Job | select | `job-sweep`, `source-check`, `source-repair`, `job-apply`, `opportunity-status` |
+| Status | status | `In progress`, `Done`, `Failed`, `Paused`, `Needs you` |
+| Started · Ended | date | |
+| Duration (min) | number | Without the time the run was paused |
+| Current phase · Phases | number | Records checked and to check, for a flow without phases |
+| Summary | text | |
+| Tokens · Cost (USD) | number | Optional columns |
+| Opportunities | relation → Opportunities | |
+
+Metrics of a run go to number properties of your own, mapped in `names.reports.metrics`
+(`{"<metric>": "<property>"}`); an unmapped one is left out.
 
 Page language: `<language of the Overview, section titles and notes>`. Page icons: `<none | emoji | …>`.
 
