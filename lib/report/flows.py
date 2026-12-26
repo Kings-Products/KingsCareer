@@ -11,6 +11,7 @@ Any phase also shows <run>/progress-<phase number>.json ({"done", "total", "unit
 import glob
 import json
 import os
+import re
 
 
 def read_json(path):
@@ -21,7 +22,7 @@ def read_json(path):
 def files(run, pattern):
     """The files of a glob; a step's progress-<n>.json is never one of the things counted."""
     return [f for f in glob.glob(os.path.join(run, pattern))
-            if not (os.path.basename(f).startswith("progress-") and f.endswith(".json"))]
+            if not re.fullmatch(r"progress-[0-9]+\.json", os.path.basename(f))]
 
 
 def count(run, spec):

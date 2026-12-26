@@ -212,8 +212,9 @@ class Closing:
     def test_the_status_is_written_when_the_content_fails(self):
         ref = self.open("job-apply")
         with mock.patch.object(self.report.store, "write_body", side_effect=TypeError("bad")), \
-                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.report.finish("job-apply", ref)
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err, mock.patch("sys.stdout"), \
+                mock.patch.object(report, "Report", return_value=self.report):
+            self.assertEqual(report.main(["finish", "job-apply", "--ref", ref]), 1)
         self.assertEqual(self.status(ref), "done")
         self.assertIn("report incomplete: bad", err.getvalue())
 
@@ -254,9 +255,9 @@ class Closing:
                 self.report.watch(ref, self.run_dir)
 
     def test_a_run_that_writes_nothing_for_six_hours_is_closed_as_failed(self):
+        self.clock.now = datetime.datetime.now(datetime.timezone.utc)
         ref = self.open()
         self.report.stage(ref, 2)
-        self.clock.now = datetime.datetime.now(datetime.timezone.utc)
         self.put("groups/a.md")
 
         slept = []
@@ -271,6 +272,8 @@ class Closing:
         with mock.patch.object(report.time, "sleep", sleep):
             self.report.watch(ref, self.run_dir)
         self.assertEqual(len(slept), 5 + 7)
+        # Ended with the last write, five hours in, not when it was noticed.
+        self.assertEqual(self.field(ref, "minutes"), 300)
         self.assertEqual(self.status(ref), "failed")
         self.assertEqual(self.field(ref, "summary"), "Stopped: nothing written in the run folder for 6 h")
         self.report.finish("job-sweep", ref, "ok")
@@ -286,7 +289,71 @@ class Closing:
         self.clock.tick(5)
         self.report.stage(ref, 2)
         self.assertEqual(self.report.store.rows(ref)[1:4], ["⏳ in progress", "—", "—"])
-        self.assertEqual(sorted(self.report.side(ref, "phases")), ["2"])
+        self.assertEqual(sorted(self.report.side(ref, "phases")), ["2", "spent"])
+        self.clock.tick(1)
+        self.report.stage(ref, 4)
+        self.assertEqual(self.report.store.rows(ref)[1], "✅ done · 6 min")
+        self.assertEqual(self.report.side(ref, "phases")["spent"]["4"], 300)
+
+    def test_going_back_after_a_pause_keeps_every_measured_minute(self):
+        ref = self.open()
+        for minutes, number in ((0, 1), (5, 2), (120, 5)):
+            self.clock.tick(minutes)
+            self.report.stage(ref, number)
+        self.clock.tick(10)
+        self.report.finish("job-sweep", ref, "paused")
+        self.clock.tick(60)
+        self.report.resume("job-sweep", ref)
+        for minutes, number in ((0, 1), (1, 2), (1, 5)):
+            self.clock.tick(minutes)
+            self.report.stage(ref, number)
+        self.clock.tick(5)
+        self.report.finish("job-sweep", ref, "ok")
+        rows = self.report.store.rows(ref)
+        self.assertEqual([rows[0], rows[1], rows[4]], ["✅ done · 6 min", "✅ done · 121 min", "✅ done · 15 min"])
+
+    def test_a_finish_that_did_not_get_through_is_run_again_by_watch(self):
+        self.clock.now = datetime.datetime.now(datetime.timezone.utc)
+        ref = self.open("job-apply")
+        self.report.stage(ref, 2)
+        self.clock.tick(3)
+        with mock.patch.object(self.report.store, "read", side_effect=RuntimeError("no network")):
+            with self.assertRaises(RuntimeError):
+                self.report.finish("job-apply", ref, "ok")
+        self.assertEqual(self.report.side(ref, "closed")["status"], "ok")
+        marker = os.path.join(self.report.config.state, f"{ref}.closed.json")
+        os.utime(marker, (self.clock.now.timestamp(),) * 2)
+        waited = []
+
+        def sleep(_):
+            # The first finish may still be at work: nothing happens until it has had its time.
+            waited.append(self.status(ref))
+            self.clock.tick(1)
+            assert len(waited) < 10
+        with mock.patch.object(report.time, "sleep", sleep):
+            self.report.watch(ref, self.run_dir)
+        self.assertEqual(waited[:3], ["in progress"] * 3)
+        self.assertEqual(self.status(ref), "done")
+        self.assertEqual(self.field(ref, "minutes"), 3)
+
+    def test_resume_clears_what_the_end_had_written(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"markdown": "old body", "waiting": [{"title": "Old item", "need": "x"}]})
+        self.report.finish("job-apply", ref)
+        self.report.resume("job-apply", ref)
+        for text in ("old body", "Old item"):
+            self.assertNotIn(text, self.body(ref))
+        self.assertFalse(self.field(ref, "ended"))
+        self.assertFalse(self.field(ref, "minutes"))
+
+    def test_the_live_summary_is_written_even_when_the_phase_has_moved(self):
+        ref = self.open("job-apply")
+        self.report.stage(ref, 2)
+        page = self.report.store.read(ref)
+        self.put("roles/a.json", '{"result": "sent"}')
+        self.report.stage(ref, 3)
+        self.report.tick(ref, self.run_dir, page, {})
+        self.assertIn("1 sent", self.field(ref, "summary"))
 
     def test_misses_only_count_in_a_row(self):
         ref = self.open()
@@ -431,17 +498,36 @@ class NotionTest(Scenarios, Closing, ReportCase):
         self.assertEqual(self.status(ref), "done")
         self.assertEqual(self.value(ref, "Duration (min)"), 0)
 
-    def test_refused_fields_still_leave_the_status(self):
-        ref = self.open()
+    def test_a_refused_field_costs_only_itself(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"summary": "s", "opportunities": ["not an id"]})
 
         def refuse(path, method="GET", body=None):
-            if method == "PATCH" and "/pages/" in path and "Status" not in body["properties"]:
+            if method == "PATCH" and "/pages/" in path and "Opportunities" in body["properties"]:
                 raise RuntimeError("validation_error")
             return self.fake(path, method, body)
-        with mock.patch.object(notion_store, "api", refuse), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.report.finish("job-sweep", ref)
+        with mock.patch.object(notion_store, "api", refuse), mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                mock.patch("sys.stdout"):
+            self.assertEqual(report.main(["finish", "job-apply", "--ref", ref]), 1)
         self.assertEqual(self.status(ref), "done")
-        self.assertIn("validation_error", err.getvalue())
+        self.assertEqual(self.field(ref, "summary"), "s")
+        self.assertIn("Opportunities: validation_error", err.getvalue())
+
+    def test_a_waiting_item_notion_would_refuse(self):
+        ref = self.open("job-apply")
+        self.leave(ref, {"waiting": [{"title": "A", "url": "tab open", "need": "x" * 4100}]})
+        self.report.finish("job-apply", ref)
+        todo = next(b for b in self.fake.children[ref] if b["type"] == "to_do")["to_do"]["rich_text"]
+        self.assertIsNone(todo[0]["text"]["link"])
+        self.assertTrue(all(len(t["text"]["content"]) <= 2000 for t in todo))
+        self.assertEqual(len("".join(t["text"]["content"] for t in todo)), 1 + 2 + 4100)
+
+    def test_a_database_without_a_column_still_opens_a_report(self):
+        del self.fake.types["Phases"]
+        self.assertTrue(self.open())
+        del self.fake.types["Job"]
+        with self.assertRaisesRegex(RuntimeError, "no property Job"):
+            self.report.start("job-sweep")
 
     def test_a_long_body_goes_in_parts_and_a_second_finish_replaces_it(self):
         ref = self.open()
@@ -654,6 +740,13 @@ class CountTest(ReportCase):
         self.put("groups/a.done")
         self.assertEqual(flows.phase_text(flows.FLOWS["job-sweep"], self.run_dir, 2, str),
                          "⏳ 1/2 sources-by-script · 1/2 agent-groups")
+
+    def test_only_a_numbered_progress_file_is_not_counted(self):
+        for path in ("progress-software.json", "progress-2.json", "results/progress-software.json"):
+            self.put(path, "{}")
+        self.assertEqual(flows.count(self.run_dir, "union:*.json+results/*.json"), 1)
+        self.put("roles/progress-ios.json", '{"result": "sent"}')
+        self.assertEqual(flows.count(self.run_dir, "roles/*.json"), 1)
 
     def test_every_lead_falls_in_one_outcome_and_progress_is_not_a_lead(self):
         leads = [{"verdict": "api", "recorded": True, "wants_script": True}, {"verdict": "api", "script": True},

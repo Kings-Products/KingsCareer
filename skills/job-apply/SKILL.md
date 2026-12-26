@@ -42,7 +42,7 @@ Each role file gets its `result` **as soon as that role ends** — never at the 
 run that stops halfway is resumed from the files: a role with a `result` is never applied again
 (unless the user released it: §2b).
 
-**Progress.** The [run report](../../lib/report/README.md) (also for a profile with a report command of its own): `start job-apply` when `KINGS_JOB_REF` is unset,
+**Progress.** The [run report](../../lib/report/README.md) (a profile with a report command of its own uses that one instead): `start job-apply` when `KINGS_JOB_REF` is unset,
 `stage <n>` as each phase starts (1 list and check · 2 applications · 3 LinkedIn invitations · 4 e-mail
 confirmation · 5 report), `watch <RUN>` in the background, and `finish job-apply` when this run did the `start`,
 after leaving `<state>/<ref>.json` (`report.py file` prints the path) with `summary`, `file` (`RUN/report.md`) and

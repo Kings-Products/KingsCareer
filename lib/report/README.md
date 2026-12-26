@@ -14,7 +14,7 @@ A profile that opens its reports with a command of its own uses that one, and no
 |---|---|
 | `start <job>` | Before any work. Prints the run's **ref** and nothing else |
 | `stage <n> --ref <ref>` | As phase `n` starts |
-| `watch <run folder> --ref <ref>` | Once, **in the background**, as soon as the run folder exists. Every minute it counts the running phase's files, until the report leaves "in progress": done, failed, needs you or paused, so start it again after a resume. After 6 hours with nothing written in the run folder it closes the report as failed; a later `finish` or resume still works |
+| `watch <run folder> --ref <ref>` | Once, **in the background**, as soon as the run folder exists. Every minute it counts the running phase's files, until the report leaves "in progress": done, failed, needs you or paused, so start it again after a resume. After 6 hours with nothing written in the run folder it closes the report as failed; a later `finish` or resume still works. A `finish` that did not get through is run again by it |
 | `file --ref <ref>` | Prints the path of the report file (below), to write before `finish` |
 | `finish <job> --ref <ref> [--status ok\|failed\|paused]` | At the end; `ok` by default. Prints the report's path or page |
 

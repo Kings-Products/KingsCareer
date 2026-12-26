@@ -28,6 +28,7 @@ from markdown_store import MarkdownStore, write_atomic  # noqa: E402
 
 MISSES = 30  # unanswered reads in a row that end `watch`
 STALL = 6 * 3600  # seconds with nothing written in the run folder that end it, and the report as failed
+RETRY = 120  # seconds `watch` gives a finish before running it again
 # The keys of a report file and their types.
 KEYS = {"summary": str, "markdown": str, "file": str, "opportunities": list, "metrics": dict, "waiting": list}
 
@@ -99,6 +100,7 @@ class Report:
         else:
             self.store = MarkdownStore(self.config)
         self.t = self.config.t
+        self.incomplete = False  # a part of a finished report could not be written
 
     # run state beside the report: <state>/<ref>.parts.json, .phases.json, .run.json, .closed.json
 
@@ -114,15 +116,19 @@ class Report:
     # phases
 
     def seconds(self, times, phase, until):
-        """Seconds of a phase: what the parts before a pause took ("spent") plus this part's."""
+        """Seconds of a phase: what was banked ("spent") plus, for the running one, the time since it started."""
         total = times.get("spent", {}).get(str(phase), 0)
         if str(phase) in times:
-            end = times.get(str(phase + 1))
-            total += max(0, ((parse(end) if end else until) - parse(times[str(phase)])).total_seconds())
+            total += max(0, (until - parse(times[str(phase)])).total_seconds())
         return total
 
-    def done_row(self, times, phase):
-        total = self.seconds(times, phase, now())
+    def bank(self, times, until):
+        """The times with every phase's seconds kept and none running."""
+        phases = set(times.get("spent", {})) | {key for key in times if key.isdigit()}
+        return {"spent": {key: self.seconds(times, int(key), until) for key in phases}}
+
+    def done_row(self, times, phase, until):
+        total = self.seconds(times, phase, until)
         return f"✅ {self.t('row-done')}" + (f" · {max(1, round(total / 60))} min" if total else "")
 
     # commands
@@ -139,34 +145,30 @@ class Report:
         """A paused run starts again: the same report back in progress, the time of the pause left out."""
         self.save_side(ref, "closed", False)
         parts = self.side(ref, "parts", [])
-        times = self.side(ref, "phases", {})
+        until = parse(parts[-1]["end"]) if parts and parts[-1].get("end") else now()
+        times = self.bank(self.side(ref, "phases", {}), until)
         phases, phase = len(self.config.flow(job)["phases"]), self.store.read(ref)["phase"]
-        if times:
-            until = parse(parts[-1]["end"]) if parts and parts[-1].get("end") else now()
-            times = {"spent": {str(i): self.seconds(times, i, until) for i in range(1, phases + 1)}}
         self.save_side(ref, "parts", parts + [{"start": now().isoformat()}])
         if 0 < phase <= phases:
             # The phase that was running counts again from here.
             times[str(phase)] = now().isoformat()
             self.store.set_row(ref, phase, f"⏳ {self.t('row-resumed')}")
         self.save_side(ref, "phases", times)
-        self.store.set_fields(ref, summary="", status="in-progress")
+        self.store.write_body(ref, "", [])
+        self.store.set_fields(ref, summary="", ended=None, minutes=None, status="in-progress")
         return ref
 
     def stage(self, ref, number):
-        times = self.side(ref, "phases", {})
+        when = now()
+        times = self.bank(self.side(ref, "phases", {}), when)
         for i, row in enumerate(self.store.rows(ref), 1):
             if i < number and not row.startswith("✅"):
-                self.store.set_row(ref, i, self.done_row(times, i))
+                self.store.set_row(ref, i, self.done_row(times, i, when))
             elif i == number:
                 self.store.set_row(ref, i, f"⏳ {self.t('row-running')}")
             elif i > number and row != "—":
                 self.store.set_row(ref, i, "—")
-        # A run that went back will time the later phases again.
-        for kept in (times, times.get("spent", {})):
-            for key in [k for k in kept if k.isdigit() and int(k) > number]:
-                del kept[key]
-        times[str(number)] = now().isoformat()
+        times[str(number)] = when.isoformat()
         self.save_side(ref, "phases", times)
         self.store.set_fields(ref, phase=number)
 
@@ -186,10 +188,20 @@ class Report:
             if page["status"] != "in-progress":
                 return
             try:
-                if now().timestamp() - max(started, last_write(run)) > STALL:
-                    self.finish(page["job"], ref, "failed", self.t("stalled", n=round(STALL / 3600)))
+                closed = self.side(ref, "closed")
+                if closed:  # a finish that did not get through, once it has had its time
+                    marker = os.path.join(self.config.state, f"{ref}.closed.json")
+                    if now().timestamp() - os.path.getmtime(marker) > RETRY:
+                        self.finish(page["job"], ref, closed["status"], closed["summary"], parse(closed["ended"]))
+                        return
+                elif now().timestamp() - max(started, last_write(run)) > STALL:
+                    # The run ended with its last write, not now.
+                    begun = parse(self.side(ref, "parts", [{"start": page["started"]}])[-1]["start"])
+                    ended = max(begun, datetime.datetime.fromtimestamp(last_write(run)).astimezone())
+                    self.finish(page["job"], ref, "failed", self.t("stalled", n=round(STALL / 3600)), ended)
                     return
-                self.tick(ref, run, page, written)
+                else:
+                    self.tick(ref, run, page, written)
             except Exception as error:  # the next minute writes it
                 print(f"report not updated: {error}", file=sys.stderr)
             time.sleep(interval)
@@ -212,20 +224,20 @@ class Report:
         if flow.get("live"):
             live = flow["live"](run, self.t)
             if live and live != written.get("live"):
-                self.store.set_fields(ref, still=same, summary=f"⏳ {live}")
+                self.store.set_fields(ref, still=running, summary=f"⏳ {live}")
                 written["live"] = live
         text = flows.phase_text(flow, run, number, self.t)
         if text and (number, text) != written.get("row"):
             self.store.set_row(ref, number, text, still=same)
             written["row"] = (number, text)
 
-    def finish(self, job, ref, status="", summary=""):
-        status = status or env("STATUS") or "ok"
-        self.save_side(ref, "closed", True)
+    def finish(self, job, ref, status="", summary="", ended=None):
+        status, ended = status or env("STATUS") or "ok", ended or now()
+        self.save_side(ref, "closed", {"status": status, "summary": summary, "ended": ended.isoformat()})
         page = self.store.read(ref)
         if status == "paused":
-            return self.pause(job, ref, page)
-        ok, ended = status == "ok", now()
+            return self.pause(job, ref, page, ended)
+        ok = status == "ok"
         parts = self.side(ref, "parts") or [{"start": page["started"] or ended.isoformat()}]
         parts[-1]["end"] = ended.isoformat()
         self.save_side(ref, "parts", parts)
@@ -234,13 +246,14 @@ class Report:
         fields = {"status": "done" if ok else "failed", "ended": ended.isoformat(), "minutes": minutes,
                   "summary": summary}
         try:
-            self.content(job, ref, page, parts, fields)
+            self.content(job, ref, page, parts, fields, ended)
         except Exception as error:  # the report still closes
+            self.incomplete = True
             warn(f"report incomplete: {error}")
         self.store.set_fields(ref, **fields)
         return self.store.location(ref)
 
-    def content(self, job, ref, page, parts, fields):
+    def content(self, job, ref, page, parts, fields, ended):
         """The rows and the body of a finished report; what goes in its properties is added to `fields`."""
         ok, t, flow = fields["status"] == "done", self.t, self.config.flow(job)
         left = self.report_file(ref)
@@ -293,18 +306,18 @@ class Report:
         for i, row in enumerate(rows, 1):
             if ok or i < page["phase"]:
                 if not row.startswith("✅") or i == page["phase"]:
-                    self.store.set_row(ref, i, self.done_row(times, i))
+                    self.store.set_row(ref, i, self.done_row(times, i, ended))
             elif i == page["phase"]:
                 self.store.set_row(ref, i, f"❌ {t('row-failed')}")
         if ok and rows:
             fields["phase"] = len(rows)
         self.store.write_body(ref, markdown.strip(), waiting)
 
-    def pause(self, job, ref, page):
+    def pause(self, job, ref, page, ended):
         """Stopped by the usage limit: paused, with when it resumes; nothing of the report yet."""
         parts = self.side(ref, "parts")
         if parts:
-            parts[-1]["end"] = now().isoformat()
+            parts[-1]["end"] = ended.isoformat()
             self.save_side(ref, "parts", parts)
         resumes = self.t("resumes", time=env("RESUME_AT")) if env("RESUME_AT") else ""
         if 0 < page["phase"] <= len(self.config.flow(job)["phases"]):
@@ -538,6 +551,8 @@ def main(argv=None):
             report.watch(ref, opts.run, opts.interval)
         else:
             print(report.finish(opts.job, ref, opts.status))
+            if report.incomplete or getattr(report.store, "incomplete", False):
+                return 1
     except (report_config.ConfigError, OSError, RuntimeError, ValueError, KeyError) as error:
         print(f"report {opts.command}: {error}", file=sys.stderr)
         return 1

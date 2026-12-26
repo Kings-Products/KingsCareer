@@ -9,6 +9,7 @@ from career_profile import data_source, schema
 from markdown_store import write_atomic
 from notion_api import api
 from notion_blocks import blocks, heading, rich, table
+from notion_schema import REQUIRED
 
 FIELDS = ("phase", "phases", "ended", "minutes", "summary", "tokens", "cost", "opportunities")
 COLOR = "blue_background"
@@ -19,6 +20,7 @@ class NotionStore:
         self.config = config
         self.names = schema("reports")
         self.pages, self.tables = {}, {}
+        self.incomplete = False  # something of the report was refused
 
     def _page(self, ref):
         """The page as it is now; its property types are learned from it."""
@@ -31,7 +33,11 @@ class NotionStore:
 
     def open(self, job, title, phases, started):
         source = data_source("reports")
-        self.names.adapt(api(f"/v1/data_sources/{source}").get("properties"))
+        live = api(f"/v1/data_sources/{source}").get("properties") or {}
+        self.names.adapt(live)
+        missing = [self.names.name(k) for k in ("title",) + REQUIRED["reports"] if self.names.name(k) not in live]
+        if missing:
+            raise RuntimeError(f"the reports database has no property {', '.join(missing)} (run notion_check.py)")
         fields = {"title": title, "job": job, "status": self.names.option("status", "in-progress"),
                   "started": _minutes(started)}
         if phases:
@@ -39,6 +45,7 @@ class NotionStore:
         properties = {}
         for key, value in fields.items():
             properties.update(self.names.payload(key, value))
+        properties = {name: value for name, value in properties.items() if name in live}
         body = {"parent": {"type": "data_source_id", "data_source_id": source}, "properties": properties}
         if phases:
             t = self.config.t
@@ -81,6 +88,9 @@ class NotionStore:
             if key not in fields:
                 continue
             value = fields[key]
+            if value is None and self.names.name(key):  # a resumed run has not ended
+                properties[self.names.name(key)] = {self.names.kind(key): None}
+                continue
             if key == "ended":
                 value = _minutes(value)
             elif key == "opportunities":
@@ -96,10 +106,16 @@ class NotionStore:
         if properties:
             try:
                 api(f"/v1/pages/{ref}", "PATCH", {"properties": properties})
-            except RuntimeError as error:
+            except RuntimeError:
                 if not status:
                     raise
-                print(f"report fields not written: {error}", file=sys.stderr)
+                # One refused value takes the whole call with it: each goes alone, so the others still land.
+                for name, value in properties.items():
+                    try:
+                        api(f"/v1/pages/{ref}", "PATCH", {"properties": {name: value}})
+                    except RuntimeError as refused:
+                        self.incomplete = True
+                        print(f"report fields not written: {name}: {refused}", file=sys.stderr)
         if status:
             api(f"/v1/pages/{ref}", "PATCH",
                 {"properties": self.names.payload("status", self.names.option("status", status))})
@@ -141,9 +157,10 @@ def _minutes(value):
 
 
 def _todo(item):
+    url = item.get("url", "")
     title = {"type": "text", "annotations": {"bold": True},
-             "text": {"content": item.get("title", ""), "link": {"url": item["url"]} if item.get("url") else None}}
-    made = {"checked": False, "rich_text": [title, {"type": "text", "text": {"content": ": " + item.get("need", "")}}]}
+             "text": {"content": item.get("title", ""), "link": {"url": url} if url.startswith("http") else None}}
+    made = {"checked": False, "rich_text": [title] + rich(": " + item.get("need", ""))}
     details = blocks(item.get("details") or "", nest=False)[:100]
     if details:
         made["children"] = details
