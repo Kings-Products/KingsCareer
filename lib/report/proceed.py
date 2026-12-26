@@ -10,11 +10,13 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from markdown_store import fcntl, write_atomic
 
 BUSY = 75  # the resume command's exit for "not now"
 TIMEOUT = 600  # seconds a resume command is given
+TRIES = 4  # of putting a report's status back, a few seconds apart
 
 
 def warn(message):
@@ -30,7 +32,7 @@ def read_waiting(report, ref):
         return None, []
     answers = report.store.answers(ref, items)
     for item, answer in zip(items, answers):
-        if answer:
+        if answer and answer[1] is not None:
             item["checked"], item["note"] = answer
     report.save_side(ref, "waiting", waiting)
     return waiting, answers
@@ -73,7 +75,11 @@ def release(item, note, when):
     if item.get("step"):
         # The application itself is done: only this step of it was waiting.
         entry = {key: item[key] for key in ("step", "person", "link") if item.get(key)}
-        role.setdefault("released_steps", []).append(dict(entry, released=when, **said))
+        steps = role.setdefault("released_steps", [])
+        if any(done.get("result") == "sent" and all(done.get(k) == item.get(k) or not (done.get(k) or item.get(k))
+                                                   for k in ("step", "person", "link")) for done in steps):
+            return path, None
+        steps.append(dict(entry, released=when, **said))
     elif role.get("result") not in ("waiting", "blocked") and ("result" in role or "previous" not in role):
         return path, None
     else:
@@ -144,6 +150,10 @@ def _go_on(report, ref, when):
         return close("needs-you", f"cannot continue: no waiting list in {report.config.state}", False)
     if not any(answers):
         return close("needs-you", "cannot continue: none of its items is on the page", False)
+    mixed = [item.get("title") for item, answer in zip(waiting["items"], answers) if answer and answer[1] is None]
+    if mixed:
+        return close("needs-you", f"cannot continue: '{mixed[0]}' holds more than one '{report.t('answer')}' line "
+                                  "(an item below it lost its first line): remove the leftover lines", False)
     choice = continues == "choice"
     on = [(item, answer[1]) for item, answer in zip(waiting["items"], answers) if answer and answer[0]]
     ticked = [(item, note) for item, note in on if not item.get("released")]
@@ -157,16 +167,26 @@ def _go_on(report, ref, when):
         before[path] = before[path][0], _bytes(path)
 
     def put_back():
-        # Only over "in progress": whatever else the page says by now was written by the run.
-        if claimed and report.store.read(ref)["status"] == "in-progress":
-            report.store.set_fields(ref, status=page["status"])
+        """What to tell the user when the status could not be put back; "" when there is nothing to tell."""
+        failed = None
+        for attempt in range(TRIES if claimed else 0):
+            if attempt:
+                time.sleep(2 ** attempt)
+            try:
+                # Only over "in progress": whatever else the page says by now was written by the run.
+                if report.store.read(ref)["status"] == "in-progress":
+                    report.store.set_fields(ref, status=page["status"])
+                return ""
+            except (OSError, RuntimeError) as error:
+                failed = error
+        return f"; the report is still 'in progress' ({failed}): set it to Continue again" if failed else ""
 
     def undo():
         restore(before)
         for item in released:
             item.pop("released", None)
         report.save_side(ref, "waiting", waiting)
-        put_back()
+        return put_back()
 
     try:
         if choice:
@@ -203,15 +223,17 @@ def _go_on(report, ref, when):
             report.resume(job, ref)
             code, reason = 0, ""
     except BaseException:
-        undo()
+        stuck = undo()
+        if stuck:
+            warn(f"{ref}{stuck}")
         raise
     if code:
         if len(report.side(ref, "parts", [])) > started:
             return False, f"{ref}: the resume command exited {code} after the run started, left as it is: {reason}"
-        undo()
+        stuck = undo()
         if code == BUSY:
-            return True, f"{ref}: busy, left for the next call"
-        return False, f"{ref}: not resumed (exit {code}): {reason}"
+            return not stuck, f"{ref}: busy, left for the next call{stuck}"
+        return False, f"{ref}: not resumed (exit {code}): {reason}{stuck}"
     if command:
         return True, f"{ref}: resumed ({len(released)} ticked)"
     return True, f"{ref}: released {len(released)}, back in progress; run folder: {waiting.get('run') or 'unknown'}"

@@ -336,9 +336,10 @@ class Flows:
         ref = self.finished()
         self.tick(ref, 0)
         self.go_all(ref)
-        self.report.finish("job-apply", ref)
-        self.assertEqual(self.status(ref), "done")
-        self.assertIsNone(self.waiting(ref))
+        self.report.finish("job-apply", ref)  # no report file: what was not released still waits
+        self.assertEqual(self.status(ref), "needs you")
+        self.assertEqual([i["title"] for i in self.waiting(ref)["items"]], ["Beta → iOS", "Gamma → iOS"])
+        self.assertNotIn("Acme → iOS", self.body(ref))
 
     def test_a_role_written_by_the_run_is_not_restored(self):
         role = self.role("a")
@@ -466,6 +467,77 @@ class Flows:
             self.assertIsNone(self.report.side(ref, "choice"))
             self.forget(ref)
 
+    def test_a_resumed_run_without_a_report_file_keeps_ticks_and_answers(self):
+        ref = self.finished()
+        self.tick(ref, 0)
+        self.answer(ref, 1, "not yet")
+        self.go_all(ref)
+        self.report.finish("job-apply", ref)
+        self.tick(ref, 0)
+        self.go_all(ref)
+        self.assertEqual(self.read_role(1)["user_note"], "not yet")
+        self.report.finish("job-apply", ref)
+        self.report.finish("job-apply", ref)  # again: nothing released is left to tell by
+        self.assertEqual([i["title"] for i in self.waiting(ref)["items"]], ["Gamma → iOS"])
+
+    def test_a_step_already_sent_is_not_released_again(self):
+        entry = {"step": "invite", "person": "Sam", "link": "https://example.com/sam"}
+        for more, again in ((dict(entry, result="sent"), False), (dict(entry, result="failed"), True),
+                            (dict(entry, person="Kim", result="sent"), True)):
+            role = self.role("a", result="sent", released_steps=[more])
+            ref = self.finished([dict(entry, title="A", need="approve", role=role)])
+            before = self.files()
+            self.tick(ref, 0)
+            self.go_all(ref)
+            self.assertEqual(self.files() != before, again, more)
+            self.forget(ref)
+
+    def test_a_paused_run_keeps_its_report_file(self):
+        ref = self.finished()
+        self.tick(ref, 0)
+        self.go_all(ref)
+        self.leave_report(ref, {"summary": "half way"})
+        os.environ["KINGS_JOB_STATUS"] = "paused"
+        self.report.finish("job-apply", ref)
+        os.environ.pop("KINGS_JOB_STATUS")
+        self.report.resume("job-apply", ref)
+        self.assertTrue(os.path.exists(self.report.report_path(ref)))
+
+    def test_a_run_never_released_keeps_its_report_file(self):
+        ref = self.report_of_a_plain_run()
+        self.leave_report(ref, {"summary": "half way"})
+        self.report.resume("job-apply", ref)
+        self.assertTrue(os.path.exists(self.report.report_path(ref)))
+
+    def report_of_a_plain_run(self):
+        self.report = report.Report()
+        return self.report.start("job-apply")
+
+    def leave_report(self, ref, data):
+        os.makedirs(self.report.config.state, exist_ok=True)
+        with open(self.report.report_path(ref), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def test_a_status_that_cannot_be_put_back_is_said(self):
+        for failures, stuck in ((2, False), (99, True)):
+            ref = self.finished(settings=self.command(3))
+            self.tick(ref, 0)
+            self.set_to_continue(ref)
+            real, left = self.report.store.__class__.set_fields, [failures]
+
+            def flaky(store, ref, **fields):
+                if fields.get("status") == "needs-you" or fields.get("status") == "continue":
+                    if left[0]:
+                        left[0] -= 1
+                        raise RuntimeError("Notion is down")
+                return real(store, ref, **fields)
+            with mock.patch.object(self.report.store.__class__, "set_fields", flaky), \
+                    mock.patch.object(proceed.time, "sleep"):
+                said = self.go(ref, False)
+            self.assertEqual("set it to Continue again" in said, stuck, said)
+            self.assertEqual(self.status(ref) == "in progress", stuck)
+            self.forget(ref)
+
     def test_two_reports_waiting(self):
         first = self.finished()
         items = self.items
@@ -552,6 +624,40 @@ class MarkdownContinueTest(Flows, ReportCase):
         self.go(ref)
         self.assertEqual(self.read_role(0)["user_note"], "## My reasons\nbecause X")
         self.assertIn("previous", self.read_role(1))
+
+    def test_an_item_without_its_first_line_gives_nothing_to_the_one_above(self):
+        for details in ("Dear team", ""):
+            items = [{"title": t, "need": "approve", "role": self.role(t), "details": details} for t in ("A", "B")]
+            ref = self.finished(items)
+            self.tick(ref, 0)
+            self.answer(ref, 1, "words for the other company")
+
+            def first_line_only(lines, at):
+                del lines[at]
+            self._edit(ref, 1, first_line_only)
+            self.assertIn("'A' holds more than one", self.go(ref, False))
+            self.assertEqual(self.status(ref), "needs you")
+            self.assertNotIn("previous", self.read_role(0))
+            self.forget(ref)
+
+    def test_what_was_read_before_the_lines_got_mixed_is_kept(self):
+        ref = self.finished(settings=self.command(75))
+        self.tick(ref, 0)
+        self.answer(ref, 0, "my own words")
+        self.go(ref)
+
+        def first_line_only(lines, at):
+            del lines[at]
+        self._edit(ref, 1, first_line_only)
+        self.go(ref, False)
+        self.close(ref, self.items)
+        self.assertIn("Your answer: my own words", self.body(ref))
+
+    def test_details_with_the_answer_label_are_not_taken_for_another_item(self):
+        ref = self.finished([{"title": "A", "need": "x", "role": self.role("a"), "details": "Your answer: old"}])
+        self.tick(ref, 0)
+        self.go(ref)
+        self.assertIn("previous", self.read_role(0))
 
     def test_without_the_end_mark_a_heading_ends_the_section(self):
         ref = self.finished()
@@ -718,6 +824,26 @@ class NotionContinueTest(Flows, ReportCase):
         self.go_all(ref)
         self.assertIn("previous", self.read_role(0))
         self.assertNotIn("user_note", self.read_role(0))
+
+    def test_spaces_notion_normalises_are_no_note(self):
+        ref = self.finished([{"title": "A", "need": "approve  the\u00a0text", "role": self.role("a"),
+                              "details": "Dear  team,\u00a0hello"}])
+        self.tick(ref, 0)
+        line = self.todo(ref, 0)["to_do"]["rich_text"]
+        line[-1]["text"]["content"] = ": approve the text"
+        inside = self.fake.children[self.todo(ref, 0)["id"]]
+        inside[0]["paragraph"]["rich_text"][0]["text"]["content"] = "Dear team, hello "
+        inside[-1]["paragraph"]["rich_text"][0]["text"]["content"] = "Your\u00a0answer:"
+        self.go_all(ref)
+        self.assertNotIn("user_note", self.read_role(0))
+
+    def test_a_carried_answer_keeps_its_link(self):
+        ref = self.finished()
+        self.answer(ref, 1, "see [me](https://example.com/me)")
+        self.close(ref, self.items)
+        self.tick(ref, 1)
+        self.go_all(ref)
+        self.assertEqual(self.read_role(1)["user_note"], "see [me](https://example.com/me)")
 
     def test_a_database_without_the_continue_option(self):
         ref = self.finished()

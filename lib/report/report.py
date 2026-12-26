@@ -149,8 +149,9 @@ class Report:
     def resume(self, job, ref):
         """A paused run starts again: the same report back in progress, the time of the pause left out."""
         self.save_side(ref, "closed", False)
-        # What the earlier run listed as waiting is not listed again by this one.
-        if os.path.exists(self.report_path(ref)):
+        # After a release, what the earlier run listed as waiting is not listed again by this one. A run that was
+        # only paused keeps its file.
+        if any(item.get("released") for item in self.waiting_items(ref)) and self.store.read(ref)["status"] != "paused" and os.path.exists(self.report_path(ref)):
             os.replace(self.report_path(ref), os.path.join(self.config.state, f"{ref}.previous.json"))
         parts = self.side(ref, "parts", [])
         until = parse(parts[-1]["end"]) if parts and parts[-1].get("end") else now()
@@ -169,6 +170,12 @@ class Report:
         except (OSError, RuntimeError) as error:  # the next finish replaces the body anyway
             warn(f"old report body not removed: {error}")
         return ref
+
+    def waiting_items(self, ref):
+        """The items of `<ref>.waiting.json`; [] without a usable list."""
+        waiting = self.side(ref, "waiting")
+        items = waiting.get("items") if isinstance(waiting, dict) else None
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
     def stage(self, ref, number):
         when = now()
@@ -275,6 +282,11 @@ class Report:
         waiting = left.get("waiting", []) if ok else []
         continues = flow.get("continues")
         choice = continues == "choice"
+        if ok and not left and continues == "roles" and len(parts) > 1:
+            # A resumed run that left no report file: what nobody released is still waiting.
+            gone = ("mark", "line", "lines", "block", "own", "note", "answer", "checked")
+            waiting = [{k: v for k, v in item.items() if k not in gone}
+                       for item in self.waiting_items(ref) if not item.get("released")]
         if choice and any(not item.get("value") for item in waiting):
             warn("report file: a 'waiting' option without a value, left out")
             waiting = [item for item in waiting if item.get("value")]

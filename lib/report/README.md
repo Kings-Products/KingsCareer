@@ -70,7 +70,9 @@ one say, is left alone), and `<state>/<ref>.waiting.json` keeps
 `{"run", "items"}` (`released`, `checked`, `note`) for the resumed job. The job is then resumed by the `resume`
 command of `reports.json`, e.g. `["<scheduler>", "resume", "{job}", "{ref}"]`, run without a shell. It must return as soon
 as the job has started. Exit `0` resumed; `75` busy, nothing changed, tried again at the next call; anything
-else, role files restored (unless written since) and the reason printed. The same release never runs twice. Without `resume`, `continue` puts the report back in progress and prints the run folder and the
+else, role files restored (unless written since) and the reason printed. The same release never runs twice.
+In a markdown report, an item left without its first line makes the one above hold two answer lines: nothing is
+released until the leftover lines are removed. Without `resume`, `continue` puts the report back in progress and prints the run folder and the
 ref, and the session goes on itself.
 
 **Choices.** In a flow with `"continues": "choice"` each waiting item is an option

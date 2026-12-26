@@ -4,6 +4,7 @@ import collections
 import datetime
 import json
 import os
+import re
 import sys
 
 from career_profile import data_source, schema
@@ -151,7 +152,7 @@ class NotionStore:
             # The texts as Notion reads them back (markdown gone): the item's line, and the blocks inside it apart
             # from its last one, where the answer goes. What differs from them later is the user's.
             inside = sent["to_do"].get("children", [])
-            own = [_plain(b).strip() for b in (inside[:-1] if answer else inside)]
+            own = [_squash(_plain(b)) for b in (inside[:-1] if answer else inside)]
             items.append(dict(item, block=block, own=own, line=_plain(sent)))
         return items
 
@@ -168,15 +169,17 @@ class NotionStore:
             if block.get("archived") or block.get("in_trash"):
                 out.append(None)
                 continue
-            note = [_plain(block).replace(item.get("line", ""), "") if "value" not in item else ""]
+            # Notion may hand a text back with its spaces normalised: that is not the user writing.
+            note = [_squash(_plain(block)).replace(_squash(item.get("line", "")), "") if "value" not in item else ""]
             if block.get("has_children"):
-                own = collections.Counter(item.get("own", []))
+                own = collections.Counter(map(_squash, item.get("own", [])))
+                label = r"^\s*" + r"\s+".join(map(re.escape, self.config.t("answer").split()))
                 for inside in _children(block["id"]):
-                    text = _plain(inside).strip()
-                    if own[text]:
-                        own[text] -= 1
+                    text = _plain(inside)
+                    if own[_squash(text)]:
+                        own[_squash(text)] -= 1
                     else:
-                        note.append(text.removeprefix(self.config.t("answer")))
+                        note.append(re.sub(label, "", text))
             out.append((block["to_do"]["checked"], "\n".join(x.strip() for x in note if x.strip())))
         return out
 
@@ -225,6 +228,10 @@ def _plain(block):
                    for t in block.get(block.get("type"), {}).get("rich_text", []))
 
 
+def _squash(text):
+    return " ".join(text.split())
+
+
 def _read(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -248,7 +255,10 @@ def _todo(item, answer):
     made = {"checked": bool(item.get("checked")), "rich_text": [title] + rich(": " + item.get("need", ""))}
     details = blocks(item.get("details") or "", nest=False)[:99 if answer else 100]
     if answer:
-        details.append(paragraph(f"{answer} {item.get('answer', '')}".rstrip()))
+        # As the user wrote it: read as markdown, a link would lose its address.
+        said = f"{answer} {item.get('answer', '')}".rstrip()
+        details.append({"type": "paragraph", "paragraph": {"rich_text": [
+            {"type": "text", "text": {"content": said[i:i + 1900]}} for i in range(0, len(said), 1900)]}})
     if details:
         made["children"] = details
     return {"type": "to_do", "to_do": made}
