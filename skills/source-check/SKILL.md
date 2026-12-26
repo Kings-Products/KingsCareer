@@ -46,17 +46,18 @@ social network post or a person's profile is not a board: skip it.
 ## 3. Validate — in parallel
 
 One `source-validator` agent per source (Sonnet), all in the same turn, with `SOURCE`, `TERMS`
-(from the sources page), `OUT` (a scratch file per source), `LANG` (the profile's) and, unless the index's
-**Reverse API engineering** setting is `off`, `REVERSE_API` (the path of [reverse-api.md](reverse-api.md), plus the
-index's **Reverse API cost limit** when it has a value: empty or `none` is no limit). Agents
+(from the sources page), `OUT` (a scratch file per source), `LANG` (the profile's), `PLAYWRIGHT: off` when the
+index turns it off and, unless its **Reverse API engineering** setting is `off`, `REVERSE_API` (the full path of
+[reverse-api.md](reverse-api.md) and the index's **Reverse API cost limit**; empty is `none`). Agents
 that open the browser each use their own tab; before the batch, open an **anchor tab**
 (`tabs_context_mcp` with `createIfEmpty`) and keep it until the last agent returns — Chrome removes
 an empty tab group, and with it the tabs of the agents still running.
 
 **Reverse API engineering** is the last try before a source is left to the browser: an optional third-party tool,
-used only when it is installed, for one source at a time. The report says what it found, what it cost, and which
-sources stayed on the browser without it because it is missing (once, with the link to install it; never per run
-of a schedule).
+used only when it is installed, once per source. Each run is a paid model session, so with more than 4 sources
+pass `REVERSE_API` only to validators started up to 4 at a time. With the user present and more than ~10 sources
+that may reach it, say so first, with the limit (or that there is none). The report gives, from the entries'
+`reverse_api`: how many ran, what they found and the total cost.
 
 **Company leads go in batches**: one validator per ~20 leads (`LEADS`, curl only), not one per
 company — a lead is mostly a few requests, and a batch of 100 one-company agents would cost several
@@ -271,7 +272,8 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
    or refusing requests. Report it as "came back". An entry of kind `empty` (0 openings, never confirmed)
    stays: reading 0 again proves nothing.
 3. Each one left → one `source-validator`, up to 4 at a time, with `SOURCE` (name, URL, the row's `how`,
-   the current script, the problem, the last good total), `OUT` and `REPAIR: true`. It says what changed
+   the current script, the problem, the last good total), `OUT` and `REPAIR: true` (never `REVERSE_API`: a
+   retry would pay again; a source that ends on the browser gets it at the next revalidation). It says what changed
    and returns the method that works now.
 4. By what it found:
 

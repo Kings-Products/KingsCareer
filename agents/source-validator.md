@@ -21,7 +21,8 @@ results files below), as soon as each source or lead ends: the caller reads the 
 - `REPAIR` — optional, `true` when the source's script stopped reading: `SOURCE` then also brings the
   current script, the problem and the last good total. Start from what the script does, compare it with
   what the site answers now, and say in `changed` what is different before climbing the ladder
-- `REVERSE_API` — optional: the path of the reverse API engineering guide, with the cost limit when there is one.
+- `PLAYWRIGHT` — `off` when the profile turns it off: rung 5 is then skipped. Missing → `auto`
+- `REVERSE_API` — optional: the path of the reverse API engineering guide and the cost limit (`none` or USD).
   Missing → rung 6 is skipped
 - `LANG` — the language of `how` and `notes` (URLs and field names stay as they are)
 
@@ -82,7 +83,8 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    Without a browser of the user at hand, the same calls are read by a headless Playwright page
    (`python3 -c "import playwright"` answers when it is installed): log its `xhr` / `fetch` responses.
    Never install it. When this probe cannot run (the command is denied, as in a scheduled run that allows no
-   general `python3` rule, or Playwright is missing), return verdict `pending` with that reason in `tried`:
+   general `python3` rule, or Playwright is missing), try rung 6 when it applies; nothing from it → return verdict
+   `pending` with that reason in `tried`:
    never record it `browser-only` on `curl` alone. **Try the headless page before recording a 403 or an empty HTML as browser-only**:
    many firewalls and Cloudflare setups refuse `curl` but let a plain Chromium in, with or without a self-clearing
    check (see the access policy below). Then find the list call
@@ -94,10 +96,10 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    page works, **request it a second time ~10 s later**: some protections let the first load in and block
    the next; a method that only works once is not a method. Never time a request to land before a block does: that is
    getting around it.
-6. **Reverse API engineering**: one `SOURCE` only (never `LEADS`), with `REVERSE_API` given and no real barrier met:
-   read that guide and follow it. It runs an optional tool that records the page's traffic and points to the call
-   rung 4 missed; the call counts only after you replayed it with `curl` → `api`. When rung 5 already read the whole
-   list, skip this rung.
+6. **Reverse API engineering**: one `SOURCE` only (never `LEADS`), with `REVERSE_API` given, no real barrier met and
+   rung 5 not having read the whole list. First the "second look" below, which is free; then read that guide and
+   follow it. An optional tool records the page's traffic and points to the call rung 4 missed; the call counts only
+   after you replayed it with `curl` → `api`.
 7. Nothing works → `browser-only` with what blocked each rung. A real barrier (access policy below) is
    recorded as such, with what it said, and left.
    Before recording a source off because a widget refuses bots, look for another public listing: another
@@ -255,6 +257,7 @@ Write `OUT`:
  "matches_today": "<openings matching TERMS seen now, or none>",
  "tried": "<`pending` only: why the probe could not run>",
  "playwright": "<true only when rung 5 read the whole list>",
+ "reverse_api": "<rung 6 only: its status, reason and cost; for the report, not recorded>",
  "changed": "<REPAIR only: what the site answers differently now>",
  "notes": "<one dated line: what changed, what to watch>"}
 ```
