@@ -4,6 +4,8 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 | Target terms        | `ios`, `swift`, `swiftui`   words that make a title the target; empty → no stack filter |
 | Other-stack terms   | `android`, `kotlin`         words of other stacks: a title with one and no target term is dropped |
 | Excluded terms      | `flutter`, `react native`   a title with one of these is dropped even with a target term |
+| Check-the-description terms | `mobile`             optional: a title with one and no target, other-stack or excluded term is
+|                     |                             marked `check_description`, and the description decides |
 | Ambiguous terms     | `SWIFT: ios, mobile, app`   an upper-case term that only counts with one of these words |
 | Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks (default with target terms), `no` skips them |
 | Summary language    | `English`                   language of the cards' overview and restriction lines |
@@ -17,16 +19,31 @@ Without Notion, the same rows filter a sweep's script results:
   target_rule.py filter <script-results.json> [--dry-run]
 
 drops every job whose title is not the target (`is_target_role`) and lists the dropped titles under the source's
-`not_target`; the file keeps its shape. Python 3.9+, standard library only.
+`not_target`; a job kept only to have its description checked gets `check_description: true`.
+
+  target_rule.py check <card.json | run dir> [--final]
+
+resolves the marked cards (a run dir: every `cards/*.json`), reading the posting with fetch_posting.py when the
+card has no text. A target term in the description: the mark turns `false`. None: `verdict: "skip"`, `reason:
+"not-target"`, which `rejected.py collect` files. A target and an excluded term, or no text: the card stays
+marked for an agent to judge; with `--final` (before the card is recorded) it gets `to_decide`, the doubt in one
+line, for the user. Python 3.9+, standard library only.
 """
 import datetime
+import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "notion"))
 from career_profile import profile_dir  # noqa: E402
+
+FETCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "opportunity-log", "scripts",
+                     "fetch_posting.py")
+DOUBTS = {"both": "the description names a target term and an excluded one",
+          "unreadable": "the description could not be read"}
 
 # Words that a development title usually carries, and titles that merely sit around development.
 DEV = re.compile(r"develop|engineer|engenheir|desenvolv|programm|programador|architect|arquitet|\blead\b|"
@@ -42,7 +59,7 @@ DEFAULT_ALIASES = {"USA": "United States", "US": "United States", "U.S.": "Unite
                    "Great Britain": "United Kingdom"}
 LABELS = {"target terms": "include", "other-stack terms": "other", "excluded terms": "exclude",
           "ambiguous terms": "ambiguous", "development roles only": "dev_only", "summary language": "language",
-          "country aliases": "aliases", "freshness": "freshness"}
+          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check"}
 
 
 def term_rx(term, flags=re.I):
@@ -94,6 +111,7 @@ class Target:
         self.include = _terms(rows.get("include"))
         self.other = _terms(rows.get("other"))
         self.exclude = _terms(rows.get("exclude"))
+        self.check = _terms(rows.get("check"))
         # The role-word checks are for a stack target: with nothing configured nothing is dropped.
         self.dev_only = rows["dev_only"].lower() == "yes" if "dev_only" in rows else bool(self.include)
         self.language = rows.get("language", "English")
@@ -128,6 +146,32 @@ class Target:
         """A development title of the target stack, as an aggregator card's role."""
         if self.include and not self.has_target_term(role):
             return False
+        return self._role_words(role)
+
+    def has_check_word(self, title):
+        """A title whose description would have to name the target (only when target terms are set)."""
+        return bool(self.include) and any_term(self.check, title) and not self.has_target_term(title)
+
+    def check_title(self, title):
+        """Kept, to be decided by its description."""
+        return self.has_check_word(title) and not any_term(self.other, title) and self._role_words(title)
+
+    def judge(self, description):
+        """What a marked card's description says: "keep", "drop", "both" (target and excluded) or "unreadable"."""
+        if not (description or "").strip():
+            return "unreadable"
+        # Line by line: across a whole description a companion of an ambiguous term is almost always somewhere.
+        if not any(self._names_target(line) for line in description.splitlines()):
+            return "drop"
+        return "both" if any_term(self.exclude, description) else "keep"
+
+    def _names_target(self, text):
+        for term, companions in self.ambiguous.items():
+            if not any_term(companions, text):
+                text = term_rx(term, 0).sub(" ", text)
+        return self.has_target_term(text)
+
+    def _role_words(self, role):
         if self.dev_only and NOT_DEV.search(role):
             return False
         for term, companions in self.ambiguous.items():
@@ -166,22 +210,77 @@ def filter_results(results, target):
     dropped = 0
     for source in results:
         jobs = source.get("jobs") or []
-        keep = [j for j in jobs if target.is_target_role(j.get("title") or "")]
-        if len(keep) != len(jobs):
-            source["not_target"] = [j.get("title") for j in jobs if j not in keep]
+        keep, off = [], []
+        for job in jobs:
+            title = job.get("title") or ""
+            if target.check_title(title):
+                keep.append({**job, "check_description": True})
+            elif target.is_target_role(title):
+                keep.append(job)
+            else:
+                off.append(job.get("title"))
+        if keep != jobs:
             source["jobs"] = keep
-            dropped += len(jobs) - len(keep)
+        if off:
+            source["not_target"] = off
+            dropped += len(off)
     return dropped
 
 
+def fetch_text(link):
+    try:
+        out = subprocess.run([sys.executable, "-I", FETCH, link], capture_output=True, text=True, timeout=120).stdout
+        return json.loads(out).get("text") or ""
+    except (subprocess.TimeoutExpired, ValueError):
+        return ""
+
+
+def check_card(card, target, final):
+    """Resolves a marked card in place and returns the judgement; None when there is nothing to resolve. A card
+    already recorded, or that nobody can apply to, is left as it is."""
+    if card.get("check_description") is not True or card.get("created") or card.get("verdict") not in (None, "", "new") \
+            or card.get("apply") not in (None, "", "ok"):
+        return None
+    if not (card.get("description") or "").strip() and card.get("link"):
+        card["description"] = fetch_text(card["link"])
+    found = target.judge(card.get("description"))
+    if found == "drop":
+        card.update(check_description=False, verdict="skip", reason="not-target")
+    elif found == "keep":
+        card["check_description"] = False
+    elif final:
+        card.update(check_description=False, to_decide=DOUBTS[found])
+    return found
+
+
+def check(path, target, final):
+    paths = sorted(glob.glob(os.path.join(path, "cards", "*.json"))) if os.path.isdir(path) else [path]
+    counts = dict.fromkeys(("keep", "drop", "both", "unreadable"), 0)
+    for file in paths:
+        with open(file, encoding="utf-8") as f:
+            card = json.load(f)
+        found = check_card(card, target, final)
+        if found:
+            counts[found] += 1
+            with open(file, "w", encoding="utf-8") as f:
+                json.dump(card, f, ensure_ascii=False, indent=1)
+            print(f"{found}: {card.get('title')}")
+    print(f"checked by description: {counts['keep']} kept, {counts['drop']} dropped (no target term), "
+          f"{counts['both']} with target and excluded terms, {counts['unreadable']} unreadable")
+
+
 def main(argv):
-    if len(argv) < 2 or argv[0] != "filter":
+    if len(argv) < 2 or argv[0] not in ("filter", "check"):
         print(__doc__)
         return 2
+    if argv[0] == "check":
+        check(argv[1], load(), "--final" in argv)
+        return 0
     with open(argv[1], encoding="utf-8") as f:
         results = json.load(f)
     dropped = filter_results(results, load())
-    if dropped and "--dry-run" not in argv:
+    marked = any(j.get("check_description") for source in results for j in source.get("jobs") or [])
+    if (dropped or marked) and "--dry-run" not in argv:
         with open(argv[1], "w", encoding="utf-8") as f:
             json.dump(results, f, ensure_ascii=False, indent=1)
     print(f"{dropped} jobs dropped as not the target" + (" (dry run)" if "--dry-run" in argv else ""))

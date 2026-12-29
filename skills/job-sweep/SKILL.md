@@ -21,7 +21,8 @@ one (with the LinkedIn sources, or empty) and stop. A profile with a **Sources p
 From the sources page take:
 
 - **Search terms** — the words a source's search URL is filled with (`{query}`), and the
-  location terms (`{location}`).
+  location terms (`{location}`). When `rules.md` has **Check-the-description terms**, those words are
+  searched too (in the runner's `--terms` and in the sweepers' `TERMS`), or their titles are never read.
 - **Target rule** — which titles count as the target role and which to drop even when they
   mention it: the sources page's target rule, or the one `rules.md` → Targeting holds (a "what to
   record" or role-focus rule). Neither → ask the user (what roles they want, what to drop: another stack, QA,
@@ -122,7 +123,8 @@ total and the jobs that match the terms and the window — links already in the 
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
 <run>/scripts/script-results.json` drops the titles that are not the profile's target (`rules.md` → Targeting →
-script settings; with none set it drops nothing). With a markdown pipeline the profile's **Known-link command** is
+script settings; with none set it drops nothing). Run that filter whenever **Check-the-description terms** is set:
+it marks those jobs `check_description: true`, and their cards keep the mark (§4, step 7). With a markdown pipeline the profile's **Known-link command** is
 `scripts/known_links.py`, which answers `KNOWN` / `NEW` per link from `pipeline.md`. Then:
 
 - Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
@@ -177,7 +179,7 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
 BOARD_TERMS: <the sources page's "Terms for large boards", when filled>
-TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days>
+TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days; the Target and Check-the-description terms when the latter are set>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <date of the previous run, or 8 days ago>
 REJECTED:  <run>/rejected/<group>.tsv
@@ -259,7 +261,18 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
    the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
    sites it must not open. What it could not settle, and the briefing of every new card, goes to the
-   [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin.
+   [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin
+   (`CHECK` = `scripts/target_rule.py` for a card with `check_description`).
+
+7. **A title that only the description can decide.** With **Check-the-description terms** in `rules.md` (`mobile`,
+   say, or `nurse`), a title with one of them, no target, other-stack or excluded term, that reads as a role to
+   keep, is not dropped: its card gets `check_description: true`. The text settles it before the card is recorded:
+   a target term that is a real requirement → a normal card; no target term → `verdict: "skip"`, `not-target`;
+   a target and an excluded term → whoever reads the posting decides, and a script alone leaves it to the user;
+   no text → to the user. [`scripts/target_rule.py`](scripts/target_rule.py) does it, after the dedupe and the
+   rejected check: `script_cards.py` on what it reads, the `posting-briefer` agent on its card, and
+   `check <run> --final` for every card still marked, before recording. A card with `to_decide` is reported under
+   *For you to decide* with that doubt, and queued `To decide`.
 
 **The order of a scripted sweep** — which script or agent runs when, what each leaves on disk, and how a
 stopped run resumes — is in [`pipeline-order.md`](pipeline-order.md), for a Notion pipeline and for a
@@ -290,6 +303,7 @@ New and relevant: <n>
 For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
+Dropped by their description: <n> (check-the-description titles with no target term; only when the profile sets them)
 Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)

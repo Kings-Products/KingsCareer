@@ -6,7 +6,7 @@ Usage: refine_cards.py <run dir> [--dry-run]      (only cards with "aggregator":
   1. Role: the title must be the profile's target (rules.md → Targeting, read by target_rule.py): a target
      term plus a development word (developer, engineer, architect, lead, programmer…), none of the excluded
      terms. QA/testing, IT support, management, sales and other-stack-only titles move to
-     <run>/cards-not-target/.
+     <run>/cards-not-target/. A title to be decided by its description (`check_description`, target_rule.py) stays.
   2. Company names: "Acme", "Acme Inc." and "Acme, Inc." are one employer; cards are folded again by the
      cleaned company + the role without place words (as fold_cards.py does). A card that names no employer is left alone.
   3. Same text: one description re-posted under other titles or company names (staffing reposts) is one
@@ -65,6 +65,8 @@ def move(run, path, folder, dry):
 
 
 def absorb(card, other):
+    if card.get("check_description") and "check_description" not in other:
+        card["check_description"] = False
     places = {((c.get("pais") or None), c.get("local")) for c in card.get("copies") or []}
     for item in [{"pais": (other.get("pais") or [None])[0], "local": other.get("local"), "link": other["link"]}] + \
             list(other.get("copies") or []):
@@ -82,7 +84,10 @@ def main():
 
     kept = []
     for path, card in cards:
-        if target.is_target_role(role(card)):
+        if "check_description" not in card and target.check_title(role(card)):
+            card["check_description"] = True
+        # Marked or already decided by its description: the title has no say any more.
+        if "check_description" in card or target.is_target_role(role(card)):
             kept.append((path, card))
         else:
             counts["not-target"] += 1

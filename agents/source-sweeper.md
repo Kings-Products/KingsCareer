@@ -57,7 +57,8 @@ browser, no WebFetch, no judgement beyond what each step says.
 2. **Keep the candidates.** From `jobs`, apply `TARGET`'s keep rule to each title, literally:
    keep what it names as the target role, drop what it names to drop (e.g. a title that is
    another stack only, or a support or management title that merely mentions the target). A title
-   the rule doesn't decide stays.
+   the rule doesn't decide stays. When `TARGET` gives check-the-description terms, a development title with one of
+   them and no target, other-stack or excluded term stays too, with `check_description: true` on its card.
 3. **Real link, then known links.** An aggregator (a job board that lists other companies'
    openings) gives its own link: find the posting's **ATS link** (Greenhouse, Lever, Ashby,
    Workable, Gupy, InHire, the company's careers page…) in the list's data or in the posting's
@@ -90,7 +91,7 @@ browser, no WebFetch, no judgement beyond what each step says.
    Closed, 404, "no longer accepting" → drop, count it.
 4. **Read the role** (description or API content): location and eligibility, seniority, stack,
    pay. A tag that contradicts the text loses to the text.
-5. **Apply `TARGET`** — exclude by the rules; when the text is ambiguous (eligibility not stated,
+5. **Apply `TARGET`** (its check-the-description terms as in the API procedure's step 2) — exclude by the rules; when the text is ambiguous (eligibility not stated,
    stack mix, level between two), keep it as **for the user**, with the doubt in one line.
 
 ## Pagination

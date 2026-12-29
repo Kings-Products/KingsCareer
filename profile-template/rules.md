@@ -42,6 +42,7 @@ Terms are comma-separated whole words, case-insensitive.
 | Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui` |
 | Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter` |
 | Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native` |
+| Check-the-description terms (optional: a title with one and no target, other-stack or excluded term is kept only if its description names a target term; needs Target terms) | e.g. `mobile` (a registered-nurse search aiming at intensive care would use `nurse`) |
 | Ambiguous terms (an upper-case term that counts only with one of these words) | e.g. `SWIFT: ios, iphone, mobile, app` |
 | Development roles only (`yes` applies the built-in role-word checks, the default once Target terms is set; `no` skips them) | e.g. `yes` |
 | Summary language (the cards' overview and restriction lines) | e.g. `English` |

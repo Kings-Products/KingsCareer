@@ -10,7 +10,9 @@ posting's literal text from fetch_posting.py. A company board names the company;
 leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
 as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
 is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
-target_rule.py) is dropped here, as a sweeper would. A link an earlier run rejected (rejected.py) is only counted,
+target_rule.py) is dropped here, as a sweeper would. A title with one of the "Check-the-description terms" and no
+target term is decided by the text: no target term there → filed as `not-target`, with no card; the rest keep the
+mark `check_description` for the briefer when the text could not settle it (an excluded term too, or no text). A link an earlier run rejected (rejected.py) is only counted,
 and a posting older than the profile's Freshness is filed there as `old`, with no card.
 Prints the counts.
 """
@@ -97,6 +99,9 @@ def main():
     target = target_rule.load()
     other = [(r, j) for r, j in jobs if target.other_stack_only(j["title"])]
     jobs = [(r, j) for r, j in jobs if (r, j) not in other]
+    # A check word earns a reading only on a development title; without this a search for the word cards any role.
+    weak = [(r, j) for r, j in jobs if target.has_check_word(j["title"]) and not target.check_title(j["title"])]
+    jobs = [(r, j) for r, j in jobs if (r, j) not in weak]
     seen = known([j["link"] for _, j in jobs]) if jobs else set()
 
     def too_old(job, date):
@@ -114,7 +119,8 @@ def main():
         return False
 
     os.makedirs(os.path.join(run, "cards"), exist_ok=True)
-    counts = {"matching": len(jobs) + len(other), "other_stack": len(other), "known": 0, "rejected": 0, "old": 0, "cards": 0, "no_text": 0}
+    counts = {"matching": len(jobs) + len(other) + len(weak), "other_stack": len(other), "known": 0, "rejected": 0, "old": 0, "cards": 0, "no_text": 0}
+    off_target = []
     day, old = rejected.run_date(run), []
     ledger, closed = rejected.ledger(day), vagas_index.closed_pages()
     with open(os.path.join(run, "known-by-link.tsv"), "a") as known_log:
@@ -127,12 +133,18 @@ def main():
     with open(os.path.join(run, "scripts", "no-text.tsv"), "w") as no_text:
         for source, job in todo:
             posting = texts[job["link"]]
-            if not posting:
+            marked = target.check_title(job["title"])
+            if not posting and not marked:
                 no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}\n")
                 counts["no_text"] += 1
                 continue
+            posting = posting or {}
             if too_old(job, posting.get("posted_at")):
                 old.append(("old", job["link"], job["title"], source["name"]))
+                continue
+            found = target.judge(posting.get("text")) if marked else None
+            if found == "drop":
+                off_target.append(("not-target", job["link"], job["title"], source["name"]))
                 continue
             board = source.get("type") == names.option("type", "board")
             # A job board that lists many employers names each one in the job's own "company" field.
@@ -144,16 +156,21 @@ def main():
                     "pais": None, "local": job.get("location") or posting.get("location"),
                     "criacao": job.get("date") or job.get("posted") or posting.get("posted_at"),
                     "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
-                    "description": posting["text"], "found_by": "script"}
+                    "description": posting.get("text") or "", "found_by": "script"}
+            if marked:
+                card["check_description"] = found != "keep"
             if not board:
                 card["aggregator"] = True
             json.dump(card, open(os.path.join(run, "cards", card["slug"] + ".json"), "w"), ensure_ascii=False, indent=1)
             counts["cards"] += 1
-    rejected.record(old, day)
+    rejected.record(old + off_target, day)
     counts["old"] = len(old)
     print(f"{counts['matching']} matching jobs from scripts: {counts['other_stack']} another stack only, "
           f"{counts['known']} already in Notion, {counts['rejected']} rejected on an earlier run, {counts['old']} too old, "
           f"{counts['cards']} cards written, {counts['no_text']} without text (scripts/no-text.tsv)")
+    if target.check:
+        print(f"check-the-description titles: {len(off_target)} dropped by their description (no target term), "
+              f"{len(weak)} dropped by their title (not a development role)")
 
 
 if __name__ == "__main__":

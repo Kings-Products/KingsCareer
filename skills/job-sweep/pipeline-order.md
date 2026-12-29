@@ -40,6 +40,7 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 | 7 | Fold and refine | `scripts/notion/fold_cards.py <run>`, then `refine_cards.py <run>` | cards with `"aggregator": true` | folded copies, `cards-known/`, `cards-not-target/`, `cards-suspect/` |
 | 8 | Verify by text | [`sweep-verifier`](../../agents/sweep-verifier.md) | every card that has `candidates` | `verdict`, `merge_into`, `reason`, `previous`, the employer named; `verify/<list>.done` |
 | 9 | Origin and briefing | [`posting-briefer`](../../agents/posting-briefer.md), one card each: cards with `origin.status` = `agent` open the browser (up to 4 at a time, each in its own tab), the others don't (many at once) | every `new` card | `apply`; `link` and `via` when it found the origin; the "enriched" fields. `verdict` = `same-origin` when that origin is already recorded |
+| 9b | Titles decided by their description | `scripts/target_rule.py check <run> --final` (only with **Check-the-description terms**) | cards still `check_description: true` | the mark resolved: kept, `verdict: "skip"` (`not-target`) or `to_decide`; the count for the report |
 | 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; `created` in each card; `held.tsv`, `not-recorded.tsv` |
 | 10b | File the rejected | `scripts/rejected.py collect <run>` | any pipeline | rows in the profile's `rejected.md`; `cards-rejected/` |
 | 11 | Report, record, hand off | the session | | SKILL §5 and §6 |
@@ -51,11 +52,12 @@ pipeline the same order holds with what the format has:
 | Step | Markdown pipeline |
 |---|---|
 | 1 | None: `pipeline.md` is read directly |
-| 2 | The runner's `--known <pipeline file>` leaves out links already in the pipeline; `scripts/mode_level.py` and `scripts/target_rule.py filter` run on `script-results.json` (SKILL §2b). The session writes the matches as cards in the same shape |
-| 5 | `scripts/known_links.py` per link; the session looks up each remaining card's company and role in the Opportunities and Applications tables and writes the matches in `candidates` |
+| 2 | The runner's `--known <pipeline file>` leaves out links already in the pipeline; `scripts/mode_level.py` and `scripts/target_rule.py filter` run on `script-results.json` (SKILL §2b). The session writes the matches as cards in the same shape, `check_description` included |
+| 5 | `scripts/known_links.py` per link; the session looks up each remaining card's company and role in the Opportunities and Applications tables and writes the matches in `candidates`. With marked cards, then `scripts/target_rule.py check <run>`: the ones with no target term are dropped before any agent |
 | 6, 7 | `mode_level.py` and `fold_cards.py` are Notion scripts: the verifier and the analyst fill the mode and level, and merge copies |
 | 8 | Same agent, same rules, compared with the pipeline's rows |
 | 9 | Same agent, with `scripts/known_links.py` as its `KNOWN`; there is no page to write. A `same-origin` card updates its row's status when the job had closed |
+| 9b | The same `target_rule.py check <run> --final` |
 | 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5); the session then sets `created` on the card |
 | 10b | The same `rejected.py collect <run>` |
 
