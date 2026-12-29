@@ -32,10 +32,21 @@ excluded or other-stack one, an ambiguous term without its companion, a snippet,
 origin's, no text. With `--final` (before the card is recorded) such a card gets `to_decide`, the doubt in one
 line, for the user. What it drops is listed in `<run>/scripts/check-dropped-titles.tsv`. Python 3.9+, standard
 library only.
+
+A new search has to look back, and forget what the old one dropped:
+
+  target_rule.py since <date of the last run> [linkedin]   the window of a run that starts now
+  target_rule.py swept [linkedin]                          that run read every source due
+
+`since` prints the date it got; after a change of the targeting rows above or of the search terms (`sources.md`),
+and until `swept` is told a run finished with them, today minus the Freshness (one line on stderr says so). The
+evening LinkedIn sweep passes `linkedin`: each sweep looks back once. The state is `search-state.json` in the
+profile folder; `rejected.py` reads it too.
 """
 import concurrent.futures
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -62,7 +73,8 @@ DEFAULT_ALIASES = {"USA": "United States", "US": "United States", "U.S.": "Unite
                    "Great Britain": "United Kingdom"}
 LABELS = {"target terms": "include", "other-stack terms": "other", "excluded terms": "exclude",
           "ambiguous terms": "ambiguous", "excluded title words": "exclude_title", "summary language": "language",
-          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check"}
+          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check",
+          "search terms": "search", "terms for large boards": "board_terms"}
 
 
 def term_rx(term, flags=re.I):
@@ -77,7 +89,8 @@ def any_term(terms, text, flags=re.I):
 
 
 def _terms(value):
-    return [t.strip().strip("`") for t in re.split(r"[,;·]", value or "") if t.strip().strip("`")]
+    # A dash alone ("-", "—") is an empty cell, not a term.
+    return [t.strip().strip("`") for t in re.split(r"[,;·]", value or "") if re.search(r"\w", t)]
 
 
 def read_rows(path):
@@ -152,6 +165,9 @@ class Target:
             return False
         return not self._contradicts(role)
 
+    def excluded(self, title):
+        return any_term(self.exclude + self.exclude_title, title)
+
     def has_check_word(self, title):
         """A title whose description would have to name the target (only when target terms are set)."""
         return bool(self.include) and any_term(self.check, title) and not self.has_target_term(title)
@@ -182,13 +198,13 @@ class Target:
         if any(term_rx(term, 0).search(role) and not any_term(companions, role)
                for term, companions in self.ambiguous.items()):
             return True
-        return any_term(self.exclude + self.exclude_title, role)
+        return self.excluded(role)
 
     def country(self, name):
         return self.aliases.get(name.strip(), name.strip())
 
 
-WARNED = set()
+WARNED, REMOVED = set(), set()
 
 
 def load():
@@ -200,9 +216,86 @@ def load():
                                                   ("excluded terms", "exclude")) if key not in rows]
     if "include" not in rows and path not in WARNED:
         WARNED.add(path)
-        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). No title is "
-              "filtered until you write there the words of the job you want; nothing else is stopped.", file=sys.stderr)
+        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). No title "
+              "has to match the job you want until Target terms says its words.", file=sys.stderr)
+    if path not in REMOVED and has_removed_row(path):
+        REMOVED.add(path)
+        print(f"warning: {path} has the row Development roles only, which is no longer read. Write the titles you "
+              "don't want in Excluded title words.", file=sys.stderr)
     return Target(rows)
+
+
+def _digest(*groups):
+    """The same for any order, case, backticks or spacing of the terms."""
+    def clean(term):
+        return " ".join(re.split(r"[\s-]+", term.replace("`", "").lower())).strip()
+    text = json.dumps([sorted({clean(t) for t in group}) for group in groups])
+    return hashlib.sha1(text.encode()).hexdigest()[:8]
+
+
+def fingerprint():
+    """The targeting rows that decide what is on target."""
+    target = Target(read_rows(os.path.join(profile_dir(), "rules.md")))
+    return _digest(target.include, target.other, target.exclude, target.exclude_title, target.check,
+                   [f"{term}: {word}" for term, words in target.ambiguous.items() for word in words or [""]])
+
+
+def window_fingerprint():
+    """The targeting and the words the sources are searched with."""
+    rows = read_rows(os.path.join(profile_dir(), "sources.md"))
+    return _digest([fingerprint()], _terms(rows.get("search")), _terms(rows.get("board_terms")))
+
+
+def save_state(state):
+    path = os.path.join(profile_dir(), "search-state.json")
+    with open(f"{path}.{os.getpid()}.tmp", "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1)
+    os.replace(f.name, path)
+
+
+def search_state():
+    """`rows` and `window`: the fingerprints found the first time, so that an upgrade by itself changes nothing.
+    `started` and `swept`: the window fingerprint of each sweep's latest run, and of its latest finished one."""
+    try:
+        with open(os.path.join(profile_dir(), "search-state.json"), encoding="utf-8") as f:
+            state = json.load(f)
+        if {"rows", "window", "started", "swept"} <= set(state):
+            return state
+    except (OSError, ValueError, TypeError):
+        pass
+    state = {"rows": fingerprint(), "window": window_fingerprint(), "started": {}, "swept": {}}
+    save_state(state)
+    return state
+
+
+def since(last_run, sweep="daily"):
+    state, now = search_state(), window_fingerprint()
+    state["started"][sweep] = now
+    save_state(state)
+    if state["swept"].get(sweep, state["window"]) == now:
+        return last_run
+    days_back = load().max_age
+    back = (datetime.date.today() - datetime.timedelta(days=days_back)).isoformat()
+    start = last_run if last_run[:10] < back else back
+    print(f"the search changed since the last finished sweep: every source is due, read since {start} "
+          f"(Freshness: {days_back} days)", file=sys.stderr)
+    return start
+
+
+def swept(sweep="daily"):
+    state = search_state()
+    if sweep in state["started"]:
+        state["swept"][sweep] = state["started"][sweep]
+        save_state(state)
+
+
+def has_removed_row(path):
+    """The row that turned on a built-in list of titles, in a profile written for an earlier version."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(re.search(r"^\|\s*Development roles only[^|]*\|[\s`]*yes\b", f.read(), re.I | re.M))
+    except OSError:
+        return False
 
 
 def filter_results(results, target):
@@ -368,6 +461,12 @@ def check(path, target, final):
 
 
 def main(argv):
+    if argv[:1] == ["since"] and len(argv) in (2, 3):
+        print(since(argv[1], *argv[2:]))
+        return 0
+    if argv[:1] == ["swept"] and len(argv) <= 2:
+        swept(*argv[1:])
+        return 0
     if len(argv) < 2 or argv[0] not in ("filter", "check"):
         print(__doc__)
         return 2

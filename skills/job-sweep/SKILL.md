@@ -77,6 +77,14 @@ line what will run and what is skipped.
 script or agent; list them in the report as *LinkedIn paused* and sweep the rest. A sweeper that reports a LinkedIn
 warning stops its LinkedIn sources, and this skill writes the pause.
 
+**The window (SINCE).** A new run asks for it, with the date of the previous run (8 days ago when there is
+none, unless the run's own instructions say otherwise): `python3 -I scripts/target_rule.py since <date>`, with
+`linkedin` after it in a LinkedIn-only scheduled sweep. What it prints is SINCE for every step. It is the date
+given, except after a change of the targeting or of the search terms: then it goes back the profile's Freshness, so
+open roles of the new search are found, and **every source is due** in this run. The sources read with the user's
+LinkedIn login keep the date given even then: a wide window there is hundreds of pages opened with their account. A resumed run keeps its
+`since.txt` and doesn't ask again.
+
 ## 2a. Links the user left
 
 When the index names an **Extra links file**, read it before the sweep: every line above a `# done` line is a
@@ -187,7 +195,7 @@ TERMS:     <search terms>
 BOARD_TERMS: <the sources page's "Terms for large boards", when filled>
 TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, specialties to skip, eligibility, Freshness in days; the Target and Check-the-description terms when the latter are set>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
-SINCE:     <date of the previous run, or 8 days ago>
+SINCE:     <the window of step 2>
 REJECTED:  <run>/rejected/<group>.tsv
 ```
 
@@ -354,6 +362,11 @@ recorded in the **Opportunities** table (never a card still `check_description: 
 `skipped: <why>` for the discarded ones worth remembering) before the hand-off — that is the sweep's
 memory, and the next run's dedupe. In a `notion` pipeline the record is the opportunity page
 (`opportunity-log`, opportunity-only), as the profile's rules say what to record.
+
+**Close the window.** After the report, `python3 -I scripts/target_rule.py swept` (`swept linkedin` in a
+LinkedIn-only scheduled sweep), only at the end of a run that went through every source due (one that failed or was
+blocked counts): not after a partial run ("only <name>"), one the user stopped, or one where a LinkedIn pause kept
+sources out. Without it the next run looks back again.
 
 ## 6. Hand off
 

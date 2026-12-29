@@ -274,6 +274,18 @@ class TitleWords(Base):
         target = target_rule.Target({**rows, "exclude_title": "qa, crane, sales"})
         self.assertEqual([t for t in titles if target.check_title(t)], ["Senior Mobile"])
 
+    def test_a_dash_is_an_empty_cell(self):
+        for dash in ("-", "—", "`-`"):
+            self.assertTrue(target_rule.Target({"include": "icu", "exclude_title": dash}).is_target_role("ICU Nurse - Nights — Ward 2"), dash)
+
+    def test_a_removed_row_is_said_once_and_changes_nothing(self):
+        self.write("rules.md", RULES + "| Development roles only (old text) | `yes` |\n")
+        target_rule.REMOVED.clear()
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            target_rule.load()
+            self.assertTrue(target_rule.load().check_title("Nurse Manager"))
+        self.assertEqual(err.getvalue().count("Excluded title words"), 1)
+
     def test_a_title_word_says_nothing_in_the_description(self):
         text = long("Intensive care nurse, with the support of the ward manager")
         self.assertEqual(target_rule.Target({"include": "intensive care", "exclude_title": "manager, support"}).judge(text), "keep")
@@ -368,6 +380,13 @@ class ScriptCards(Base):
         with open(os.path.join(self.run_dir, "scripts", "check-dropped-titles.tsv")) as f:
             self.assertIn("Nurse Manager\texcluded term", f.read())
 
+    def test_a_target_title_of_a_company_board_is_read_even_with_an_excluded_word(self):
+        self.write("rules.md", WITHOUT_ROW + "| Excluded title words (optional) | `manager` |\n")
+        self.JOBS = {"boss": ("Intensive Care Nurse, Manager Track", "Intensive care"), "staff": ("Intensive Care Nurse", "Intensive care"),
+                     "word": ("ICU Nurse", "Hired by an agency")}
+        _, cards = self.run_script()
+        self.assertEqual(sorted(cards), ["boss", "staff", "word"])
+
     def test_an_aggregators_text_never_drops(self):
         self.KIND = ""
         _, cards = self.run_script()
@@ -405,6 +424,11 @@ class Absorb(unittest.TestCase):
     def test_an_unmarked_copy_settles_the_mark(self):
         card = {"check_description": True}
         refine_cards.absorb(card, {"link": "a"})
+        self.assertIs(card["check_description"], False)
+
+    def test_a_copy_already_decided_settles_it_too(self):
+        card = {"check_description": True}
+        refine_cards.absorb(card, {"link": "a", "check_description": False})
         self.assertIs(card["check_description"], False)
 
     def test_a_marked_copy_leaves_it(self):

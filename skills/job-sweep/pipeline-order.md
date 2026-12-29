@@ -12,7 +12,7 @@ names, however few cards there are: a step skipped because the run is small is a
 folder). A resumed run keeps its first day's name.
 
 ```
-since.txt          the window, written right after the folder is created
+since.txt          the window (`target_rule.py since`), written right after the folder is created
 scripts/           script-results.json from the runner (run-progress.json while it runs), no-text.tsv
 groups/            one <group>.md per sweeper, its <group>.sources.json result and its <group>.done
 cards/             one JSON per posting (format: scripts/notion/card-format.md)
@@ -44,7 +44,7 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 | 9b | Titles decided by their description, last pass | `scripts/target_rule.py check <run> --final` (only with **Check-the-description terms**) | cards still `check_description: true` | the mark resolved: kept, `verdict: "skip"` (`not-target`) or `to_decide`; the count for the report |
 | 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; `created` in each card; `held.tsv` (a card still `check_description: true` included), `not-recorded.tsv` |
 | 10b | File the rejected | `scripts/rejected.py collect <run>` | any pipeline | rows in the profile's `rejected.md`; `cards-rejected/` |
-| 11 | Report, record, hand off | the session | | SKILL §5 and §6 |
+| 11 | Report, record, hand off; `scripts/target_rule.py swept` when every source due was read | the session | | SKILL §5 and §6; `search-state.json` in the profile folder |
 | 12 | Source leads | `skills/source-check/scripts/company_leads.py <run>/cards` | a **Source queue** and **Check new sources after a sweep** `on` | a lead per new employer in the queue (SKILL §7) |
 
 Steps 5 to 10 are the **Notion** path: the scripts need the `notion` pipeline. With a **markdown**
@@ -87,8 +87,10 @@ page, a board's list) is never filed.
 
 It is markdown with every pipeline format, Notion included: it is the sweep's memory, not a list anyone works
 through. Who wants it in a database copies it there; the scripts read the file. Deleting a row has its posting
-judged again, and a change of **Target terms**, or adding or changing **Check-the-description terms**, calls for deleting
-the `not-target` rows.
+judged again. A `not-target` row counts only for the targeting that dropped it (target, other-stack, excluded,
+excluded title words, check-the-description and ambiguous terms): after a change its posting is read again, and going
+back makes the row count again. The next run of each sweep also looks back the profile's Freshness (SKILL §2,
+"The window").
 
 ## Checkpoints and resume
 
