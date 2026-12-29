@@ -77,7 +77,7 @@ Terms are comma-separated whole words, case-insensitive.
 | Rule | Value |
 |---|---|
 | Easy Apply submitted by the AI | e.g. `yes` / `no — the user clicks` |
-| Tailored CV (a copy of the master CV adjusted to each posting) | e.g. `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
+| Tailored CV (a copy of your CV texts, or of your own builder's master CV, adjusted to each posting) | e.g. `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
 | Cover letter | e.g. `always when the field exists` / `only when required` / `never` |
 | Companies to approve before applying (filled, left unsubmitted for you) | e.g. `none` / company names |
 | New free-text answers (no answer in the bank) | e.g. `show first` / `send` — a "tell us about yourself" / cover-letter field is not a new answer: it takes your `cover-letter` text tailored to the posting |

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!--
+  The default CV: one column, black and white, no photo, no icons, text in reading order.
+  Copy this file, change it, and pass the copy with the template option of `cv_build.py`.
+  Keep {{headline}} and {{contact}}: without them the title and the contacts are lost and the build exits 5.
+  Placeholders, each one a whole element (empty when the texts have nothing for it):
+    {{lang}}      the language code          {{name}}      the name, as plain text
+    {{density}}   `compact` with --compact, else empty: the class of <body>
+    {{heading}}   <h1> with the name         {{headline}}  <p class="role"> with the title
+    {{contact}}   <p class="contact">        {{sections}}  every section, each an <h2> and its content (required)
+-->
+<html lang="{{lang}}"><head><meta charset="utf-8"><title>{{name}}</title>
+<style>
+@page{size:A4;margin:15mm 17mm}
+*{box-sizing:border-box}
+body{margin:0;font:10.4pt/1.42 Arial,Helvetica,"Liberation Sans",sans-serif;color:#000;font-variant-ligatures:none;overflow-wrap:break-word}
+a{color:inherit;text-decoration:none}
+header{text-align:center;margin-bottom:9pt}
+h1{font-size:20pt;line-height:1.15;margin:0 0 2pt}
+.role{font-size:11.5pt;margin:0 0 3pt}
+.contact{font-size:9.6pt;margin:0}
+h2{font-size:11pt;text-transform:uppercase;letter-spacing:.4pt;border-bottom:1pt solid #000;padding-bottom:2pt;margin:12pt 0 5pt;break-after:avoid}
+p{margin:0}
+.job{margin-bottom:8pt}
+.line{display:flex;justify-content:space-between;gap:12pt;break-after:avoid}
+.line span{min-width:0}
+.line .right{margin-left:auto;text-align:right;flex-shrink:0;max-width:62%}
+.sub{font-style:italic;padding-right:1pt}  /* room for the slant of the last letter */
+ul{margin:3pt 0 0;padding-left:14pt}
+li{margin-bottom:2pt;break-inside:avoid}
+/* --compact: nothing under 9pt */
+@page compact{size:A4;margin:10mm 12mm}
+body.compact{page:compact;font-size:9.2pt;line-height:1.28}
+.compact header{margin-bottom:4pt}
+.compact h1{font-size:16pt}
+.compact .role{font-size:10pt;margin-bottom:1pt}
+.compact .contact{font-size:9pt}
+.compact h2{font-size:9.8pt;margin:7pt 0 3pt;padding-bottom:1pt}
+.compact .job{margin-bottom:4.5pt}
+.compact ul{margin-top:1pt;padding-left:11pt}
+.compact li{margin-bottom:0}
+</style></head><body class="{{density}}">
+<header>
+{{heading}}
+{{headline}}
+{{contact}}
+</header>
+
+{{sections}}
+</body></html>

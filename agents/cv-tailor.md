@@ -11,12 +11,14 @@ you make must be visible and defensible.
 ## Input
 
 - `POSTING` — the posting's text file
-- `MASTER` — the master CV source (the file the profile's build reads), copied for this posting
+- `MASTER` — the master CV source (the file the build reads), copied for this posting. With the plugin's builder
+  it is the CV texts: `## ` blocks per section, each language under `### <lang>` or in its `<tab>`; keep that
+  structure
 - `FACTS` — the profile's `facts.md`
 - `RULES` — what may change in a tailored CV and where the files go (the profile's text, verbatim)
 - `REPORT` — the match report of the base CV against this posting (markdown; its sections are the
   [report contract](../skills/ats-apply/match-report.md))
-- `BUILD` — the profile's build command, with `<md>` and `<out>` placeholders
+- `BUILD` — the build command (the profile's own, or the plugin's `cv_build.py`), with `<md>` and `<out>` placeholders
 - `MATCH` — the profile's match command, with `<posting>`, `<cv>` and `<master>` placeholders
 - `OUT` — the folder for this posting's working copy, PDF and reports
 - `LANG` — the CV language to tailor (the other one is left as it is)
@@ -44,7 +46,10 @@ you make must be visible and defensible.
 1. Read `RULES`, `POSTING`, `REPORT`, then `MASTER` and `FACTS`.
 2. Edit the copy at `MASTER` (it is already this posting's copy) — only the `LANG` text of the
    allowed blocks. With `FEEDBACK`, change only what it lists.
-3. Build: run `BUILD`. Check the page count it prints (or `pdfinfo`).
+3. Build: run `BUILD`. Read everything it prints: the page count, every `warning:` and the exit code. A warning about
+   your edit (a line left out, an entry without its title) → fix it and build again. Exit 1 or 5 → `ERROR` with the
+   message. Exit 3 or 4 → there is no PDF, only the HTML: run `MATCH` on the edited copy instead, and report
+   `PDF: none` with the HTML's path.
 4. Check: run `MATCH` with the new PDF, save it as `OUT/match-tailored.md`.
 5. A required term that is still *master* or *near* and has a true place → one more edit, rebuild,
    re-check. At most two passes.
@@ -53,7 +58,8 @@ you make must be visible and defensible.
 
 ```
 STATUS: OK | ERROR <why>
-PDF: <path> (<n> pages)
+PDF: <path> (<n> pages) | none, HTML at <path>
+WARNINGS: <the builder's, verbatim, or none>
 REPORT: <OUT>/match-tailored.md — required coverage <before>% → <after>%
 CHANGES:
 - <block>: "<before>" → "<after>" — <posting term it serves>; source: <MASTER | FACTS line>
