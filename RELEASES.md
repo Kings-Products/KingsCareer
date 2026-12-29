@@ -4,4 +4,4 @@ Current release of each component. Full history: the repository's GitHub Release
 
 | Name | Version | Date | Release |
 |---|---|---|---|
-| kings-career | 1.18.0-career | 2026-12-26 | [1.18.0-career](https://github.com/Kings-Products/KingsCareer/releases/tag/1.18.0-career) |
+| kings-career | 1.19.0-career | 2026-12-29 | [1.19.0-career](https://github.com/Kings-Products/KingsCareer/releases/tag/1.19.0-career) |
