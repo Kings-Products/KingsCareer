@@ -4,7 +4,8 @@
 # Terms (https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European Labour Authority
 # (ELA) as the source. https://europa.eu/robots.txt asks 10 seconds between requests.
 # One search per term of KINGS_TERMS in the job titles, newest first, back to KINGS_SINCE. With `country=` on the line,
-# only openings in those countries.
+# only openings in those countries, each searched on its own while the requests allow it. Dates are UTC: a job dated
+# the day before KINGS_SINCE is kept.
 # option country: AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE CH
 # timeout: 600
 import datetime
@@ -19,6 +20,7 @@ API = "https://europa.eu/eures/api/jv-searchengine/public/jv-search/search"
 LINK = "https://europa.eu/eures/portal/jv-se/jv-details/%s?lang=en"
 HEADERS = {"Content-Type": "application/json"}
 GAP = 10.0            # the crawl-delay of europa.eu
+DELAY_DAYS = 1        # the portal's days are UTC, so one before the window may be inside it
 MAX_PAGES = 10        # 50 jobs a page
 MAX_REQUESTS = 45     # what fits in the time limit at that pace
 SORT = "MOST_RECENT"
@@ -34,7 +36,8 @@ def build(term, page, since, chosen=()):
         # generic-ok: the countries of the source's line; Greece is "el" in the portal
         body["locationCodes"] = ["el" if code == "GR" else code.lower() for code in chosen]
     if since:
-        days = (datetime.date.today() - datetime.date.fromisoformat(since)).days
+        # One more day: a period is counted back from now, and the window starts at the beginning of `since`.
+        days = (datetime.date.today() - datetime.date.fromisoformat(since)).days + 1
         period = next((name for limit, name in PERIODS if days <= limit), None)
         if period:
             body["publicationPeriod"] = period
@@ -55,14 +58,25 @@ def convert(row):
             "date": common.day(int(changed) / 1000) if changed else None}
 
 
-def page_of(term, page, deadline):
-    body = build(term, page, common.since_of_run(), common.countries())
+def page_of(query, page, deadline):
+    """`query` is "<country code or nothing>:<term>"; without a code, every country of the line."""
+    country, term = query.split(":", 1)
+    body = build(term, page, common.since_of_run(), [country] if country else common.countries())
     return parse(common.fetch(API, deadline, HEADERS, body), page)
 
 
+def queries(terms, chosen):
+    """One search per term and country, so no country crowds out another, when the requests reach that far."""
+    split = chosen and len(terms) * len(chosen) <= MAX_REQUESTS
+    return ["%s:%s" % (country, term) for term in terms for country in (chosen if split else [""])]
+
+
 def main():
-    return common.search("eures:%s" % ",".join(common.countries()), page_of, convert, gap=GAP, max_pages=MAX_PAGES,
-                         max_requests=MAX_REQUESTS, ceiling=True, newest_first=SORT == "MOST_RECENT")
+    terms, chosen = common.terms_of_run(), common.countries()
+    found = common.read("eures:%s" % ",".join(chosen), queries(terms, chosen), common.since_of_run(), page_of, convert,
+                        gap=GAP, max_pages=MAX_PAGES, max_requests=MAX_REQUESTS, delay_days=DELAY_DAYS,
+                        newest_first=SORT == "MOST_RECENT")
+    return common.output(found)
 
 
 if __name__ == "__main__":

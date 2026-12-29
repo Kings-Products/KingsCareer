@@ -15,7 +15,7 @@ slower sweep and more repeated jobs.
 | Where you want to work | Turn on |
 |---|---|
 | Brazil | Sólides, WhatJobs |
-| Latin America | WhatJobs; Get on Board for tech |
+| Latin America | WhatJobs |
 | United States, Canada | Workable, WhatJobs |
 | United Kingdom | WhatJobs, Workable; NHS Jobs for health |
 | Germany | Arbeitnow, WhatJobs, EURES |
@@ -62,7 +62,6 @@ gets more of the jobs that are within your reach, and on WhatJobs and Workable i
 | [Platsbanken](#platsbanken) | Jobs in Sweden, from the public employment service | All | Sweden | Swedish, some English | 45,631 |
 | [EURES](#eures) | Jobs from the public employment services of Europe | All | EU, EEA and Switzerland | Each country's own | 1,839,092 |
 | [NHS Jobs](#nhs-jobs) | The health service | Health and care, and the office jobs around them | England and Wales | English | 12,145 |
-| [Get on Board](#get-on-board) | Latin American companies | Mostly tech, design, product, marketing | Latin America and remote | Spanish and English | 637 |
 | [Jobicy](#jobicy) | Remote jobs of the last week | All | Worldwide, remote only | English | 1,668 in 7 days |
 | [neobankbeat](#neobankbeat) | Digital banks and fintech companies | All, at these companies | Worldwide | Mostly English | 3,485 |
 | [Remote OK](#remote-ok) | The newest remote jobs, a small list | Mostly tech | Worldwide, remote only | English | 100 newest |
@@ -107,7 +106,6 @@ read the site instead.
 | `aggregator jobtech` | https://arbetsformedlingen.se/platsbanken | `https://jobsearch.api.jobtechdev.se/search?q={query}&sort=pubdate-desc` |
 | `aggregator eures` | https://europa.eu/eures/portal/jv-se/home | `https://europa.eu/eures/portal/jv-se/home` |
 | `aggregator nhsjobs` | https://www.jobs.nhs.uk/candidate/search/results | `https://www.jobs.nhs.uk/api/v1/search_xml?keyword={query}&sort=publicationDateDesc` |
-| `aggregator getonbrd` | https://www.getonbrd.com/jobs | `https://www.getonbrd.com/api/v0/search/jobs?query={query}` |
 | `aggregator jobicy` | https://jobicy.com/jobs | `https://jobicy.com/api/jobs?tag={query}` |
 | `aggregator neobankbeat` | https://www.neobankbeat.com/jobs/ | `https://www.neobankbeat.com/jobs/data.json` |
 | `aggregator remoteok` | https://remoteok.com | `https://remoteok.com/api` |
@@ -186,10 +184,13 @@ read the site instead.
 - **Terms and dates:** one search per term, only postings since your last sweep, in every country or in the ones on
   the line. The answer prints no date, so these jobs come without one. The search matches the whole posting.
 - **Limits:** **30 jobs a search** and no next page. A fuller search is split by work arrangement (on-site, hybrid,
-  remote) and then by contract type, and past that the report says `capped`. The script waits 4 seconds between
-  requests (the site refused about 25 quick ones) and makes 120 at most. For eight days: 424 jobs in 190 s with no country, 281 in 122 s
+  remote) and then by contract type. Many jobs have no contract type and fall out of that last split, so when the parts
+  add up to less than the whole, or a part is still full, the report says `capped`. Every term is searched before any is
+  split. The script waits 4 seconds between requests (the site refused about 25 quick ones) and makes 120 at most; past
+  that the report says `incomplete` and names the terms never searched. For eight days: 424 jobs in 190 s with no country, 281 in 122 s
   with `country=US`, 49 in 30 s with `country=GB`; a country where few employers use Workable brings a handful.
-- **Rules:** [terms](https://jobs.workable.com/terms): nothing about automated reading.
+- **Rules:** [terms](https://jobs.workable.com/terms), 4.1, forbid to "implement any form of software or scripts onto
+  the Website"; nothing about reading it, and the search used here is published by the site for programs.
 
 ## WhatJobs
 
@@ -200,11 +201,12 @@ read the site instead.
   each chosen country: the newest jobs, then 7 pages of the site's ranked search. Without it, the script goes through
   every country, up to four terms at a time, and the sweep drops what is out of your reach.
 - **Limits:** without `country=`, **10 jobs per term and country, 20 at most for several terms**: a sample of each
-  country's newest. With it, up to 80 per term and country. Past that the report says `capped`. Some countries show
-  nothing. For eight days: 658 jobs in 176 s without
-  `country=` (20 of them in the United States), 161 in 42 s with `country=US`, 47 in 45 s with `country=BR`.
-- **Rules:** [general terms](https://www.whatjobs.com/info/legal/general-terms/): nothing about automated reading. The
-  links carry WhatJobs' publisher id, which counts your visit for them.
+  country's newest. With it, up to 80 per term and country. A full answer of newest jobs is `capped`; searches left by
+  the script's 200 requests are `incomplete`. A job returned twice is kept once. For eight days: 131 jobs in 43 s with `country=US`.
+- **Rules:** [general terms](https://www.whatjobs.com/info/legal/general-terms/): nothing about automated reading, but
+  "Reproduction is prohibited other than in accordance with the copyright notice": don't republish the list. The links
+  carry WhatJobs' publisher id, which counts your visit for them. The site's robots.txt disallows the addresses of those
+  links (`/pub_api*`), so the plugin never opens one by itself to find the employer's page.
 
 ## Sólides
 
@@ -216,7 +218,8 @@ read the site instead.
 - **Limits:** no published limit; 1.5 seconds between pages of 50, up to 1,000 recent jobs per term. 14 s for one
   day.
 - **Rules:** made by the site for AI assistants, with no login. No terms of use for the job portal were found beyond
-  the company's own for its products, which say nothing about automated reading. Keep each link as it comes.
+  the company's own for its products, which say nothing about automated reading. Keep each link as it comes. A few
+  links with letters in the address answer 404.
 
 ## Platsbanken
 
@@ -224,7 +227,7 @@ read the site instead.
 - **How it is read:** [`jobtech.py`](jobtech.py) asks its open [JobSearch API](https://jobsearch.api.jobtechdev.se)
   once per term.
 - **Terms and dates:** one search per term, newest first, published since your last sweep. Use Swedish terms.
-- **Limits:** no published limit; up to 2,100 jobs per term. 5 s for one day.
+- **Limits:** no published limit; up to 2,000 jobs per term, the site's limit (`capped`); 120 requests a run (`incomplete`). 5 s for one day.
 - **Rules:** the ads are CC0, and the Service's [open
   APIs](https://arbetsformedlingen.se/other-languages/english-engelska/about-the-website/apis-and-open-data) are free
   for anyone to use.
@@ -235,10 +238,12 @@ read the site instead.
 - **How it is read:** [`eures.py`](eures.py) asks the search the portal's own page calls. **The site does not document
   this access**, so it may stop working without notice.
 - **Terms and dates:** one search per term **in job titles**, newest change first, back to the date of your last
-  sweep, in every country or in the ones on the line. Titles are in each country's language: use it for the countries
+  sweep (one day earlier too, as its dates are UTC), in every country or in the ones on the line. Each country is
+  searched on its own while the 45 requests reach every term; past that, one search covers them all. Titles are in each country's language: use it for the countries
   you choose.
 - **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 500 jobs
-  per term and 45 requests a run. Past that the report says `capped` and no agent goes after the rest. For eight days: 1,091 jobs in 309 s with
+  per term and 45 requests a run. Past that the report says `incomplete`, names any term never searched, and an agent
+  reads the rest. For eight days: 1,091 jobs in 309 s with
   no country, 1,393 in 366 s with `country=DE` and German terms.
 - **Rules:** [legal notice](https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European
   Labour Authority.
@@ -246,26 +251,15 @@ read the site instead.
 ## NHS Jobs
 
 - **What it is:** the job site of the health service in England and Wales. You apply there.
-- **How it is read:** [`nhsjobs.py`](nhsjobs.py) asks its search XML, which NHSBSA documents for developers, once per
-  term.
+- **How it is read:** [`nhsjobs.py`](nhsjobs.py) asks its search XML, which [NHSBSA documents for
+  developers](https://www.nhsbsa.nhs.uk/sites/default/files/2026-05/NHS%20Jobs%20Self-Serve%20Job%20Adverts%20API%20V1.07_0.docx),
+  once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. It matches any word of
   a term, so `java developer` brings every developer.
 - **Limits:** no published limit; 2 seconds between pages of 100, up to 4,000 recent jobs per term and 80 requests a
-  run; past that the report says `capped`. 29 s for one day; for eight days, 2,911 jobs in 139 s.
+  run; past that the report says `incomplete`. 29 s for one day; for eight days, 2,911 jobs in 139 s.
 - **Rules:** [acceptable use](https://www.jobs.nhs.uk/candidate/acceptable-use): extracts for personal, non-commercial
-  use. A commercial use needs a written agreement.
-
-## Get on Board
-
-- **What it is:** a job board for Latin American companies.
-- **How it is read:** [`getonbrd.py`](getonbrd.py) asks the [public API](https://www.getonbrd.com/api-doc.html) once
-  per term.
-- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. **It adds very
-  little**: the board is small and mostly tech, so most terms find nothing in a day, or in a week. Turn it on only if
-  you look for tech work in Latin America.
-- **Limits:** the site says limits apply and gives no number; 2 seconds between requests. 5 s for one day.
-- **Rules:** [terms](https://www.getonbrd.com/about/tos), 7.1. Name Get on Board next to each job, link to its page
-  and apply there, show it unchanged, refresh it within a day, and don't pass the jobs on as a data set.
+  use only. A commercial use needs a written agreement.
 
 ## Jobicy
 
@@ -285,7 +279,9 @@ read the site instead.
 - **How it is read:** [`neobankbeat.py`](neobankbeat.py) downloads the one [data
   file](https://www.neobankbeat.com/jobs/data.json) the site publishes (about 20 MB).
 - **Terms and dates:** no search: the sweep picks your terms. The file is refreshed about once a week, so jobs up to 7
-  days older than your window are kept too, with no date.
+  days older than your window are kept too, with no date. A file generated before your last sweep gives nothing. About
+  one row in five has no date in the file and is kept on every run that reads it, so on a short window about half of
+  what comes back is undated.
 - **Limits:** one download a run, 1 s.
 - **Rules:** [the site's note for programs](https://www.neobankbeat.com/llms.txt): an open, MIT-licensed data set.
   Credit neobankbeat.

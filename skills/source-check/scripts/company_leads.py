@@ -67,7 +67,7 @@ UNCHECKED = ("", "new", "no-site", "site", "needs-browser", "pending")
 BOARDS = {"4dayweek", "4dayweekio", "adzuna", "arbeitnow", "dice", "glassdoor", "himalayas", "indeed", "jobgether", "jobicy", "jobleads", "jooble",
           "ladders", "remotefirstjobs", "remotejobs", "remotejobsorg", "remoteok", "remotive", "simplyhired", "talentcom", "vagaslume", "weworkremotely",
           "ziprecruiter",
-          "eures", "getonboard", "getonbrd", "jobsworkablecom", "jobtech", "mcpsolidescombr", "neobankbeat", "nhsjobs",
+          "eures", "jobsworkablecom", "jobtech", "mcpsolidescombr", "neobankbeat", "nhsjobs",
           "platsbanken", "solidesvagas", "whatjobs", "workablejobboard"}
 UNKNOWN = re.compile(
     r"(?:(?:empresa|company|cliente|client) )?(?:nao |no |not )?"

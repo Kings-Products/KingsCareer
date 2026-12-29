@@ -36,7 +36,7 @@ below is what the sweep expects either way.
   one is marked `plugin_script` in the results, is read by an agent that run, and needs a newer plugin when it
   goes on failing. Only these scripts may print `"capped": "<why>"`: the site's API gives no more than that (a
   ceiling such as 500 jobs a search), so an agent reading the same API would get nothing else. The jobs are kept and
-  the report says it. What they share (retries, a deadline, progress and resume, the stop rule) is in
+  the report says it. A limit of the script's own (its requests, its time, its page count) is `"incomplete"`. What they share (retries, a deadline, progress and resume, the stop rule) is in
   [`aggregators/_common.py`](aggregators/_common.py): a name starting with `_` is never a source.
 - **Own script** — a Python 3 program (3.9+), **standard library only** (`json`, `re`, `html`,
   `urllib`, `subprocess` for `curl` when a site needs the system trust store), run as

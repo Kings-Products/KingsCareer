@@ -70,9 +70,6 @@ ROWS = {
                              "locationMap": {"XX": []}, "lastModificationDate": (DAY + (day - 1) * 86400) * 1000},
     "nhsjobs": lambda day, n: {"title": "Nurse", "url": "https://example.com/%d" % n, "employer": "Initech",
                                "locations": ["Springfield"], "postDate": "2026-12-%02dT10:00:00.123456789" % day},
-    "getonbrd": lambda day, n: {"links": {"public_url": "https://example.com/%d" % n}, "attributes": {
-        "title": "Nurse", "company": {"data": {"attributes": {"name": "Initech"}}}, "countries": ["Freedonia"],
-        "remote_modality": "hybrid", "published_at": DAY + (day - 1) * 86400}},
     "jobicy": lambda day, n: {"jobTitle": "Nurse", "url": "https://example.com/%d" % n, "companyName": "Initech",
                               "jobGeo": "Freedonia", "pubDate": "2026-12-%02dT10:00:00+00:00" % day},
     "neobankbeat": lambda day, n: {"title": "Nurse", "url": "https://example.com/%d" % n, "company": "Initech",
@@ -372,7 +369,7 @@ def asked(call):
     return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(call.args[0]).query))
 
 
-class NewBoards(unittest.TestCase):
+class Boards(unittest.TestCase):
     """The answer of each site as bytes, so what a script asks and how it reads are both seen."""
     ANSWERS = {
         "workable": lambda rows: table(len(rows), *rows),
@@ -381,12 +378,11 @@ class NewBoards(unittest.TestCase):
         "jobtech": lambda rows: json.dumps({"hits": rows, "total": {"value": len(rows)}}).encode(),
         "eures": lambda rows: json.dumps({"jvs": rows, "numberRecords": len(rows)}).encode(),
         "nhsjobs": xml_page,
-        "getonbrd": lambda rows: json.dumps({"data": rows, "meta": {"total_pages": 1}}).encode(),
         "jobicy": lambda rows: json.dumps({"jobs": rows, "nextCursor": None}).encode(),
         "neobankbeat": lambda rows: json.dumps({"jobs": rows}).encode(),
         "remoteok": lambda rows: json.dumps([{"legal": "terms"}] + rows).encode(),
     }
-    SEARCHED = ["workable", "solides", "jobtech", "eures", "nhsjobs", "getonbrd"]
+    SEARCHED = ["workable", "solides", "jobtech", "eures", "nhsjobs"]
 
     def script(self, name):
         module = load(name)
@@ -402,6 +398,9 @@ class NewBoards(unittest.TestCase):
         self.asked = get.call_args_list
         return result
 
+
+
+class NewBoards(Boards):
     def test_every_script_is_read_from_its_own_answer(self):
         for name, answer in self.ANSWERS.items():
             with self.subTest(name):
@@ -428,13 +427,51 @@ class NewBoards(unittest.TestCase):
 
     def test_workable_asks_a_full_search_again_by_work_arrangement(self):
         module, row = load("workable"), ROWS["workable"]
-        result = self.run_script(module, table(1200, row(5, 1)), table(0), table(30, row(5, 2)), table(1, row(5, 3)),
-                                 since="2026-12-01")
+        result = self.run_script(module, table(61, row(5, 1)), table(30, row(5, 2)), table(30, row(5, 3)),
+                                 table(1, row(5, 4)), since="2026-12-01")
         self.assertEqual([asked(c).get("workplace") for c in self.asked], [None, "on_site", "hybrid", "remote"])
         self.assertNotIn("incomplete", result)
         self.assertIn("day_range=", self.asked[0].args[0])
-        self.assertEqual(len(result["jobs"]), 3)
+        self.assertEqual(len(result["jobs"]), 4)
         self.assertNotIn("capped", result)
+
+    def test_workable_says_so_when_the_parts_add_up_to_less_than_the_whole(self):
+        row = ROWS["workable"]
+        result = self.run_script(load("workable"), table(45, row(5, 1)), table(20, row(5, 2)), table(0), table(0))
+        self.assertIn("1 searches had more", result["capped"])
+        # A blank employment type is in none of the parts.
+        answers = [table(45, row(5, 1)), table(45, row(5, 2)), table(0), table(0), table(20, row(5, 3)), table(0),
+                   table(0), table(0)]
+        result = self.run_script(load("workable"), *answers)
+        self.assertEqual([asked(c).get("employment_type") for c in self.asked],
+                         [None, None, None, None, "Full-time", "Part-time", "Contract", "Temporary"])
+        self.assertIn("1 searches had more", result["capped"])
+
+    def test_workable_searches_every_term_before_it_splits_one_and_names_the_ones_never_searched(self):
+        module, row = load("workable"), ROWS["workable"]
+        module.MAX_SEARCHES = 3
+        result = self.run_script(module, table(99, row(5, 1)), table(99, row(5, 2)), table(1, row(5, 3)),
+                                 terms="nurse,welder")
+        self.assertEqual([asked(c)["query"] for c in self.asked], ["nurse", "welder", "nurse"])
+        self.assertIn("request limit", result["incomplete"])
+        module = load("workable")
+        module.MAX_SEARCHES = 1
+        result = self.run_script(module, table(99, row(5, 1)), terms="nurse,welder")
+        self.assertIn("never searched: welder", result["incomplete"])
+        self.assertEqual(len(result["jobs"]), 1)
+
+    def test_workable_keeps_the_parts_to_ask_and_the_cuts_in_its_resume_point(self):
+        row = ROWS["workable"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "p")
+            module = load("workable")
+            module.MAX_SEARCHES = 2
+            self.run_script(module, table(45, row(5, 1)), table(20, row(5, 2)), KINGS_PROGRESS=path)
+            with open(path) as f:
+                resume = json.dumps([json.loads(line) for line in f][-1]["resume"])
+        result = self.run_script(load("workable"), table(0), table(0), KINGS_RESUME=resume)
+        self.assertEqual([asked(c)["workplace"] for c in self.asked], ["hybrid", "remote"])
+        self.assertIn("1 searches had more", result["capped"])
 
     def test_workable_keeps_a_title_with_a_bar_and_refuses_an_answer_without_a_count(self):
         module = load("workable")
@@ -442,12 +479,20 @@ class NewBoards(unittest.TestCase):
         self.assertEqual(module.convert(row)["title"], "Nurse | Nights")
         self.assertIn("no result count", self.run_script(module, b"<html>")["error"])
 
-    def test_nhsjobs_says_capped_when_a_search_passes_the_cap(self):
+    def test_nhsjobs_says_incomplete_when_a_search_passes_its_own_page_limit(self):
         module = load("nhsjobs")
         module.MAX_PAGES = 1
         answer = xml_page([ROWS["nhsjobs"](5, 1)]).replace(b"<totalPages>1<", b"<totalPages>2<")
         result = self.run_script(module, answer)
-        self.assertIn("capped", result)
+        self.assertIn("more than 1 pages", result["incomplete"])
+        self.assertNotIn("capped", result)
+
+    def test_platsbanken_past_the_sites_offset_is_capped(self):
+        module = load("jobtech")
+        module.MAX_PAGES = 1
+        full = json.dumps({"hits": [ROWS["jobtech"](5, 1)], "total": {"value": 5000}}).encode()
+        result = self.run_script(module, full)
+        self.assertIn("more than 1 pages", result["capped"])
         self.assertNotIn("incomplete", result)
 
     def test_whatjobs_searches_each_country_and_says_when_an_answer_is_full(self):
@@ -468,7 +513,19 @@ class NewBoards(unittest.TestCase):
         self.assertNotIn("publicationPeriod", json.loads(module.build("nurse", 1, "2020-01-01")))
         self.assertGreaterEqual(module.GAP, 10)
 
-    def test_jobicy_follows_the_cursor_and_walks_to_it_again_on_a_resumed_run(self):
+    def test_eures_window_reaches_the_start_of_the_day_of_since(self):
+        module = load("eures")
+        for back, period in ((0, "LAST_DAY"), (1, "LAST_THREE_DAYS"), (3, "LAST_WEEK"), (7, "LAST_MONTH")):
+            since = (datetime.date.today() - datetime.timedelta(back)).isoformat()
+            with self.subTest(back):
+                self.assertEqual(json.loads(module.build("nurse", 1, since))["publicationPeriod"], period)
+
+    def test_eures_keeps_a_job_dated_the_day_before_the_window(self):
+        answer = self.ANSWERS["eures"]([ROWS["eures"](9, 1), ROWS["eures"](8, 2)])
+        result = self.run_script(load("eures"), answer, since="2026-12-10")
+        self.assertEqual([(j["date"], j["posted"]) for j in result["jobs"]], [(None, "2026-12-09")])
+
+    def test_jobicy_follows_the_cursor_and_keeps_it_for_a_resumed_run(self):
         row = ROWS["jobicy"]
         first = json.dumps({"jobs": [row(20, 1)], "nextCursor": "a b"}).encode()
         second = self.ANSWERS["jobicy"]([row(20, 2)])
@@ -476,9 +533,10 @@ class NewBoards(unittest.TestCase):
         self.assertEqual((len(result["jobs"]), result["total"]), (2, None))
         self.assertIn("cursor=a+b", self.asked[1].args[0])
         self.assertIn("last 7 days", result["capped"])
-        resume = {"script": "jobicy", "page": 2, "queue": [None], "later": [], "old": {}}
-        result = self.run_script(load("jobicy"), first, second, KINGS_RESUME=json.dumps(resume))
-        self.assertEqual([j["link"] for j in result["jobs"]], ["https://example.com/2"])
+        resume = {"script": "jobicy", "page": 2, "queue": [None], "later": [], "old": {}, "memo": {"cursor": "a b"}}
+        result = self.run_script(load("jobicy"), second, KINGS_RESUME=json.dumps(resume))
+        self.assertEqual(len(self.asked), 1)
+        self.assertIn("cursor=a+b", self.asked[0].args[0])
 
     def test_remoteok_says_so_only_when_the_window_reaches_past_the_feed(self):
         feed = self.ANSWERS["remoteok"]([ROWS["remoteok"](20, 1), ROWS["remoteok"](5, 2), None])
@@ -490,18 +548,17 @@ class NewBoards(unittest.TestCase):
         result = self.run_script(load("neobankbeat"), self.ANSWERS["neobankbeat"](rows), since="2026-12-10")
         self.assertEqual([(j["date"], j["posted"]) for j in result["jobs"]], [(None, "2026-12-08")])
 
+    def test_neobankbeat_gives_nothing_from_a_file_older_than_the_window(self):
+        rows = [ROWS["neobankbeat"](8, 1), dict(ROWS["neobankbeat"](8, 2), posted=None)]
+        stale = json.dumps({"generated": "2026-12-09", "jobs": rows}).encode()
+        result = self.run_script(load("neobankbeat"), stale, since="2026-12-10")
+        self.assertEqual((result.get("error"), result["jobs"]), (None, []))
+        self.assertEqual(len(self.run_script(load("neobankbeat"), stale, since="2026-12-09")["jobs"]), 2)
+        self.assertIn("no jobs", self.run_script(load("neobankbeat"), b'{"jobs": []}')["error"])
 
-class Options(NewBoards):
+
+class Options(Boards):
     """What a source's line can ask of its script (`country=BR,US`)."""
-    test_every_script_is_read_from_its_own_answer = test_one_encoded_search_per_term = None
-    test_the_searched_ones_need_terms = test_eures_sends_the_window_as_the_portals_period = None
-    test_workable_asks_a_full_search_again_by_work_arrangement = None
-    test_workable_keeps_a_title_with_a_bar_and_refuses_an_answer_without_a_count = None
-    test_whatjobs_searches_each_country_and_says_when_an_answer_is_full = None
-    test_jobicy_follows_the_cursor_and_walks_to_it_again_on_a_resumed_run = None
-    test_remoteok_says_so_only_when_the_window_reaches_past_the_feed = None
-    test_neobankbeat_keeps_a_job_that_waited_for_the_weekly_refresh = None
-
     def test_the_line_gives_each_script_the_countries_it_declares(self):
         for line, expected in (("aggregator whatjobs country=br,US", "BR,US"), ("aggregator eures country=DE", "DE"),
                                ("aggregator workable country=NZ,NZ", "NZ")):
@@ -550,36 +607,51 @@ class Options(NewBoards):
         module.DEPTH = 2
         full = self.ANSWERS["whatjobs"]([ROWS["whatjobs"](20, n) for n in range(10)])
         result = self.run_script(module, full, full, full, KINGS_COUNTRY="BR")
-        self.assertIn("more than 2 pages", result["capped"])
+        self.assertIn("1 searches filled", result["capped"])
         self.assertNotIn("incomplete", result)
 
-    def test_eures_searches_titles_in_the_chosen_countries_and_is_capped_past_its_limits(self):
+    def test_whatjobs_takes_a_term_with_a_colon_and_counts_a_job_once(self):
+        row = dict(ROWS["whatjobs"](20, 1), location="\u2014")
+        answer = self.ANSWERS["whatjobs"]
+        again = dict(row, url=row["url"] + "?utm_content=b&utm_term=c")
+        result = self.run_script(load("whatjobs"), answer([dict(row, url=row["url"] + "?utm_content=a")]),
+                                 answer([again]), terms="Lead: Nurse", KINGS_COUNTRY="US")
+        self.assertEqual({json.loads(c.args[3])["params"]["arguments"]["keyword"] for c in self.asked}, {"Lead: Nurse"})
+        self.assertEqual([j["location"] for j in result["jobs"]], ["US"])
+
+    def test_whatjobs_without_a_country_goes_market_by_market(self):
+        module = load("whatjobs")
+        module.MARKETS = ["us", "br"]
+        self.assertEqual(module.queries(["a", "b", "c", "d", "e"], []),
+                         ["us:a,b,c,d", "us:e", "br:a,b,c,d", "br:e"])
+
+    def test_eures_searches_each_country_while_the_requests_reach(self):
+        module = load("eures")
+        self.assertEqual(module.queries(["a", "b"], ["DE", "PT"]), ["DE:a", "PT:a", "DE:b", "PT:b"])
+        module.MAX_REQUESTS = 3
+        self.assertEqual(module.queries(["a", "b"], ["DE", "PT"]), [":a", ":b"])
+
+    def test_eures_searches_titles_in_the_chosen_countries_and_is_incomplete_past_its_limits(self):
         module = load("eures")
         body = json.loads(module.build("nurse", 1, "", ["DE", "GR"]))
         self.assertEqual((body["locationCodes"], body["keywords"][0]["specificSearchCode"]), (["de", "el"], "TITLE"))
         self.assertNotIn("locationCodes", json.loads(module.build("nurse", 1, "")))
         module.MAX_REQUESTS = 1
         full = json.dumps({"jvs": [ROWS["eures"](20, 1)], "numberRecords": 900}).encode()
-        result = self.run_script(module, full)
-        self.assertIn("request limit", result["capped"])
-        self.assertNotIn("incomplete", result)
+        result = self.run_script(module, full, terms="nurse,welder")
+        self.assertIn("never searched: welder", result["incomplete"])
+        self.assertNotIn("capped", result)
 
     def test_workable_splits_a_full_arrangement_by_employment_type_in_each_country(self):
         row = ROWS["workable"]
-        answers = [table(99, row(5, 1)), table(40, row(5, 2))] + [table(1, row(5, n)) for n in range(3, 9)]
+        answers = [table(99, row(5, 1)), table(40, row(5, 2)), table(30), table(29)] + \
+            [table(10, row(5, n)) for n in range(3, 7)]
         result = self.run_script(load("workable"), *answers, KINGS_COUNTRY="BR")
         queries = [asked(c) for c in self.asked]
         self.assertEqual({q["location"] for q in queries}, {"BR"})
-        self.assertEqual([q.get("employment_type") for q in queries],
-                         [None, None, "Full-time", "Part-time", "Contract", "Temporary", None, None])
-        self.assertEqual((len(result["jobs"]), "capped" in result), (8, False))
-
-    def test_workable_out_of_requests_keeps_what_it_has_and_says_capped(self):
-        module = load("workable")
-        module.MAX_SEARCHES = 1
-        result = self.run_script(module, table(99, ROWS["workable"](5, 1)))
-        self.assertEqual(len(result["jobs"]), 1)
-        self.assertIn("capped", result)
+        self.assertEqual([q.get("employment_type") for q in queries][4:],
+                         ["Full-time", "Part-time", "Contract", "Temporary"])
+        self.assertEqual((len(result["jobs"]), "capped" in result), (6, False))
 
 
 class Answer:

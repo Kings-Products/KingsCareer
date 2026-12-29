@@ -21,6 +21,7 @@ import urllib.request
 SECONDS = 540         # the whole run of a script; the runner stops it at 600
 TIMEOUT = 25          # one request
 ATTEMPTS = 3
+NAMED = 12            # searches a message names before it only counts them
 LONGEST_WAIT = 120    # a site that asks for more than this is left alone for the day
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124 Safari/537.36",
       "Accept": "application/json"}
@@ -134,15 +135,17 @@ def resumed(script):
 
 
 def read(script, queries, since, page_of, convert, max_pages, max_requests=None, gap=2.0, delay_days=0,
-         ceiling=False, deadline=None, newest_first=True):
+         ceiling=False, deadline=None, newest_first=True, memo=None, sparse=False, key=None):
     """Reads page 1 of every query, then page 2...: a run cut short still has the newest of each.
 
     `queries` are the search terms, or [None] for a board that is listed whole. `page_of(query, page, deadline)` gives
     (rows, whether another page may follow). A query ends at its last page, or after two pages in a row entirely older
     than `since`. A job the API shows `delay_days` late keeps its real day in `posted`, with no `date`, so the runner
-    doesn't drop it for being older than the last sweep. `ceiling` says the search can't be read to its end: running
-    out of pages, requests or time is then "capped". `newest_first=False` is for pages in any order: old ones don't
-    end a query.
+    doesn't drop it for being older than the last sweep. `ceiling` says `max_pages` is the site's own limit: a query
+    with more is then "capped". Running out of requests or time is the script's limit, always "incomplete", and a query
+    never searched is named. `newest_first=False` is for pages in any order: old ones don't end a query. `memo` is a
+    dict of the script's own, saved with the resume point. `sparse` says an empty page with more to come is normal.
+    `key(job)` tells two jobs apart (the link).
 
     Returns {"jobs", "whole": every page was read on this try} and, when something was left, "incomplete" (someone
     should read the rest) or "capped" (the API's ceiling: nobody can).
@@ -157,6 +160,9 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
     # A resume point saved without one of these keys (by an earlier version of the plugin) still resumes.
     state = dict({"script": script, "page": 1, "queue": list(queries), "later": [], "old": {}, "worked": False,
                   "notes": [], "dropped": []}, **(state or {}))
+    if memo is not None:
+        memo.update(state.get("memo") or {})
+        state["memo"] = memo
     jobs, calls, why, old_end, refusal = {}, 0, None, False, None
     while state["queue"] or state["later"]:
         if not state["queue"]:
@@ -195,7 +201,7 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         state["worked"] = True
         if len(found) * 2 < len(rows):
             state["notes"].append("most rows of page %d could not be read" % page)
-        if more and not rows:
+        if more and not rows and not sparse:
             state["notes"].append("page %d came empty with more announced" % page)
         kept = []
         for job in found:
@@ -203,8 +209,9 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
                 continue
             if since and job["date"] and job["date"] < since:
                 job = dict(job, posted=job["date"], date=None)
-            if job["link"] not in jobs:
-                jobs[job["link"]] = job
+            same = key(job) if key else job["link"]
+            if same not in jobs:
+                jobs[same] = job
                 kept.append(job)
         all_old = bool(cutoff and found) and all(j["date"] and j["date"] < cutoff for j in found)
         streak = state["old"].get(str(query), 0) + 1 if all_old else 0
@@ -213,7 +220,7 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         # second one to ask for, and one is enough.
         if newest_first and (streak >= 2 or (streak and page >= max_pages)):
             old_end = True
-        elif more and rows:
+        elif more and (rows or sparse):
             state["later"].append(query)
         progress(kept, state)
     if refusal and not state["worked"] and not state["queue"] and not state["later"]:
@@ -226,20 +233,25 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
     if unread:
         what = "the board not read to the end" if list(queries) == [None] else \
             "%d of %d searches not read to the end" % (unread, len(queries))
-        if why and ceiling and why in ("request limit", "time limit"):
-            result["capped"] = "%s: %s" % (why, what)
-        elif why:
+        if why:
             notes.append("%s: %s" % (why, what))
+            never = [q for q in state["queue"] if q] if state["page"] == 1 else []
+            if never:
+                more_of_them = " and %d more" % (len(never) - NAMED) if len(never) > NAMED else ""
+                notes.append("never searched: %s%s" % (", ".join(q.lstrip(":") for q in never[:NAMED]), more_of_them))
+        elif ceiling:
+            capped(result, "more than %d pages: %s" % (max_pages, what))
         else:
-            left_over = "more than %d pages: %s" % (max_pages, what)
-            if ceiling:
-                result["capped"] = left_over
-            else:
-                notes.append(left_over)
+            notes.append("more than %d pages: %s" % (max_pages, what))
     if notes:
         result["incomplete"] = "; ".join(dict.fromkeys(notes))
     result["whole"] = fresh and not old_end and not unread and not notes
     return result
+
+
+def capped(result, why):
+    """Adds `why` to the result's "capped", keeping what is already there."""
+    result["capped"] = "; ".join(filter(None, [result.get("capped"), why]))
 
 
 def since_of_run():

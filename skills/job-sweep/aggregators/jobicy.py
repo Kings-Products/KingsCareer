@@ -15,7 +15,7 @@ API = "https://jobicy.com/api/jobs"
 GAP = 2.0
 MAX_PAGES = 60        # 100 jobs a page
 WINDOW = 7            # days the API keeps
-cursors = {}          # page number -> the cursor that opens it
+memo = {}             # saved with the resume point: the cursor of the next page
 
 
 def build(cursor):
@@ -37,19 +37,19 @@ def convert(row):
 
 def page_of(query, page, deadline):
     """(rows, whether another page may follow). There is no search: `query` is not used."""
-    # A resumed run has no cursor yet: walk to the page again.
-    for number in range(1, page):
-        if number + 1 not in cursors:
-            cursors[number + 1] = parse(common.fetch(build(cursors.get(number)), deadline))[1]
-    rows, cursors[page + 1] = parse(common.fetch(build(cursors.get(page)), deadline))
-    return rows, bool(cursors[page + 1])
+    cursor = memo.get("cursor") if page > 1 else None
+    if page > 1 and not cursor:
+        raise ValueError("the resume point has no cursor")
+    rows, memo["cursor"] = parse(common.fetch(build(cursor), deadline))
+    return rows, bool(memo["cursor"])
 
 
 def main():
     since = common.since_of_run()
-    result = common.output(common.read("jobicy", [None], since, page_of, convert, max_pages=MAX_PAGES, gap=GAP))
+    result = common.output(common.read("jobicy", [None], since, page_of, convert, max_pages=MAX_PAGES, gap=GAP,
+                                       memo=memo))
     if not since or (datetime.date.today() - datetime.date.fromisoformat(since)).days > WINDOW:
-        result["capped"] = "the API lists the last %d days only" % WINDOW
+        common.capped(result, "the API lists the last %d days only" % WINDOW)
     return result
 
 

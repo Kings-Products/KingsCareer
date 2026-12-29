@@ -42,7 +42,7 @@ def main():
     result = common.output(found)
     # The window reaches further back than the feed does.
     if not since or (oldest and oldest[0] >= since):
-        result["capped"] = "the feed holds the 100 newest jobs only"
+        common.capped(result, "the feed holds the 100 newest jobs only")
     return result
 
 
