@@ -45,7 +45,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          (the LinkedIn reader was refused, or the LinkedIn pause file holds today's date: the jobs it read
          are kept as cards, and the source is never read by an agent today; it is no failure, no repair
          entry, no health change, and not "suspect" with its total of 0).
-         A shipped `aggregator` script that stops on its own requests or time is run again from where it stopped
+         A shipped `aggregator` script that asks for it, stopped on its own requests or time, is run again from there
          (MORE_PASSES more at most, CONTINUED_TIMEOUT in all); an "incomplete" entry of one carries "resume"
          and "missing" (the terms not read to the end) for the agent that reads the rest.
          The search terms are passed to the `ats_list` reader, which searches a Workday board by the first one (or by --board-terms),
@@ -149,7 +149,8 @@ SCRIPT_TIMEOUT = 180
 LINKEDIN_TIMEOUT = 600  # a broad term can reach 100 pages (one every ~3 s), which is more than 180 s
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
 RETRY_PAUSE = 20
-# A shipped script that stops on its own requests or time says where ("more", "resume"): it is run again from there.
+# A shipped script that asks to be gone on with ("more", "resume") is run again from where its own requests or time ran
+# out.
 MORE_PASSES = 3         # at most, after the first
 CONTINUED_TIMEOUT = 1200  # all the passes of one line together
 LEAST_PASS = 120        # seconds: less than this is not worth another pass
@@ -245,12 +246,14 @@ def script_env(scratch, since, resume):
     return env
 
 
-def read_progress(scratch):
-    """The jobs a script saved before it failed, and the last point it said it could resume from."""
+def read_progress(scratch, after=0):
+    """The jobs a script saved before it failed, and the last point it said it could resume from; only what was saved
+    past the byte `after`."""
     jobs, resume = {}, None
     path = os.path.join(scratch, "progress.jsonl")
     if os.path.exists(path):
         with open(path, encoding="utf-8", errors="replace") as f:
+            f.seek(after)
             for line in f:
                 try:
                     step = json.loads(line)
@@ -338,10 +341,18 @@ def aggregator_path(slug):
     return os.path.join(AGGREGATORS, slug + ".py")
 
 
+def goes_on(slug):
+    """Whether the shipped script asks to be run again when its own limits cut it."""
+    with open(aggregator_path(slug), encoding="utf-8") as f:
+        return "goes_on=True" in f.read()
+
+
 def most_time(code):
     """The seconds the whole script may take: the limit is per line."""
     try:
-        limit = max(time_limit(code), CONTINUED_TIMEOUT) if aggregators(code) else time_limit(code)
+        limit = time_limit(code)
+        if any(goes_on(slug) for slug in aggregators(code) or []):
+            limit = max(limit, CONTINUED_TIMEOUT)
         return limit * len(ats_boards(code) or linkedin_reads(code) or aggregators(code) or [code])
     except ValueError:
         return SCRIPT_TIMEOUT  # a malformed line: run_one says what is wrong with it
@@ -506,12 +517,25 @@ def run_shipped(slug, env, scratch, limit):
         if "error" in data or not data.get("more") or remaining < LEAST_PASS:
             break
         again = dict(env, KINGS_RESUME=json.dumps(data["resume"]), KINGS_SECONDS=str(int(remaining - 60)))
+        saved = env.get("KINGS_PROGRESS")
+        mark = os.path.getsize(saved) if saved and os.path.exists(saved) else 0
         try:
             following = one(again, min(limit, remaining))
-            if "error" in following:
-                break
-        except (subprocess.TimeoutExpired, ValueError):
-            break  # what the passes before read stays, with their resume point
+            if not isinstance(following, dict) or not isinstance(following.get("jobs"), list):
+                why = "it printed no list" if "error" not in (following or {}) else str(following["error"])[:120]
+            else:
+                why = None
+        except subprocess.TimeoutExpired:
+            why = "it timed out"
+        except ValueError:
+            why = "its output could not be read"
+        if why:
+            # What was read stays, with what the pass saved before it failed and the last point it saved.
+            read, resume = read_progress(scratch, mark) if saved else ([], None)
+            data["jobs"] = list(keyed(list(data["jobs"]) + read).values())
+            data["resume"] = resume or data["resume"]
+            data["incomplete"] = "%s; a later pass failed: %s" % (data.get("incomplete"), why)
+            break
         following["jobs"] = list(keyed(list(data["jobs"]) + list(following["jobs"])).values())
         capped = "; ".join(dict.fromkeys(filter(None, [data.get("capped"), following.get("capped")])))
         if capped:
@@ -581,8 +605,10 @@ def run_code(code, scratch, env=None, terms=""):
     # count the whole site and list only what it searched. `check` warns about it; here the script says it.
     notes = {"incomplete": "; ".join(incomplete), "paused": "; ".join(dict.fromkeys(paused)),
              "capped": "; ".join(dict.fromkeys(capped))}
-    # Where the unread part of a shipped script starts, for the agent that reads it.
-    notes.update(resume=resumes[0] if len(resumes) == 1 else resumes, missing=list(dict.fromkeys(missing)))
+    # Where the unread part of a shipped script starts, for the agent that reads it: only when every incomplete line
+    # says so, or the agent would skip what another one never read.
+    if resumes and len(resumes) == len(incomplete):
+        notes.update(resume=resumes[0] if len(resumes) == 1 else resumes, missing=list(dict.fromkeys(missing)))
     return total, jobs, {key: why for key, why in notes.items() if why}
 
 

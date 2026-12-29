@@ -678,11 +678,85 @@ class GoingOn(unittest.TestCase):
         "convert = lambda n: {'title': 'Nurse', 'link': 'https://example.com/%%d?utm_x=%%f' %% (min(n, int(os.environ.get('DISTINCT', 99))), os.getpid()),\n"
         "                     'date': None}\n"
         "def main():\n"
-        "    result = common.search('paged', page_of, convert, gap=0, max_pages=50, max_requests=2)\n"
+        "    result = common.search('paged', page_of, convert, gap=0, max_pages=50, max_requests=2, goes_on=True)\n"
         "    if not os.environ.get('KINGS_RESUME'):\n"
         "        common.capped(result, 'the first answer was full')\n"
         "    return result\n"
         "common.emit(main)\n")
+
+    def test_only_eures_asks_to_be_gone_on_with(self):
+        self.assertEqual([p.stem for p in SCRIPTS if sr.goes_on(p.stem)], ["eures"])
+        self.assertEqual(sr.most_time("aggregator remotejobs"), 600)
+        self.assertEqual(sr.most_time("aggregator eures"), sr.CONTINUED_TIMEOUT)
+
+    def test_remotejobs_and_himalayas_make_one_pass(self):
+        for name, limit in (("remotejobs", 90), ("himalayas", 100)):
+            with self.subTest(name):
+                module = load(name)
+                answer = {"data": [ROWS["remotejobs"](5, 1)], "pagination": {"has_more": True}} \
+                    if name == "remotejobs" else {"jobs": [ROWS["himalayas"](5, 1)]}
+                with mock.patch.object(common, "fetch", return_value=answer) as fetch:
+                    result = printed(module, ",".join("t%d" % i for i in range(60)))
+                self.assertLessEqual(fetch.call_count, limit)
+                self.assertIn("request limit", result["incomplete"])
+                self.assertNotIn("more", result)
+
+    def lines(self, *answers, **env):
+        """`run_code` over two `aggregator eures` lines answered as given: a dict, a text or an exception each."""
+        left = list(answers)
+
+        def run(*args, **kwargs):
+            answer = left.pop(0)
+            if callable(answer):
+                answer = answer(kwargs["env"])
+            if isinstance(answer, Exception):
+                raise answer
+            return mock.Mock(stdout=answer if isinstance(answer, str) else json.dumps(answer))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sr.subprocess, "run", run):
+            env = {k: os.path.join(folder, "progress.jsonl") for k in env}
+            _, jobs, notes = sr.run_code("aggregator eures\n" * self.count, folder, dict(sr.own_env(), **env), "a,b")
+        return jobs, notes
+
+    def cut(self, n, **more):
+        return dict({"total": None, "jobs": [{"title": "Nurse", "link": "https://example.com/%d" % n}],
+                     "incomplete": "request limit", "resume": {"script": "eures:", "page": n}, "missing": ["a"]}, **more)
+
+    def test_a_resume_point_is_handed_over_only_when_every_incomplete_line_has_one(self):
+        self.count = 2
+        other = {"total": None, "jobs": [], "incomplete": "page 1 came empty"}
+        _, notes = self.lines(self.cut(2), other)
+        self.assertNotIn("resume", notes)
+        self.assertNotIn("missing", notes)
+        _, notes = self.lines(self.cut(2), self.cut(3, missing=["b"]))
+        self.assertEqual(([r["page"] for r in notes["resume"]], notes["missing"]), ([2, 3], ["a", "b"]))
+        _, notes = self.lines(self.cut(2), {"total": None, "jobs": []})
+        self.assertEqual(notes["resume"]["page"], 2)
+
+    def test_a_refused_term_is_among_the_missing_ones(self):
+        def page_of(term, page, deadline):
+            if term == "c++":
+                raise refusal(400)
+            return [(20, 1)], True
+        with mock.patch.dict(os.environ, {"KINGS_PROGRESS": "", "KINGS_RESUME": "", "KINGS_TERMS": "c++,nurse"}):
+            found = common.read("x", ["c++", "nurse"], "", page_of, job, 9, max_requests=3, gap=0, goes_on=True)
+        self.assertEqual(found["missing"], ["c++", "nurse"])
+        self.assertNotIn("more", found)
+
+    def test_a_later_pass_that_fails_is_said_and_what_was_read_is_kept(self):
+        self.count = 1
+
+        def saves_and_dies(env):
+            with open(env["KINGS_PROGRESS"], "a") as f:
+                f.write(json.dumps({"jobs": [{"title": "Nurse", "link": "https://example.com/9"}],
+                                    "resume": {"script": "eures:", "page": 7}}) + "\n")
+            return subprocess.TimeoutExpired("x", 1)
+        for answer, why in ((saves_and_dies, "timed out"), ("<html>", "could not be read"), ("[]", "no list"),
+                            ({"error": "HTTPError: 429"}, "429")):
+            with self.subTest(why):
+                jobs, notes = self.lines(self.cut(2, more=True), answer, KINGS_PROGRESS="")
+                self.assertIn("request limit; a later pass failed", notes["incomplete"])
+                self.assertIn(why, notes["incomplete"])
+                self.assertEqual((len(jobs), notes["resume"]["page"]), (2, 7) if callable(answer) else (1, 2))
 
     def go(self, pages, **env):
         with tempfile.TemporaryDirectory() as folder:

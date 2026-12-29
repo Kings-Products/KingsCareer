@@ -138,7 +138,8 @@ def resumed(script):
 
 
 def read(script, queries, since, page_of, convert, max_pages, max_requests=None, gap=2.0, delay_days=0,
-         ceiling=False, deadline=None, newest_first=True, memo=None, sparse=False, key=None):
+         ceiling=False, deadline=None, newest_first=True, memo=None, sparse=False, key=None,
+         goes_on=False):
     """Reads page 1 of every query, then page 2...: a run cut short still has the newest of each.
 
     `queries` are the search terms, or [None] for a board that is listed whole. `page_of(query, page, deadline)` gives
@@ -152,8 +153,9 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
 
     Returns {"jobs", "whole": every page was read on this try} and, when something was left, "incomplete" (someone
     should read the rest) or "capped" (the API's ceiling: nobody can). Searches left unread also give "resume" (where
-    they stopped) and "missing" (their terms), and "more" when only the script's own requests or time ran out, with
-    nothing refused: the runner then goes on from "resume".
+    they stopped) and "missing" (their terms and the refused ones). With `goes_on`, "more" says that only the script's
+    own requests or time ran out, with nothing refused: the runner then goes on from "resume". Only for a site whose
+    documented limits and robots.txt allow several passes in a row.
 
     A query the site refuses with a 4xx (not 401, 403 or 429, which refuse the reader) is dropped and named; it raises
     only when no request worked. Any other failure raises on the first request, and also later on a first try that
@@ -164,7 +166,7 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
     fresh = state is None
     # A resume point saved without one of these keys (by an earlier version of the plugin) still resumes.
     state = dict({"script": script, "page": 1, "queue": list(queries), "later": [], "old": {}, "worked": False,
-                  "notes": [], "dropped": []}, **(state or {}))
+                  "notes": [], "dropped": [], "refused": []}, **(state or {}))
     if memo is not None:
         memo.update(state.get("memo") or {})
         state["memo"] = memo
@@ -196,6 +198,7 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
             if 400 <= code < 500 and code not in (401, 403, 429):
                 state["queue"].pop(0)
                 state["dropped"].append("%s (HTTP %d on page %d)" % (query or "the board", code, page))
+                state["refused"].append(query)
                 refusal = error
                 continue
             if fresh and (not state["worked"] or os.environ.get("KINGS_PROGRESS")):
@@ -239,8 +242,9 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         left_queries = state["queue"] + state["later"]
         result["resume"] = state
         result["missing"] = [t for t in asked_terms() if any(
-            q and (q == t or q.endswith(":" + t) or t in q.split(":")[-1].split(",")) for q in left_queries)]
-        if why in ("request limit", "time limit") and not state["dropped"]:
+            q and (q == t or q.endswith(":" + t) or t in q.split(":")[-1].split(",")) for q in
+            left_queries + state["refused"])]
+        if goes_on and why in ("request limit", "time limit") and not state["dropped"]:
             result["more"] = True
         what = "the board not read to the end" if list(queries) == [None] else \
             "%d of %d searches not read to the end" % (unread, len(queries))

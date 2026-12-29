@@ -75,7 +75,9 @@ def main():
     terms, chosen = common.terms_of_run(), common.countries()
     found = common.read("eures:%s" % ",".join(chosen), queries(terms, chosen), common.since_of_run(), page_of, convert,
                         gap=GAP, max_pages=MAX_PAGES, max_requests=MAX_REQUESTS, delay_days=DELAY_DAYS,
-                        newest_first=SORT == "MOST_RECENT")
+                        newest_first=SORT == "MOST_RECENT",
+                        # No published request limit, and robots.txt's 10 seconds are kept in every pass.
+                        goes_on=True)
     return common.output(found)
 
 

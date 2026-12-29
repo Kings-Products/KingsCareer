@@ -174,9 +174,10 @@ sweep.
   | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates). A board of thousands that lists newest first is read this way, never to the end (rule 6): [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 
   A script of the plugin that leaves searches unread also prints `"resume"` (where they stopped), `"missing"` (their
-  terms) and, when only its own requests or time ran out and the site refused nothing, `"more": true`: the runner
-  runs it again from `resume`, at most 3 more times and 1,200 s in all, keeping every job once and every `capped`.
-  An own script is never run again for this.
+  terms, refused ones included). A script whose site allows several passes in a row (EURES) also prints `"more": true`
+  when only its own requests or time ran out and the site refused nothing: the runner runs it again from `resume`, at
+  most 3 more times and 1,200 s in all, keeping every job once and every `capped`. No other script, and no own script,
+  is run again for this. `resume` reaches the sweeper only when every incomplete line of the source has one.
 
   When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs
   become cards, and the agent that sweeps the source this run is told to **continue from `resume`**,
@@ -200,7 +201,7 @@ sweep.
   the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
 - **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
   stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; the shipped script's own limit for `aggregator` lines, and 1,200 s for all its passes when it is gone on with; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
+- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; the shipped script's own limit for `aggregator` lines, and 1,200 s for all the passes of one that is gone on with; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.

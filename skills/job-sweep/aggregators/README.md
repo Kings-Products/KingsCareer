@@ -132,7 +132,7 @@ read the site instead.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The site searches the
   whole posting, so most results do not have the term in the title and are dropped by the sweep. A new posting takes up
   to 48 hours to reach the API; one that only now shows up keeps the day it was posted.
-- **Limits:** 60 requests a minute. Up to 3,000 recent jobs per term. 14 s for one day, 88 s for eight.
+- **Limits:** 60 requests a minute. Up to 3,000 recent jobs per term and 150 requests a run. 14 s for one day, 88 s for eight.
 - **Rules:** [terms](https://4dayweek.io/terms), "API and MCP". Credit 4dayweek.io, link to the job page there, and
   don't build a competing job board with the results.
 
@@ -156,7 +156,7 @@ read the site instead.
   [public API](https://remotefirstjobs.com/jobs-api) once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The free API gets jobs
   24 hours late; one that only now shows up keeps the day it was posted.
-- **Limits:** **500 jobs per term**, a ceiling of the free API. The site searches the whole posting, so a common word
+- **Limits:** **500 jobs per term**, a ceiling of the free API, and 100 requests a run. The site searches the whole posting, so a common word
   (`accountant`, `recruiter`) reaches 500 within a day: the sweep says so in its report (`capped`), and some jobs with
   the term in the title can be missed. Terms with symbols come back loose: a search for `C++` also returns postings
   that never say `C++`. 28 s.
@@ -169,7 +169,7 @@ read the site instead.
 - **How it is read:** [`arbeitnow.py`](arbeitnow.py) lists the [free API](https://www.arbeitnow.com/blog/job-board-api).
 - **Terms and dates:** the API has no search, so the script lists every job back to the date of your last sweep, and
   the sweep picks the ones with your terms in the title.
-- **Limits:** no published limit; the script waits 3 seconds between pages of 300. The site has a bot check that can
+- **Limits:** no published limit; the script waits 3 seconds between pages of 300, 40 pages at most. The site has a bot check that can
   refuse a run: nothing read means an error; refused partway, the sweep tries once more from that page, keeps what was
   read and says it is incomplete. 44 s for one day, 60 s for eight.
 - **Rules:** [terms](https://www.arbeitnow.com/terms), "API". Link back to Arbeitnow.com. The site licenses its
@@ -215,7 +215,7 @@ read the site instead.
   server](https://solides.com.br/lp/mcp-solides-vagas/) once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The search is loose,
   and titles are in Portuguese.
-- **Limits:** no published limit; 1.5 seconds between pages of 50, up to 1,000 recent jobs per term. 14 s for one
+- **Limits:** no published limit; 1.5 seconds between pages of 50, up to 1,000 recent jobs per term and 120 requests a run. 14 s for one
   day.
 - **Rules:** made by the site for AI assistants, with no login. No terms of use for the job portal were found beyond
   the company's own for its products, which say nothing about automated reading. Keep each link as it comes. Links with
@@ -242,7 +242,7 @@ read the site instead.
   searched on its own while the 45 requests reach every term; past that, one search covers them all. Titles are in
   each country's language: use it for the countries you choose.
 - **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 4,500 jobs
-  per term. A pass makes 45 requests at most; cut by that or by its time, it is gone on with, up to 3 more times and 20
+  per term. A pass makes 45 requests at most (180 in all); cut by that or by its time, it is gone on with, up to 3 more times and 20
   minutes in all. What is left after that is `incomplete`: an agent reads it, from where the script stopped. One day of
   `Krankenpfleger` with `country=DE`, about 2,370 jobs, takes two passes and 11 to 12 minutes.
 - **Rules:** [legal notice](https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European
@@ -267,7 +267,7 @@ read the site instead.
 - **How it is read:** [`jobicy.py`](jobicy.py) lists the [public API](https://jobicy.com/jobs-rss-feed) whole.
 - **Terms and dates:** no search: every job back to the date of your last sweep, and the sweep picks your terms. **The
   API keeps 7 days only**: sweep at least weekly.
-- **Limits:** 30 requests a second, and no more than one pass an hour; 2 seconds between pages of 100. 13 s for
+- **Limits:** 30 requests a second, and no more than one pass an hour; 2 seconds between pages of 100, 60 pages at most. 13 s for
   one day.
 - **Rules:** [terms](https://jobicy.com/terms-and-conditions), 4.7: the listings may be used in your own product.
   Credit Jobicy and keep its link.
