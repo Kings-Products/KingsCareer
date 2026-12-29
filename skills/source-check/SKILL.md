@@ -259,7 +259,7 @@ access: record it off (reason `to-investigate`, what failed in `notes`) or with 
 when only a browser reads it — never on through an API or a page without its script. A script that works
 but waits for approval counts as made: the source stays on. A source behind a
 login or a challenge has none. Many new sources → hand them in batches of ~20 to one agent each,
-with the contract, and wait for every batch before the run ends.
+with the contract; each one runs `check` only on the scripts of its own batch. Wait for every batch before the run ends.
 
 Cases met, so they aren't repeated:
 
