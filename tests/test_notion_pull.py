@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 from notion_support import OPP_ID, SRC_ID, ProfileCase, ms, rt, select, title, url
@@ -60,6 +62,46 @@ class SourcesPullTest(ProfileCase):
             index = json.load(f)
         self.assertEqual([i["id"] for i in index], ["s1"])
         self.assertEqual(index[0]["type"], "Board")
+
+    def script_in_the_mirror_after(self, change):
+        """What the next read returns when the script changes in the minute of the cached read (same edited time)."""
+        page = {"id": "11111111-2222-3333-4444-555555555555", "last_edited_time": "2026-12-01T00:00:00.000Z"}
+        body = ["old"]
+
+        def fake_api(path, method="GET", payload=None):
+            if method != "GET":
+                body[0] = "new"
+            return {"results": []}
+
+        with mock.patch.object(sources, "api", fake_api), mock.patch("sys.stdout"), \
+                mock.patch.object(sources, "ntn", lambda args, payload=None: body[0]):
+            self.assertEqual(sources.body_of(page), "old")
+            change(page["id"])
+            return sources.body_of(page)
+
+    def test_a_script_changed_in_the_same_minute_is_read_again(self):
+        file = os.path.join(self.tmp, "script.txt")
+        with open(file, "w") as f:
+            f.write("ats_list https://boards.greenhouse.io/alpha\n")
+        self.assertEqual(self.script_in_the_mirror_after(lambda id: sources.script_set(id, file)), "new")
+        shutil.rmtree(os.path.join(self.profile, "sources", ".cache"))
+        self.assertEqual(self.script_in_the_mirror_after(lambda id: sources.script_set(id.replace("-", ""), file)), "new")
+        shutil.rmtree(os.path.join(self.profile, "sources", ".cache"))
+        self.assertEqual(self.script_in_the_mirror_after(sources.script_clear), "new")
+
+    def test_a_failed_change_still_drops_the_cached_body(self):
+        def refused(id):
+            with mock.patch.object(sources, "drop_script", side_effect=RuntimeError("no")):
+                with self.assertRaises(RuntimeError):
+                    sources.script_clear(id)
+            self.assertEqual(os.listdir(os.path.join(self.profile, "sources", ".cache")), [])
+        self.script_in_the_mirror_after(refused)
+
+    def test_a_body_read_in_the_minute_of_its_edit_is_not_cached(self):
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z")
+        with mock.patch.object(sources, "ntn", side_effect=["old", "new"]):
+            read = [sources.body_of({"id": "s1", "last_edited_time": now}) for _ in range(2)]
+        self.assertEqual(read, ["old", "new"])
 
     def push_into_an_empty_database(self, answer):
         calls = []

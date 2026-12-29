@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -362,6 +363,32 @@ class LinkedinReaderTests(Base):
         first, second = [line.strip() for line in open(self.argv_log)]
         self.assertEqual(json.loads(first), {"old": 5})
         self.assertEqual(json.loads(second), {"remote": None})
+
+
+class InheritedResumeTests(Base):
+    """A scheduler may export its own KINGS_RESUME; a script only gets the runner's."""
+    CODE = ("import json, os\nseen = os.environ.get('KINGS_RESUME', 'none')\n"
+            "print(json.dumps({'total': 1, 'jobs': [{'title': seen, 'link': 'https://a.example/1'}]}))\n")
+
+    def seen(self, env):
+        with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, KINGS_RESUME="0"):
+            return sr.run_code(self.CODE, scratch, env(scratch) if env else None)[1][0]["title"]
+
+    def test_the_schedulers_value_never_reaches_a_script(self):
+        self.assertEqual(self.seen(lambda s: sr.script_env(s, None, None)), "none")
+        self.assertEqual(self.seen(None), "none")
+
+    def test_check_does_not_pass_it_either(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "script.py")
+            with open(path, "w") as f:
+                f.write(self.CODE)
+            done = subprocess.run([sys.executable, "-I", RUNNER, "check", path, "--terms", "none"], text=True,
+                                  capture_output=True, env=dict(os.environ, KINGS_RESUME="0"))
+        self.assertIn("none", done.stdout, done.stderr)
+
+    def test_the_runners_own_point_does(self):
+        self.assertEqual(self.seen(lambda s: sr.script_env(s, None, {"page": 3})), '{"page": 3}')
 
 
 class ListCompletenessTests(Base):

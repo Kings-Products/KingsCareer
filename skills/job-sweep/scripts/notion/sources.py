@@ -108,6 +108,16 @@ def rows():
         cursor = page["next_cursor"]
 
 
+def edited_just_now(page):
+    """last_edited_time only has minutes: a body read in the minute of its last edit may still change with no trace,
+    so it isn't cached."""
+    try:
+        edited = datetime.datetime.fromisoformat(page["last_edited_time"].replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return (datetime.datetime.now(datetime.timezone.utc) - edited).total_seconds() < 120
+
+
 def body_of(page):
     """Page body without the front matter, from cache when the page hasn't changed."""
     os.makedirs(path_of("cache"), exist_ok=True)
@@ -129,6 +139,8 @@ def body_of(page):
     if md.startswith("---"):
         md = md.split("\n---\n", 1)[1] if "\n---\n" in md else ""
     body = md.strip()
+    if edited_just_now(page):
+        return body
     with open(path, "w") as f:
         json.dump({"edited": page["last_edited_time"], "body": body}, f)
     return body
@@ -144,6 +156,18 @@ def keep_cached_body(page, edited_before):
         if cached["edited"] == edited_before:
             cached["edited"] = page["last_edited_time"]
             json.dump(cached, open(path, "w"))
+
+
+def forget_body(page_id):
+    """Drops the page's cached body after its script changed: last_edited_time only has minutes, so an edit in the
+    same minute as the cached read looks like no edit. The id may come with or without dashes."""
+    bare = page_id.replace("-", "")
+    dashed = "-".join((bare[:8], bare[8:12], bare[12:16], bare[16:20], bare[20:]))
+    for name in {page_id, bare, dashed}:
+        try:
+            os.remove(os.path.join(path_of("cache"), name + ".json"))
+        except FileNotFoundError:
+            pass
 
 
 def row_of(page, names, body=""):
@@ -286,8 +310,11 @@ def drop_script(page_id):
 
 
 def script_clear(page_id):
-    drop_script(page_id)
-    api(f"v1/pages/{page_id}", "PATCH", {"properties": schema("sources").payload("script", False)})
+    try:
+        drop_script(page_id)
+        api(f"v1/pages/{page_id}", "PATCH", {"properties": schema("sources").payload("script", False)})
+    finally:
+        forget_body(page_id)
     print(f"script removed from {page_id}")
 
 
@@ -295,14 +322,18 @@ def script_set(page_id, file):
     """Replaces the page's Script section with FILE, and ticks "Script"."""
     names = schema("sources")
     code = open(file, encoding="utf-8").read().strip()
-    drop_script(page_id)
     shell = all(line.strip().startswith("ats_list ") for line in code.splitlines() if line.strip())
     # A rich_text item holds at most 2000 characters
     chunks = [{"type": "text", "text": {"content": code[i:i + 2000]}} for i in range(0, len(code), 2000)]
-    api(f"v1/blocks/{page_id}/children", "PATCH", {"children": [
-        {"type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": names.text("script")}}]}},
-        {"type": "code", "code": {"language": "shell" if shell else "python", "rich_text": chunks}}]})
-    api(f"v1/pages/{page_id}", "PATCH", {"properties": names.payload("script", True)})
+    try:
+        drop_script(page_id)
+        api(f"v1/blocks/{page_id}/children", "PATCH", {"children": [
+            {"type": "heading_2",
+             "heading_2": {"rich_text": [{"type": "text", "text": {"content": names.text("script")}}]}},
+            {"type": "code", "code": {"language": "shell" if shell else "python", "rich_text": chunks}}]})
+        api(f"v1/pages/{page_id}", "PATCH", {"properties": names.payload("script", True)})
+    finally:
+        forget_body(page_id)
     print(f"script set on {page_id}")
 
 
