@@ -43,6 +43,7 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 | 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; `created` in each card; `held.tsv`, `not-recorded.tsv` |
 | 10b | File the rejected | `scripts/rejected.py collect <run>` | any pipeline | rows in the profile's `rejected.md`; `cards-rejected/` |
 | 11 | Report, record, hand off | the session | | SKILL §5 and §6 |
+| 12 | Source leads | `skills/source-check/scripts/company_leads.py <run>/cards` | a **Source queue** and **Check new sources after a sweep** `on` | a lead per new employer in the queue (SKILL §7) |
 
 Steps 5 to 10 are the **Notion** path: the scripts need the `notion` pipeline. With a **markdown**
 pipeline the same order holds with what the format has:

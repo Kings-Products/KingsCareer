@@ -55,7 +55,7 @@ class SweepOrder(unittest.TestCase):
         order = read("skills/job-sweep/pipeline-order.md")
         for script in set(re.findall(r"scripts/(?:notion/)?([a-z_]+\.py)", order)):
             with self.subTest(script=script):
-                self.assertTrue(list((ROOT / "skills/job-sweep/scripts").rglob(script)), script)
+                self.assertTrue(list((ROOT / "skills").rglob(script)), script)
 
     def test_nobody_calls_the_verifier_by_a_bare_role(self):
         for path in list((ROOT / "skills").rglob("*")) + list((ROOT / "agents").glob("*.md")) + list((ROOT / "schedules").glob("*.md")):

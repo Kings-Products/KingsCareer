@@ -84,6 +84,14 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Notion text pages (only when your texts and rules live in Notion: their ids in `notion.json` → `pages` → `texts`, `rules`; the plugin's hook copies them to `.cache/` before each flow; without them the flows read this folder's markdown files) | `none` |
 | Sweep resume command (continues a scheduled sweep the usage limit paused, from where it stopped; `none` → a stopped sweep can only run again) | `none` (e.g. `kings schedule resume job-sweep`) |
 
+## What runs after a sweep
+
+Each part is `off` until you turn it `on`.
+
+| Setting | Value |
+|---|---|
+| Check new sources after a sweep (the employers of the postings found go to the Source queue as leads, for `source-check` to validate; needs a Source queue) | `off` |
+
 ## How the plugin uses this profile
 
 ```
