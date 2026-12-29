@@ -78,7 +78,8 @@ script or agent; list them in the report as *LinkedIn paused* and sweep the rest
 warning stops its LinkedIn sources, and this skill writes the pause.
 
 **The window (SINCE).** A new run asks for it, with the date of the previous run (8 days ago when there is
-none, unless the run's own instructions say otherwise): `python3 -I scripts/target_rule.py since <date>`, with
+none, unless the run's own instructions say otherwise). Make the run folder first (§5; a scratch folder when the
+profile has no reports folder): `python3 -I scripts/target_rule.py since <run> <date>`, with
 `linkedin` after it in a LinkedIn-only scheduled sweep. What it prints is SINCE for every step. It is the date
 given, except after a change of the targeting or of the search terms: then it goes back the profile's Freshness, so
 open roles of the new search are found, and **every source is due** in this run. The sources read with the user's
@@ -329,6 +330,7 @@ For you to decide: <n>      (one line each, with the doubt: stack mix, eligibili
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
 Dropped by their description: <n> (no target term; the sum of script_cards.py, every `check` and the briefers' `not-target`; only with Check-the-description terms)
+Not read back: <name> — say "sweep only <name> since <SINCE>" (only when the search changed)
 Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
@@ -363,7 +365,12 @@ recorded in the **Opportunities** table (never a card still `check_description: 
 memory, and the next run's dedupe. In a `notion` pipeline the record is the opportunity page
 (`opportunity-log`, opportunity-only), as the profile's rules say what to record.
 
-**Close the window.** After the report, `python3 -I scripts/target_rule.py swept` (`swept linkedin` in a
+**A look-back that missed a source.** When SINCE went back because the search changed and a source was not read
+(down, blocked, needs login), the report says so: `Not read back: <name> — say "sweep only <name> since <SINCE>"`.
+The run still counts as swept, so no later run goes back that far by itself; that request reads it with the wide
+window.
+
+**Close the window.** After the report, `python3 -I scripts/target_rule.py swept <run>` (`swept <run> linkedin` in a
 LinkedIn-only scheduled sweep), only at the end of a run that went through every source due (one that failed or was
 blocked counts): not after a partial run ("only <name>"), one the user stopped, or one where a LinkedIn pause kept
 sources out. Without it the next run looks back again.
