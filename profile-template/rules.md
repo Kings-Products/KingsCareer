@@ -49,12 +49,14 @@ after it, another.
 | Summary language (the cards' overview and restriction lines) | e.g. `English` |
 | Country aliases (spellings folded into one Country option) | e.g. `USA, US -> United States; UK -> United Kingdom` |
 
+In a Notion pipeline, a target title found on a company's own site is read even with an excluded word ("ICU Nurse,
+Management Team"): whoever reads the posting decides. Job boards bring far more titles, so there the word alone drops it.
+
 With **Check-the-description terms**:
 
 - It costs: each marked posting is read, and one the script can't settle takes one briefer. There is no cap.
 - A word used in other jobs too (`mobile`: "Mobile Crane Operator") brings them in to be read. Put what tells them
-  apart in **Excluded title words** (`crane`, `mechanic`); what that drops is listed in the run's
-  `scripts/check-dropped-titles.tsv`.
+  apart in **Excluded title words** (`crane`, `mechanic`); the run keeps a list of what that drops.
 - The sweep searches those words after your main terms. A large board is searched by one term only.
 - Adding or changing the row calls for deleting the `not-target` rows of `rejected.md`, as a change of Target terms does.
 

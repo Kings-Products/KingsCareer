@@ -74,7 +74,8 @@ def any_term(terms, text, flags=re.I):
 
 
 def _terms(value):
-    return [t.strip().strip("`") for t in re.split(r"[,;·]", value or "") if t.strip().strip("`")]
+    # A dash alone ("-", "—") is an empty cell, not a term.
+    return [t.strip().strip("`") for t in re.split(r"[,;·]", value or "") if re.search(r"\w", t)]
 
 
 def read_rows(path):
@@ -149,6 +150,9 @@ class Target:
             return False
         return not self._contradicts(role)
 
+    def excluded(self, title):
+        return any_term(self.exclude + self.exclude_title, title)
+
     def has_check_word(self, title):
         """A title whose description would have to name the target (only when target terms are set)."""
         return bool(self.include) and any_term(self.check, title) and not self.has_target_term(title)
@@ -179,13 +183,13 @@ class Target:
         if any(term_rx(term, 0).search(role) and not any_term(companions, role)
                for term, companions in self.ambiguous.items()):
             return True
-        return any_term(self.exclude + self.exclude_title, role)
+        return self.excluded(role)
 
     def country(self, name):
         return self.aliases.get(name.strip(), name.strip())
 
 
-WARNED = set()
+WARNED, REMOVED = set(), set()
 
 
 def load():
@@ -197,9 +201,22 @@ def load():
                                                   ("excluded terms", "exclude")) if key not in rows]
     if "include" not in rows and path not in WARNED:
         WARNED.add(path)
-        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). No title is "
-              "filtered until you write there the words of the job you want; nothing else is stopped.", file=sys.stderr)
+        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). No title "
+              "has to match the job you want until Target terms says its words.", file=sys.stderr)
+    if path not in REMOVED and has_removed_row(path):
+        REMOVED.add(path)
+        print(f"warning: {path} has the row Development roles only, which is no longer read. Write the titles you "
+              "don't want in Excluded title words.", file=sys.stderr)
     return Target(rows)
+
+
+def has_removed_row(path):
+    """The row that turned on a built-in list of titles, in a profile written for an earlier version."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(re.search(r"^\|\s*Development roles only[^|]*\|[\s`]*yes\b", f.read(), re.I | re.M))
+    except OSError:
+        return False
 
 
 def filter_results(results, target):

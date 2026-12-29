@@ -29,6 +29,18 @@ class FoldCards(ProfileCase):
         self.assertEqual(self.fold(a={"title": "iOS Developer", "local": "Lisbon"}, b={"title": "iOS Developer", "local": "Jakarta"}),
                          ["a.json", "b.json"])
 
+    def test_a_marked_card_folded_with_a_decided_one_is_on_target(self):
+        self.fold(a={"title": "Acme → Registered Nurse", "local": "Leeds", "check_description": True, "description": "General ward"},
+                  b={"title": "Acme → Registered Nurse", "local": "York", "check_description": False, "description": "Intensive care"})
+        with open(os.path.join(self.tmp, "run-2026-12-24", "cards", "a.json")) as f:
+            self.assertIs(json.load(f)["check_description"], False)
+
+    def test_marked_cards_with_different_texts_do_not_fold(self):
+        card = {"title": "Acme → Registered Nurse", "check_description": True}
+        self.assertEqual(self.fold(a={**card, "local": "Leeds", "description": "General ward"},
+                                   b={**card, "local": "York", "description": "Intensive care"},
+                                   c={**card, "local": "Bath", "description": "General  ward"}), ["a.json", "b.json"])
+
     def test_a_card_that_names_no_company_is_not_a_known_page(self):
         page = {"id": "p", "title": "iOS Developer", "ckey": "", "local": "", "country": "Brazil", "created": "2026-12-24"}
         self.assertEqual(self.fold([page], a={"title": "iOS Developer"}), ["a.json"])
