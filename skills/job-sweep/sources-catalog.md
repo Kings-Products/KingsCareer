@@ -1,9 +1,11 @@
 # Sources catalog
 
-The one job source the plugin ships is **LinkedIn**, with its instructions and its script. Every other source
+The job source the plugin sets up is **LinkedIn**, with its instructions and its script. Every other source
 (aggregators, job sites, talent platforms, company boards, people's lists) is the user's own: they add it to their
 sources page with `source-check` (one source) or `source-discovery` (companies found through recruiters), which
 find the cheapest way to read it and record the method.
+
+Some public job aggregators come with a ready script, which reads nothing until the user adds it: [aggregators/](aggregators/README.md).
 
 `{query}` is a search term from the profile, `{location}` a location term. Each entry: **access** (how the
 sweeper reads it), **login**, **cost**, **open check** (how to be sure a role is still open) and **notes**.

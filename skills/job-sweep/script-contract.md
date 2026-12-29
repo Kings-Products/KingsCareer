@@ -7,7 +7,7 @@ the plugin's default contract: `source-check` writes scripts to it (§4b) and `j
 contract and runner instead — the index's **Scripted sources** setting says which; the output shape
 below is what the sweep expects either way.
 
-## Four forms
+## Five forms
 
 - **Platform board** — one line per board, `ats_list <board URL>`: the shared reader
   [`scripts/ats_list.py`](scripts/ats_list.py) reads the common ATS boards (Greenhouse, Lever, Ashby,
@@ -25,6 +25,14 @@ below is what the sweep expects either way.
   does not start at all while the pause holds today's date. A connection failure or a 5xx that lasts is only
   `"incomplete"`: no pause is written. A paused source is not swept by an agent that day either. Its default
   time limit is 600 s, not 180: a broad term can reach 100 pages.
+- **Aggregator of the plugin** — one line, `aggregator <slug>`: a job site the plugin ships a script for
+  ([`aggregators/`](aggregators/README.md), one `<slug>.py` each), run with the runner's terms, `KINGS_SINCE` and
+  progress file, under that script's own time limit. Only a slug with a file in that folder is accepted; anything
+  else on the line is an error and nothing runs. It is the plugin's code: no approval, and a plugin update reaches
+  the source by itself. Its health is followed like an own script's (blank count and probe included), except that
+  it **never enters the repair queue**: the user's repair can't rewrite a file of the plugin. A failed or suspect
+  one is marked `plugin_script` in the results, is read by an agent that run, and needs a newer plugin when it
+  goes on failing.
 - **Own script** — a Python 3 program (3.9+), **standard library only** (`json`, `re`, `html`,
   `urllib`, `subprocess` for `curl` when a site needs the system trust store), run as
   `python3 -I script.py` with no arguments, in a scratch folder. It prints ONE JSON object to stdout:
@@ -181,7 +189,7 @@ sweep.
   the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
 - **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
   stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
+- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; the shipped script's own limit for `aggregator` lines; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.
@@ -196,7 +204,7 @@ refused and no exit code changes. **Later it will refuse**: `check` and `approve
 the script, `pending` will list it as `not generic` and `run` will say why it is still waiting (a script already
 approved keeps running). `lint --scripts DIR --terms "<terms>"` reads the whole folder, with no network and
 without running anything, and exits 1 when it finds any: fix your scripts with it before then. The readers'
-lines (`ats_list`, `linkedin_jobs`) are settings and are not checked.
+lines (`ats_list`, `linkedin_jobs`, `aggregator`) are settings and are not checked.
 
 It knows the terms given with `--terms` (not ordinary words such as `data` or `product`, outside a request key)
 and a few common job words, so a pass is no proof: a numeric category id or a word outside them goes through. For a false alarm, say why in a comment on the flagged line or the line

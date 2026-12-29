@@ -12,9 +12,10 @@ profile index names it):
                         this file), or a Python 3 program (standard library only, or Playwright when the
                         page has no call to replay)
 
-A script that is only `ats_list <URL>` lines, or only `linkedin_jobs [location=<text>] [mode=<remote|hybrid|on-site|any>]`
-lines (the plugin's LinkedIn reader, linkedin_jobs.py), runs the plugin's own reader and needs no approval (`set`,
-`check`, `show` and `approve` all use the same test, `own_reader`; `approve` never records such a script). Any other
+A script that is only `ats_list <URL>` lines, only `linkedin_jobs [location=<text>] [mode=<remote|hybrid|on-site|any>]`
+lines (the plugin's LinkedIn reader, linkedin_jobs.py) or only `aggregator <slug>` lines (a job site the plugin ships a
+script for, ../aggregators/<slug>.py), runs the plugin's own code and needs no approval (`set`, `check`, `show` and
+`approve` all use the same test, `own_reader`; `approve` never records such a script). Any other
 script is code, and `run` executes it only when its exact content (SHA-256) was approved by the user:
 approvals live in a file OUTSIDE the scripts folder (--approvals FILE, default script-approvals.json beside
 the scripts folder), because a pull rewrites that folder. A new or changed script is reported as
@@ -128,6 +129,7 @@ import generic_check  # noqa: E402
 from link_keys import is_tracking  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
+AGGREGATORS = os.path.join(os.path.dirname(HERE), "aggregators")
 SCRIPT_TIMEOUT = 180
 LINKEDIN_TIMEOUT = 600  # a broad term can reach 100 pages (one every ~3 s), which is more than 180 s
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
@@ -243,10 +245,40 @@ def read_progress(scratch):
     return list(jobs.values()), resume
 
 
+class UnknownAggregator(ValueError):
+    pass
+
+
+def aggregator_lines(code):
+    """What each line names in a script made only of `aggregator <slug>` lines; None when it is any other code."""
+    lines = [line.strip() for line in code.splitlines() if line.strip() and not line.strip().startswith("#")]
+    if not lines or not all(line.split(None, 1)[0] == "aggregator" for line in lines):
+        return None
+    return [line[len("aggregator"):].strip() for line in lines]
+
+
+def aggregators(code):
+    """The slugs of such a script, each one a script of the plugin's aggregators folder; None when it is any other
+    code. Raises UnknownAggregator for anything else on a line, so only the plugin's own files are ever run."""
+    slugs = aggregator_lines(code)
+    if slugs is None:
+        return None
+    shipped = sorted(name[:-3] for name in os.listdir(AGGREGATORS) if name.endswith(".py"))
+    for slug in slugs:
+        if slug not in shipped:
+            raise UnknownAggregator("unknown aggregator '%s': this version of the plugin ships %s; update the plugin "
+                                    "or fix the line" % (slug[:80], ", ".join(shipped)))
+    return slugs
+
+
+def aggregator_path(slug):
+    return os.path.join(AGGREGATORS, slug + ".py")
+
+
 def most_time(code):
     """The seconds the whole script may take: the limit is per line."""
     try:
-        return time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or [code])
+        return time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or aggregators(code) or [code])
     except ValueError:
         return SCRIPT_TIMEOUT  # a malformed line: run_one says what is wrong with it
 
@@ -259,6 +291,13 @@ def time_limit(code):
     if m:
         return min(int(m.group(1)), MAX_SCRIPT_TIMEOUT)
     try:
+        slugs = aggregators(code)
+        if slugs:
+            limits = []
+            for slug in slugs:
+                with open(aggregator_path(slug), encoding="utf-8") as f:
+                    limits.append(time_limit(f.read()))
+            return max(limits)
         return LINKEDIN_TIMEOUT if linkedin_reads(code) is not None else SCRIPT_TIMEOUT
     except ValueError:
         return SCRIPT_TIMEOUT
@@ -303,9 +342,9 @@ def linkedin_reads(code):
 
 
 def own_reader(code):
-    """True when the script is only `ats_list` lines or only `linkedin_jobs` lines (the plugin's own readers, which
-    need no approval); False for any other code. Raises ValueError for an invalid line of either form."""
-    return ats_boards(code) is not None or linkedin_reads(code) is not None
+    """True when the script is only `ats_list`, only `linkedin_jobs` or only `aggregator` lines (the plugin's own code,
+    which needs no approval); False for any other code. Raises ValueError for an invalid line of any of them."""
+    return ats_boards(code) is not None or linkedin_reads(code) is not None or aggregators(code) is not None
 
 
 def not_generic(code, terms="", url=""):
@@ -345,7 +384,7 @@ def load_approvals(path):
         ok = False
     if not ok:
         raise ApprovalsError("%s is corrupt: no script will run until it is fixed or removed "
-                             "(removing it makes every script that is not only ats_list or linkedin_jobs lines pending again)" % path)
+                             "(removing it makes every script that is not only ats_list, linkedin_jobs or aggregator lines pending again)" % path)
     return entries
 
 
@@ -371,7 +410,9 @@ def read_script(scripts, source_id):
 
 
 def approval_state(code, entry):
-    """'trusted' (the plugin's reader, or the approved content), 'new' (never approved) or 'changed'."""
+    """'trusted' (the plugin's own code, or the approved content), 'new' (never approved) or 'changed'."""
+    if aggregator_lines(code) is not None:
+        return "trusted"  # an unknown slug too: run_code refuses it before anything runs
     try:
         if own_reader(code):
             return "trusted"
@@ -383,7 +424,7 @@ def approval_state(code, entry):
 
 
 def run_code(code, scratch, env=None, terms=""):
-    """Runs one script's code (ats_list or linkedin_jobs lines, or a Python program); returns (total, jobs, incomplete,
+    """Runs one script's code (ats_list, linkedin_jobs or aggregator lines, or a Python program); returns (total, jobs, incomplete,
     paused) or raises. The caller has already checked that the code may run. `incomplete` says why the list is not
     the whole board; `paused` says that LinkedIn refused or is paused today: nothing else of the source is read."""
     limit = time_limit(code)
@@ -392,7 +433,7 @@ def run_code(code, scratch, env=None, terms=""):
         env["KINGS_TERMS"] = terms
     else:
         env.setdefault("KINGS_TERMS", terms)
-    boards, reads = ats_boards(code), linkedin_reads(code)
+    boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregators(code)
     incomplete, paused = [], []
     if reads is not None:
         outputs = []
@@ -409,6 +450,9 @@ def run_code(code, scratch, env=None, terms=""):
         outputs = [subprocess.run([sys.executable, "-I", ATS_LIST, url, *extra],
                                   capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
                    for url in boards]
+    elif shipped is not None:
+        outputs = [subprocess.run([sys.executable, "-I", aggregator_path(slug)], capture_output=True, text=True,
+                                  cwd=scratch, timeout=limit, env=env).stdout for slug in shipped]
     else:
         path = os.path.join(scratch, "script.py")
         with open(path, "w", encoding="utf-8") as f:
@@ -458,6 +502,8 @@ def run_one(source, code, terms, since, known, earlier=None):
                 result["paused"] = paused
         except subprocess.TimeoutExpired:
             result["error"] = "timed out after %ss" % time_limit(code)
+        except UnknownAggregator as e:
+            result["error"] = str(e)[:300]
         except (ValueError, KeyError, TypeError) as e:
             result["error"] = ("bad output: %s" % e)[:300]
         if "error" in result:
@@ -737,10 +783,10 @@ def zero_entry(last, proof, today):
 
 
 def own_script(code):
-    """True for code of its own. The plugin's readers filter the titles themselves and report their own errors, so
-    an empty list of theirs says nothing."""
+    """True for a script that lists every job it gets: code of its own, or an aggregator's. The plugin's readers filter
+    the titles themselves and report their own errors, so an empty list of theirs says nothing."""
     try:
-        return not own_reader(code)
+        return ats_boards(code) is None and linkedin_reads(code) is None
     except ValueError:
         return False
 
@@ -816,8 +862,9 @@ def blank_entry(result, last, opts, today):
     return entry, False
 
 
-def update_health(results, opts, own=()):
-    """Marks the suspects, keeps each source's last good total, and fills the repair queue."""
+def update_health(results, opts, own=(), shipped=()):
+    """Marks the suspects, keeps each source's last good total, and fills the repair queue. `shipped` are the sources
+    read by the plugin's aggregator scripts: the user's repair can't rewrite those, so they are never queued."""
     today = datetime.date.today().isoformat()
     health = load_json(opts.health, {})
     queued = 0
@@ -844,6 +891,13 @@ def update_health(results, opts, own=()):
                 if "proof" not in entry and "incomplete" not in r:
                     r["unconfirmed"] = True
             health[r["id"]] = entry
+        if r["id"] in shipped:
+            if problem:
+                r["plugin_script"] = True
+            for done in queued_files(opts.repair, r["id"]) if opts.repair else []:
+                if os.path.exists(done):
+                    os.remove(done)  # left by a script of the user's own that this source had before
+            continue
         if not opts.repair:
             continue
         path = os.path.join(opts.repair, r["id"] + ".json")
@@ -1035,7 +1089,7 @@ def run(opts):
         group = [s for s in due if bool(USES_PLAYWRIGHT.search(codes[s["id"]])) == rendering]
         if group:
             by_site(group, host, workers, look_again)
-    update_health(results, opts, own)
+    update_health(results, opts, own, {s["id"] for s in everyone if aggregator_lines(codes[s["id"]]) is not None})
     save_json(os.path.join(opts.out, "script-results.json"), results)
     finished.remove()
 
@@ -1086,6 +1140,8 @@ def run(opts):
         print("  %s: %s — %s%s" % ("FAILED" if "error" in r else "SUSPECT", r["name"], r.get("error") or r["suspect"],
                                    " (%d jobs read, resume at %s)" % (len(part["read"]), json.dumps(part["resume"]))
                                    if part else ""))
+        if r.get("plugin_script"):
+            print("    a script of the plugin, not queued for repair: if it goes on failing, update the plugin")
     sys.stdout.flush()  # `wait` prints the log as soon as the run says it finished
     progress.finish()
 
@@ -1165,7 +1221,7 @@ def check(opts):
         print("WARNING: incomplete list — %s" % incomplete)
     if paused:
         print("WARNING: LinkedIn paused — %s" % paused)
-    elif own_code and not jobs and total != 0:
+    elif own_script(code) and not jobs and total != 0:
         print("WARNING: no job listed, and the board is not said to be empty: a broken script looks like this; "
               "try terms that have openings")
     for j in (matched or jobs)[:5]:
@@ -1211,7 +1267,7 @@ def show(opts):
     state = approval_state(code, entry)
     if state == "trusted":
         state = "approved on %s" % entry["date"] if entry and entry["sha256"] == digest(code) \
-            else "only ats_list or linkedin_jobs lines, needs no approval"
+            else "only ats_list, linkedin_jobs or aggregator lines, needs no approval"
     print("# %s: %s, sha256 %s" % (opts.id, state, digest(code)))
     if state == "changed":
         print("# changed since it was approved on %s; diff against that content:" % entry["date"])
