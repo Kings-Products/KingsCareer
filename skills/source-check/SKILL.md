@@ -52,7 +52,7 @@ the user asks for it again or the reason may have changed (the site was down, a 
 ## 3. Validate — in parallel
 
 One `source-validator` agent per source (Sonnet), all in the same turn, with `SOURCE`, `TERMS`
-(from the sources page), `OUT` (a scratch file per source), `LANG` (the profile's), `PLAYWRIGHT: off` when the
+(from the sources page), `FIELD` (the index's `Target roles`), `OUT` (a scratch file per source), `LANG` (the profile's), `PLAYWRIGHT: off` when the
 index turns it off and, unless its **Reverse API engineering** setting is `off`, `REVERSE_API` (the full path of
 [reverse-api.md](reverse-api.md) and the index's **Reverse API cost limit**; empty is `none`). Agents
 that open the browser each use their own tab; before the batch, open an **anchor tab**
@@ -122,7 +122,7 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
 2. **Validate.** Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
    validators in batches of ~20 leads each (`LEADS`), then the browser pass only for the leads that pass
    left as `needs-browser`, one `SOURCE` per validator, **up to 4 at a time**, each in its own tab.
-   With ~20 or fewer, one validator per lead as a `SOURCE`, the same 4 at a time. The prompt names the
+   With ~20 or fewer, one validator per lead as a `SOURCE`, the same 4 at a time. The prompt gives `FIELD` and names the
    results folder: **the validator writes `<queue>/results/<lead file name>` itself, as soon as each lead
    ends**, with the entry (§4) and `wants_script` (true when the source goes **on** through an API, a feed
    or a page, §4b). When a validator returns, check that the files exist; its message is never the

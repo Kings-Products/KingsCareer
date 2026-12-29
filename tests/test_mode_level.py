@@ -111,6 +111,40 @@ class ModeLevel(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotIn("level", self.one(title="Teacher", description=text))
 
+    def test_an_architect_is_a_level_only_next_to_software_words(self):
+        for title in ("Software Architect", "Solutions Architect", "iOS Architect", "Arquiteto de Software",
+                      "Arquiteta de Soluções", "Senior Cloud Architect"):
+            with self.subTest(title=title):
+                self.assertEqual(self.one(title=title).get("level"), "staff-lead")
+        for title in ("Landscape Architect", "Arquiteta de Interiores", "Project Architect"):
+            with self.subTest(title=title):
+                job = self.one(title=title)
+                self.assertNotIn("level", job)
+                self.assertTrue(job["hint"]["level"])
+        self.assertEqual(self.one(title="Senior Architect")["level"], "senior")
+
+    def test_a_level_word_that_names_something_else(self):
+        for title in ("Junior High School Teacher", "Jr. High Math Teacher", "Pharmacist - Mid Shift",
+                      "Mid-Shift Supervisor", "Mid-Market Account Executive", "Mid-Wife"):
+            with self.subTest(title=title):
+                self.assertNotIn("level", self.one(title=title))
+        for title in ("Mid iOS Developer", "Mid-level Engineer"):
+            with self.subTest(title=title):
+                self.assertEqual(self.one(title=title)["level"], "mid")
+
+    def test_a_companys_history_is_not_a_requirement(self):
+        for text in ("We have 10+ years of history", "With 12+ years of rich history, we keep growing",
+                     "A clinic with 15+ years in business.", "Founded 10+ years ago", "Temos 8+ anos de história"):
+            with self.subTest(text=text):
+                self.assertNotIn("level", self.one(title="Teacher", description=text))
+        for text in ("10+ years of experience", "10+ years in nursing", "5+ years of History teaching",
+                     "6+ years of operations work"):
+            with self.subTest(text=text):
+                self.assertEqual(self.one(title="Teacher", description=text).get("level"), "senior")
+
+    def test_the_ages_of_the_people_served_are_not_experience(self):
+        self.assertNotIn("level", self.one(title="Teacher", description="Experience with children aged 3-5 years"))
+
     def test_years_asked_of_any_profession(self):
         texts = {"5+ years of experience": "senior", "3 years' experience": "mid",
                  "Mínimo 5 anos de experiência": "senior", "Experience: 4+ years": "mid",

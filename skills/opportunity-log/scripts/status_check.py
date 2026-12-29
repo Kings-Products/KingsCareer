@@ -50,6 +50,7 @@ for folder in (os.path.join(HERE, "..", "..", "job-sweep", "scripts", "notion"),
         sys.path.append(folder)
 import linkedin_pause  # noqa: E402
 from career_profile_path import profile_dir  # noqa: E402
+from link_keys import DEVELOPER, RUNGS  # noqa: E402
 
 UA = "Mozilla/5.0 (compatible; kings-career-status-check)"
 # Full sentences about this job: they close a record even when the role's title is still on the page.
@@ -75,7 +76,7 @@ CLOSED_PHRASES = STRONG_PHRASES + LOOSE_PHRASES
 GENERIC_PHRASES = {"has expired", "no longer available", "no longer open", "no longer active", "page you are looking for"}
 CHALLENGE = ["just a moment", "cf-chl", "attention required", "enable javascript and cookies", "captcha",
              "access denied", "verify you are human", "checking your browser"]
-STOP_WORDS = set("the and for with senior sr jr lead staff principal engineer developer software mobile remote "
+STOP_WORDS = set("the and for with senior sr jr engineer developer software mobile remote "
                  "full time of a an at in".split())
 POST_ONLY = re.compile(r"linkedin\.com/(?:posts/|feed/update/|pulse/)", re.I)
 THROTTLE = {"linkedin": 2.0}
@@ -151,7 +152,8 @@ def title_in(title, text, strict=False):
         return True
     if strict:
         return False
-    words = [w for w in re.findall(r"[a-z0-9+#.]{3,}", role) if w not in STOP_WORDS] or re.findall(r"[a-z0-9]{3,}", role)
+    stop = STOP_WORDS | RUNGS if DEVELOPER.search(role) else STOP_WORDS
+    words = [w for w in re.findall(r"[a-z0-9+#.]{3,}", role) if w not in stop] or re.findall(r"[a-z0-9]{3,}", role)
     return bool(words) and sum(has_word(text, w) for w in words) / len(words) >= 0.7
 
 

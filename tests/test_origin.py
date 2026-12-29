@@ -97,6 +97,12 @@ class FindTest(unittest.TestCase):
         self.assertEqual(got["status"], "direct")
 
 
+class NamesRoleTest(unittest.TestCase):
+    def test_a_role_of_one_rung_word_is_not_any_page(self):
+        self.assertFalse(origin.names_role("Acme → Principal", "https://acme.example.com/p/1", "<title>Cook</title>"))
+        self.assertTrue(origin.names_role("Acme → Principal", "https://acme.example.com/p/1", "<h1>Principal</h1>"))
+
+
 class CompanyBoardTest(unittest.TestCase):
     def board(self, jobs):
         return web({"https://api.ashbyhq.com/posting-api/job-board/zopa": json.dumps({"jobs": [

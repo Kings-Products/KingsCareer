@@ -13,9 +13,9 @@ Mode — hybrid wording wins (hybrid / híbrido / "N days a week in the office")
 `hint.mode` for the agent that reads the card.
 Level — from the title first (a range that reaches senior, "mid/senior", counts as `senior`), then from
 the years asked (5+ `senior`, 3–4 `mid`, up to 2 `junior`); "Engineer I / II / III", and a roman numeral closing
-any title ("Nurse II"), → junior / mid / senior. "staff", "principal", "lead" and "regular" are a level only in a
-developer ladder title ("Staff Engineer", "Tech Lead"); elsewhere ("Staff Nurse", "Lead Teacher") the level is
-left empty, with the snippet in `hint.level`.
+any title ("Nurse II"), → junior / mid / senior. "staff", "principal", "lead", "architect" and "regular" are a level only in a
+developer ladder title ("Staff Engineer", "Software Architect"); elsewhere ("Staff Nurse", "Landscape Architect") the
+level is left empty, with the snippet in `hint.level`.
 
 A job that already has `mode` or `level` keeps it. Writes in place; --dry-run only prints the counts.
 Python 3.9+, standard library only.
@@ -29,6 +29,9 @@ import os
 import re
 import sys
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from link_keys import DEVELOPER  # noqa: E402
+
 HYBRID = re.compile(r"\bhybrid\b|h[íi]brid[oa]s?\b|\b(?:\d|two|three|four)\s*(?:days?|dias|días)\s*(?:a|per|por|each)?\s*"
                     r"(?:week|semana)\b[^.]{0,40}\b(?:office|onsite|on-site|escrit[óo]rio|oficina)", re.I)
 ONSITE = re.compile(r"\bon[- ]?site\b|\bpresencial\b|\bin[- ]office\b|\bin[- ]person\b|\bsur site\b|"
@@ -38,13 +41,9 @@ REMOTE = re.compile(r"\bremote\b|\bremot[oa]\b|\bwork from home\b|\bwfh\b|\btele
 
 SENIOR_RANGE = re.compile(r"\b(?:mid|pleno|semi[- ]?senior|regular)\s*[/&-]\s*(?:senior|s[êe]nior|sr)\b", re.I)
 # Words that are a rung of a developer ladder and part of the job's name elsewhere.
-AMBIGUOUS = re.compile(r"\b(?:staff|principal|lead|regular)\b", re.I)
-DEVELOPER = re.compile(r"\b(?:engineer|developer|architect|programmer|sde|sre|devops|dev|engenheir[oa]|desenvolvedora?|"
-                       r"desarrolladora?|ingenier[oa]|arquitet[oa])\b|"
-                       r"\b(?:tech|technical|team|squad|chapter|engineering|software|ios|android|mobile|back[- ]?end|"
-                       r"front[- ]?end|full[- ]?stack)\s+lead\b", re.I)
+AMBIGUOUS = re.compile(r"\b(?:staff|principal|lead|regular|architect|arquitet[oa])\b", re.I)
 LADDER = [
-    ("staff-lead", re.compile(r"\b(?:staff|principal|lead)\b", re.I)),
+    ("staff-lead", re.compile(r"\b(?:staff|principal|lead|architect|arquitet[oa])\b", re.I)),
     ("mid", re.compile(r"\bregular\b", re.I)),
 ]
 # Upper case only, at the end of the title or of its first part. "Title I" or "Class II" name something else.
@@ -52,12 +51,12 @@ NUMERAL = re.compile(r"(?<!\w)(?<![Gg]rade )(?<![Cc]lass )(?<![Tt]itle )(?<![Tt]
                      r"(III|II|I)(?=\s*(?:$|[(,|]|[-–—]\s))")
 NUMERALS = {"I": "junior", "II": "mid", "III": "senior"}
 LEVELS = [
-    ("staff-lead", re.compile(r"\b(?:l[íi]der|architect|arquitet[oa])\b", re.I)),
+    ("staff-lead", re.compile(r"\bl[íi]der\b", re.I)),
     ("senior", re.compile(r"\b(?:(?:senior|s[êe]nior|sr\.?)(?![- ]+(?:high school|care|living)\b)|"
                           r"(?:engineer|developer|sde)\s*(?:iii|3))\b", re.I)),
-    ("mid", re.compile(r"\b(?:mid(?:[- ]level)?|pleno|semi[- ]?senior|ssr|intermediate|"
+    ("mid", re.compile(r"\b(?:mid(?![- ]*(?:shift|market|wife)\b)(?:[- ]level)?|pleno|semi[- ]?senior|ssr|intermediate|"
                        r"(?:engineer|developer|sde)\s*(?:ii|2))\b", re.I)),
-    ("junior", re.compile(r"\b(?:junior|j[úu]nior|jr\.?|intern|internship|est[áa]gi[oa]|trainee|entry[- ]level|"
+    ("junior", re.compile(r"\b(?:(?:junior|j[úu]nior|jr\.?)(?![-. ]+high\b)|intern|internship|est[áa]gi[oa]|trainee|entry[- ]level|"
                           r"(?:engineer|developer|sde)\s*(?:i|1))\b", re.I)),
 ]
 YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years?|yrs|anos|años|ans|jahre)", re.I)
@@ -67,6 +66,10 @@ REQUIRED_BEFORE = re.compile(r"(?:\bat least|\bminimum(?: of)?|\bm[íi]nimo(?: d
 REQUIRED_NUMBER = re.compile(r"\+|\d\s*[-–]\s*\d")
 AGE_BEFORE = re.compile(r"\b(?:age[ds]?(?!\s+care)|idade|edad)\b.{0,15}$", re.I)
 AGE_AFTER = re.compile(r"^\W*(?:of age|old\b|de idade|de edad|alt\b)", re.I)
+# "of history teaching" stays a requirement: the phrase has to end there or go on about the company.
+HISTORY_AFTER = re.compile(r"^\W*(?:(?:of (?:(?:rich|proud|successful|company) )?(?:history|tradition|heritage|excellence)|"
+                           r"de (?:hist[óo]ria|historia|tradi[çc][ãa]o|trayectoria))(?=\s*(?:$|[,:)(]|(?:and|in the|of|behind|e|y)\b))|"
+                           r"in (?:business|operation)\b|ago\b)", re.I)
 
 
 def snippets(rx, text, limit=3):
@@ -115,7 +118,8 @@ def years_asked(text):
     for sentence in re.split(r"[.!?;•]\s|\n", text):
         for m in YEARS.finditer(sentence):
             before, after = sentence[:m.start()], sentence[m.end():]
-            if int(m.group(1)) > 20 or AGE_BEFORE.search(before) or AGE_AFTER.search(after):
+            if int(m.group(1)) > 20 or AGE_BEFORE.search(before) or AGE_AFTER.search(after) \
+                    or HISTORY_AFTER.search(after):
                 continue
             if REQUIRED_NUMBER.search(m.group(0)) or REQUIRED_BEFORE.search(before) \
                     or EXPERIENCE.search(before[-60:] + " " + after[:60]):

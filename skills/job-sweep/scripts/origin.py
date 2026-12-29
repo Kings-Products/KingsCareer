@@ -30,7 +30,7 @@ import urllib.request
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from link_keys import is_list, is_tracking, link_key, role_key  # noqa: E402
+from link_keys import DEVELOPER, RUNGS, is_list, is_tracking, link_key, role_key  # noqa: E402
 
 MAX_HOPS = 6
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
@@ -58,7 +58,7 @@ FORM = re.compile(r"jobapply|JobApplication", re.I)
 EMBED = re.compile(r"[?&](gh_jid|ashby_jid)=")  # a hiring system embedded in the employer's own page
 NO_JOB = re.compile(r"^(:~:|app(ly|lication)|content|main|top|form|utm_|/?$)", re.I)
 SOCIAL = re.compile(r"(^|\.)(facebook|twitter|x|instagram|youtube|tiktok|t|wa|whatsapp|pinterest|reddit|telegram)\.(com|me|co)$")
-NOISE = {"senior", "sr", "junior", "jr", "mid", "lead", "staff", "principal", "engineer", "developer", "software", "remote", "the",
+NOISE = {"senior", "sr", "junior", "jr", "mid", "engineer", "developer", "software", "remote", "the",
          "and", "for", "de", "ii", "iii"}
 
 
@@ -174,7 +174,8 @@ def owns(title, site):
 
 def names_role(title, url, markup):
     """Whether the page is about this role and not a list or a home page: most of the role's own words are there."""
-    words = set(role_key(title).split()) - NOISE
+    role = role_key(title)
+    words = set(role.split()) - NOISE - (RUNGS if DEVELOPER.search(role) else set())
     if not words:
         return True
     text = " ".join([urlsplit(url).path, " ".join(re.findall(r"<(?:title|h1|h2)[^>]*>(.*?)</(?:title|h1|h2)>", markup, re.S | re.I)),
