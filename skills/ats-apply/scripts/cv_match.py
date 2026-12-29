@@ -302,7 +302,8 @@ def markdown(report):
 
 
 def build(posting_path, cv_path, vocabulary, master_paths=(), with_ats=False):
-    posting = open(posting_path, encoding="utf-8").read()
+    with open(posting_path, encoding="utf-8") as f:
+        posting = f.read()
     cv = read_text(cv_path)
     master = "\n".join(read_text(p) for p in master_paths)
     report = {"ats": None, "keywords": keywords(posting, cv, master, vocabulary)}
