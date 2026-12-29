@@ -67,6 +67,19 @@ def confirmed(card):
     return (card.get("origin") or {}).get("status") in ("found", "direct")
 
 
+def one_posting(card, other):
+    """Whether two cards of one role may fold while their description still decides (`check_description`): two marked
+    cards with different texts may not, since what drops one says nothing of the other."""
+    return not (card.get("check_description") and other.get("check_description")
+                and (card.get("description") or "").split() != (other.get("description") or "").split())
+
+
+def settle(card, other):
+    """A card folded with one already on target is on target too."""
+    if card.get("check_description") and not other.get("check_description"):
+        card["check_description"] = False
+
+
 def move(run, path, folder):
     os.makedirs(os.path.join(run, folder), exist_ok=True)
     shutil.move(path, os.path.join(run, folder, os.path.basename(path)))
@@ -90,9 +103,10 @@ def main():
         seen = {(tuple(card.get("pais") or []), card.get("local"))}
         for other_path, other in items[1:]:
             place = (tuple(other.get("pais") or []), other.get("local"))
-            if place in seen and confirmed(card) and confirmed(other):
+            if place in seen and confirmed(card) and confirmed(other) or not one_posting(card, other):
                 kept.append((other_path, other))
                 continue
+            settle(card, other)
             card["via"] = list(dict.fromkeys((card.get("via") or []) + (other.get("via") or [])))
             if place not in seen:
                 seen.add(place)

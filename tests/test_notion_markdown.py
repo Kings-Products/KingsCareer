@@ -82,7 +82,7 @@ class KnownLinksTest(ProfileCase):
 
 
 class TargetFilterTest(ProfileCase):
-    rules = "| Target terms | `android`, `kotlin` |\n| Excluded terms | `unity` |\n"
+    rules = "| Target terms | `android`, `kotlin` |\n| Excluded terms | `unity` |\n| Excluded title words | `sales` |\n"
 
     def test_script_results_keep_only_the_target_titles(self):
         path = os.path.join(self.tmp, "script-results.json")
