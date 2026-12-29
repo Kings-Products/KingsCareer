@@ -64,8 +64,8 @@ GENERIC = set("apac america argentina brasil brazil br canada careers chile colo
 # Stages of the discovery log that are not a decision: nobody checked the company yet.
 UNCHECKED = ("", "new", "no-site", "site", "needs-browser", "pending")
 # Job boards that publish postings under their own name: the employer is somebody else.
-BOARDS = {"adzuna", "dice", "glassdoor", "himalayas", "indeed", "jobgether", "jobicy", "jobleads", "jooble",
-          "ladders", "remoteok", "remotive", "simplyhired", "talentcom", "vagaslume", "weworkremotely",
+BOARDS = {"4dayweek", "4dayweekio", "adzuna", "arbeitnow", "dice", "glassdoor", "himalayas", "indeed", "jobgether", "jobicy", "jobleads", "jooble",
+          "ladders", "remotefirstjobs", "remotejobs", "remotejobsorg", "remoteok", "remotive", "simplyhired", "talentcom", "vagaslume", "weworkremotely",
           "ziprecruiter"}
 UNKNOWN = re.compile(
     r"(?:(?:empresa|company|cliente|client) )?(?:nao |no |not )?"

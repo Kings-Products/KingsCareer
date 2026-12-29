@@ -47,7 +47,7 @@ HIRING = re.compile(
 BOARDS = re.compile(
     r"(^|\.)(himalayas\.app|mobile\.career|rysein\.com|remoteyeah\.com|remotefirstjobs\.com|remoteok\.(com|io)|jobicy\.com|"
     r"weworkremotely\.com|builtin\.com|mytechjobs\.com\.br|torre\.ai|jobgether\.com|working-?nomads\.com|remotive\.com|"
-    r"arbeitnow\.com|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
+    r"arbeitnow\.(com|co\.uk)|4dayweek\.io|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
     r"ziprecruiter\.com|dice\.com|simplyhired\.com|whatjobs\.com|jobleads\.com|echojobs\.io|dailyremote\.com|"
     r"welcometothejungle\.com|wellfound\.com|cord\.com|getonbrd\.com|justjoin\.it|jobsrmine\.com|quickhire\.me|"
     r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|lnkd\.in)$")

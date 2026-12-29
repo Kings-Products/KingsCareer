@@ -1,8 +1,9 @@
 # Job sources
 
-Read by the `job-sweep` skill. It says **what to search for**, **where**, and **how often**. The plugin ships
-one source, LinkedIn (its method and script: `kings-career` → `skills/job-sweep/sources-catalog.md`); every other
-source is yours: add it with `source-check` (one site) or `source-discovery` (companies found through recruiters).
+Read by the `job-sweep` skill. It says **what to search for**, **where**, and **how often**. The plugin sets up
+one source, LinkedIn (its method and script: `kings-career` → `skills/job-sweep/sources-catalog.md`), and has ready
+scripts for some public job sites (`skills/job-sweep/aggregators/README.md`), read only once you add them; every
+other source is yours: add it with `source-check` (one site) or `source-discovery` (companies found through recruiters).
 `source-check` writes the rows of your own sources (no sources command needed for a markdown page);
 `job-sweep` writes `Last run`.
 

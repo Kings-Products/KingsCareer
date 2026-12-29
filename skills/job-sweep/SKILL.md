@@ -6,7 +6,7 @@ description: 'Sweeps the candidate''s job sources — aggregators, curated lists
 # Job sweep
 
 The **sources** and the **search terms** are the profile's; this skill holds the order and the
-[catalog](sources-catalog.md): the LinkedIn source, which the plugin ships, and how to read a board by platform. Every other source is the user's own. Nothing here is specific to a
+[catalog](sources-catalog.md): the LinkedIn source, which the plugin ships, and how to read a board by platform. Every other source is the user's own, some with a ready script in [aggregators/](aggregators/README.md). Nothing here is specific to a
 stack: the terms come from the profile.
 
 ## 1. Load
@@ -135,6 +135,12 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   with `partial` already read part of the source: its read jobs are cards like any other, and the agent
   gets `RESUME: <partial.resume>` — it continues from there and never reads the earlier part again. **Scripts
   are never written or changed during a sweep**: the runner already left it in the repair queue.
+- A failed or `suspect` source marked `plugin_script` reads through a script the plugin ships: it is swept by an
+  agent like the others, is not in the repair queue, and the report says that the plugin needs an update if it
+  goes on failing.
+- A source marked `capped` reached the ceiling of the site's own API (a script of the plugin says so): its jobs are
+  cards, **no agent reads it for that**, and the report names it. A job with no `date` and a `posted` day is dated by
+  `posted`.
 - A source marked `pending-approval` has a new or changed script the user has not approved: the runner did
   **not** run it. It is not broken, so nothing goes to the repair queue; it goes to a sweeper this run, exactly
   like a source without a script, and the report lists it under *Scripts awaiting approval*. Never approve
