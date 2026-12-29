@@ -100,7 +100,8 @@ Point **CV files** at the PDFs it writes. It prints them with Chrome, Edge, Chro
 whichever it finds and can print with (`--browser <path>` picks one); on Windows, Edge is already there. Without
 any (Firefox and Safari can't print from a command), it writes the HTML for you to save as PDF from the browser.
 `--lang <code>` builds one language, `--education-first` moves education right after the summary (for someone
-starting out), and `--name <name>` names the files. A tailored CV is built from an edited copy of the texts: this
+starting out), `--compact` uses smaller type and spacing for a dense CV (the build suggests it past two pages and
+never shrinks on its own), and `--name <name>` names the files. A tailored CV is built from an edited copy of the texts: this
 file is never changed by it.
 
 - **A Notion page instead of the file:** set CV texts to `notion: <page id>` and build with `--page <page id>`

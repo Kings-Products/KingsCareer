@@ -2,13 +2,13 @@
 """Builds the CV, one HTML and one PDF per language, from the file or page that holds the candidate's approved texts.
 
   cv_build.py (--from <texts.md> | --page <notion page id>) [--lang <code>]... [--template <file.html>]
-              [--education-first] [--name <output name>] [--browser <path>] [--out <dir>]
+              [--education-first] [--compact] [--name <output name>] [--browser <path>] [--out <dir>]
 
 The texts are one `## ` block per CV section, in the order of the CV, each with its text per language:
 
   markdown      `### en`, `### pt-BR` … under the block (the profile template's `cv/texts.md` explains every line)
   Notion page   as `ntn pages get <id>` prints it: a `<tab icon="flag">` per language inside the block, the lines
-                directly in the tab or in a synced block. Everything outside the tabs is ignored. `--page` also
+                in a synced block or directly in the tab (its first line, the tab's name, is not text). Everything outside the tabs is ignored. `--page` also
                 saves the page as `<out>/cv-page.md`.
 
 Block titles are recognised by how they start, in English or Portuguese: header, summary, skills, experience
@@ -142,17 +142,29 @@ def parse_markdown(text):
     return blocks
 
 
+def is_tab_name(line):
+    """The tab's own name ("EN", "English"), printed as the first line of a tab: short and nothing like content."""
+    return len(line) <= 30 and not (is_bullet(line) or starts_entry(line) or "**" in line)
+
+
+def tab_content(direct, synced):
+    """A tab with a synced block holds its text there; without one, the text follows the tab's name."""
+    if synced is not None:
+        return synced
+    return direct[1:] if direct and is_tab_name(direct[0]) else direct
+
+
 def parse_notion(text):
     """[(title, {lang: [lines]})] from a page as `ntn pages get` prints it."""
-    blocks, langs, lines, skipped = [], None, None, 0
+    blocks, langs, tab, skipped = [], None, None, 0
     for raw in text.splitlines():
         line = raw.strip()
         if raw.startswith("## "):
-            langs, lines, skipped = {}, None, 0
+            langs, tab, skipped = {}, None, 0
             blocks.append((heading_title(raw), langs))
             continue
         if raw.startswith("# "):
-            langs, lines = None, None
+            langs, tab = None, None
             continue
         if langs is None:
             continue
@@ -162,24 +174,30 @@ def parse_notion(text):
         if skipped or opened:
             skipped = max(skipped + opened - closed, 0)
             continue
-        tab = re.match(r"<tab\b([^>]*)>", line)
-        if tab:
+        start = re.match(r"<tab\b([^>]*)>", line)
+        if start:
             names = [m.group(1) for attr in ("icon", "title")
-                     for m in [re.search(rf'\b{attr}="([^"]*)"', tab.group(1))] if m]
+                     for m in [re.search(rf'\b{attr}="([^"]*)"', start.group(1))] if m]
             code = next((c for c in map(flag_language, names) if c), None)
-            lines = langs.setdefault(code, []) if code else None
+            tab = {"code": code, "direct": [], "synced": None, "inside": False} if code else None
             if not code:
                 warn(f"'{blocks[-1][0]}': a tab with no language flag was ignored")
-        elif line.startswith("</tab"):
-            lines = None
-        elif lines is not None:
-            line = park(line)
-            line = re.sub(r"<br\s*/?>", " ", line)
-            line = re.sub(r"</?(?:synced_block|synced_block_reference|span|mention-[\w-]+|empty-block|columns|column)"
-                          r"\b[^>]*>", "", line)
+        elif tab is None:
+            continue
+        elif line.startswith("</tab>"):
+            langs.setdefault(tab["code"], []).extend(tab_content(tab["direct"], tab["synced"]))
+            tab = None
+        elif re.match(r"<synced_block\b", line):
+            tab["inside"], tab["synced"] = True, tab["synced"] or []
+        elif line.startswith("</synced_block>"):
+            tab["inside"] = False
+        elif not re.match(r"<(?:embed|unknown|file|image|video|audio|pdf|table_of_contents)\b", line):
+            line = re.sub(r"<br\s*/?>", " ", park(line))
+            line = re.sub(r"</?(?:synced_block_reference|span|mention-[\w-]+|empty-block|columns|column)\b[^>]*>",
+                          "", line)
             line = re.sub(r'\s*\{(?:color|toggle)="[^"]*"\}\s*$', "", line).strip()
             if line and not line.startswith("#"):
-                lines.append(line)
+                (tab["synced"] if tab["inside"] else tab["direct"]).append(line)
     return blocks
 
 
@@ -306,17 +324,19 @@ def starts_entry(line):
     return "|" in line or bool(TITLE_SEPARATOR.search(line))
 
 
+def is_dates_line(line):
+    """`dates | place`, the line that opens an entry."""
+    return not is_bullet(line) and "|" in line and bool(DATE.search(line)) and not TITLE_SEPARATOR.search(line)
+
+
 def split_entries(lines):
-    """A dates or title line after bullets or paragraphs opens the next entry of the same block."""
-    entries, current, body = [], [], False
+    """One block is one entry until another `dates | place` line: a paragraph with a dash is never a new one."""
+    entries = []
     for line in lines:
-        if body and not is_bullet(line) and starts_entry(line):
-            entries.append(current)
-            current, body = [], False
-        head = not is_bullet(line) and not body and len(current) < 2 and (not current or starts_entry(line))
-        body = body or not head
-        current.append(line)
-    return entries + ([current] if current else [])
+        if not entries or is_dates_line(line):
+            entries.append([])
+        entries[-1].append(line)
+    return entries
 
 
 def split_head(lines):
@@ -347,7 +367,9 @@ def split_meta(meta):
             link = contact_item(part)
         elif DATE.search(part):
             dates.append(part)
-        elif unpark(part).lower() in MODES or place:
+        elif unpark(part).lower() in MODES:
+            mode = part.lower()  # it reads inside parentheses, after the place
+        elif place:
             mode = part
         else:
             place = part
@@ -421,9 +443,10 @@ def render_section(section, lang):
         if not titles:
             warn(f"no section titles for '{lang}': add a `**Title:**` line to the '{section['heading']}' block")
         title = (titles or TITLES["en"])[kind]
-    entries = kind in ("experience", "projects", "education") or (
-        kind == "extra" and any(not is_bullet(line) and starts_entry(line)
-                                for chunk in section["chunks"] for line in chunk))
+    # An extra section is made of entries when a block opens like one; a sentence with a dash in it does not.
+    entries = kind in ("experience", "projects", "education") or (kind == "extra" and any(
+        not is_bullet(chunk[0]) and starts_entry(chunk[0]) and not chunk[0].endswith(".")
+        for chunk in section["chunks"]))
     if entries:
         body = "\n".join(render_entry(entry) for chunk in section["chunks"] for entry in split_entries(chunk))
     else:
@@ -450,7 +473,7 @@ def pick_languages(wanted, found):
     return picked
 
 
-def render(blocks, lang, template, education_first=False):
+def render(blocks, lang, template, education_first=False, compact=False):
     """(HTML of one language, the person's name)."""
     header_lines, sections = group(blocks, lang)
     if education_first:
@@ -460,6 +483,7 @@ def render(blocks, lang, template, education_first=False):
         sections = others[:at] + education + others[at:]
     values, name = render_header(header_lines)
     values["lang"] = lang
+    values["density"] = "compact" if compact else ""
     values["sections"] = "\n\n".join(render_section(s, lang) for s in sections)
     # One pass, so a `{{...}}` typed in the texts is never filled in. Comments go first: they may name placeholders.
     template = re.sub(r"<!--.*?-->\n?", "", template, flags=re.S)
@@ -596,11 +620,13 @@ def build(args):
                       "(Notion) with something in it")
     wanted = pick_languages(args.lang, found) if args.lang else found
     template = read_template(args.template)
+    if args.compact and "{{density}}" not in re.sub(r"<!--.*?-->", "", template, flags=re.S):
+        warn("--compact changes nothing: the template has no {{density}} placeholder")
     out.mkdir(parents=True, exist_ok=True)
     browsers = find_browsers(args.browser)
     status = 0
     for lang in wanted:
-        document, name = render(blocks, lang, template, args.education_first)
+        document, name = render(blocks, lang, template, args.education_first, args.compact)
         stem = file_stem(args.name or (f"{name}_CV" if name else "CV")) or "CV"
         page, pdf = out / f"{stem}-{lang}.html", out / f"{stem}-{lang}.pdf"
         page.write_text(document, encoding="utf-8")
@@ -615,7 +641,8 @@ def build(args):
                 pages = page_count(pdf)
                 print(f"PDF: {pdf} ({pages or 'unknown number of'} page{'' if pages == 1 else 's'})")
                 if pages and pages > MAX_PAGES:
-                    warn(f"{pdf.name} has {pages} pages: a CV should fit in {MAX_PAGES}")
+                    advice = "cut text" if args.compact else "cut text, or try --compact (smaller type and spacing)"
+                    warn(f"{pdf.name} has {pages} pages: a CV should fit in {MAX_PAGES}; {advice}")
                 break
             warn(f"{browser} did not print {pdf.name}")
         else:
@@ -637,6 +664,7 @@ def main(argv=None):
     parser.add_argument("--lang", action="append", help="language to build (repeatable; default: all found)")
     parser.add_argument("--template", default=str(DEFAULT_TEMPLATE), help="HTML template (default: the plugin's)")
     parser.add_argument("--education-first", action="store_true", help="education right after the summary")
+    parser.add_argument("--compact", action="store_true", help="smaller type and spacing, for a dense CV")
     parser.add_argument("--name", help="output file name, without language and extension (default: <name>_CV)")
     parser.add_argument("--browser", help="path of the browser that prints the PDF (default: the first that works)")
     parser.add_argument("--out", default=".", help="output folder (default: the current one)")

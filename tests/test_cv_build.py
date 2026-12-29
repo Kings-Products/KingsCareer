@@ -60,6 +60,7 @@ A shop with 12 people.
 
 ### en
 
+2018 – 2019 | Porto
 Cashier — Example Market
 
 ## Certifications
@@ -88,8 +89,8 @@ def notion(markdown):
         for number, block in enumerate(re.split(r"(?m)^### ", "\n".join(rest))[1:]):
             lang, *lines = block.split("\n")
             lines = [line.replace("|", "\\|") for line in lines if line.strip()]
-            out.append(f'\t<tab icon="{FLAGS[lang.strip()]}">')
-            if number == 0:  # one language in a synced block, the other straight in the tab
+            out += [f'\t<tab icon="{FLAGS[lang.strip()]}">', "\t\t" + lang.strip().upper()]  # the tab's name
+            if number == 0:  # one language in a synced block, the other straight in the tab after its name
                 out.append('\t\t<synced_block url="https://example.com/block">')
                 out += ["\t\t\t" + line for line in lines]
                 out.append("\t\t</synced_block>")
@@ -189,6 +190,59 @@ class Formats(unittest.TestCase):
         self.assertNotIn('"onmouseover', document)
 
 
+class NotionShape(unittest.TestCase):
+    """The shape of a real page: a named tab, a synced block, escaped pipes, paragraphs with dashes, toggles."""
+
+    PAGE = "\n".join([
+        "# Jobs {color=\"blue_bg\"}",
+        "## Header", "<tabs>", f'\t<tab icon="{FLAGS["en"]}">', "\t\tENG",
+        '\t\t<synced_block url="https://example.com/a">',
+        "\t\t\t- **Name:** Jane Doe",
+        "\t\t\t- **E-mail:** [jane.doe@example.com](mailto:jane.doe@example.com)",
+        "\t\t</synced_block>", "\t\tA note beside the block", "\t</tab>", "</tabs>",
+        "## Exp → Example School", "<tabs>", f'\t<tab icon="{FLAGS["en"]}">', "\t\tENG",
+        '\t\t<synced_block url="https://example.com/b">',
+        "\t\t\tFeb 2024 – Nov 2024 \\| Porto, Portugal \\| Hybrid",
+        "\t\t\tInstructor — Example School \\| Night Classes",
+        "\t\t\tPart time. Taught the basics — practice in class and at home.",
+        "\t\t\tAnother paragraph — with a dash of its own.",
+        "\t\t\t- **Stack:** Excel",
+        "\t\t</synced_block>", "\t</tab>", "</tabs>",
+        '<details color="gray">', "<summary>Notes</summary>", "\tA private decision — never printed", "</details>",
+    ])
+
+    def test_the_tab_name_and_notes_are_not_text(self):
+        document = render(self.PAGE)
+        for absent in ("ENG", "A note beside", "private decision"):
+            self.assertNotIn(absent, document)
+        self.assertIn('<p class="contact"><a href="mailto:jane.doe@example.com">', document)
+
+    def test_the_entry_is_read_with_its_mode_and_dashes_stay_in_their_paragraphs(self):
+        document = render(self.PAGE)
+        self.assertEqual(document.count('<div class="job">'), 1)
+        self.assertIn('<div class="line"><span><b>Example School | Night Classes</b></span>'
+                      '<span class="right">Porto, Portugal (hybrid)</span></div>', document)
+        self.assertIn('<div class="line sub"><span>Instructor</span>'
+                      '<span class="right">Feb 2024 – Nov 2024</span></div>', document)
+        self.assertIn("<p>Part time. Taught the basics — practice in class and at home.</p>", document)
+        self.assertIn("<p>Another paragraph — with a dash of its own.</p>", document)
+
+    def test_without_a_synced_block_only_the_name_line_is_skipped(self):
+        page = "\n".join(["## Summary", "<tabs>", f'\t<tab icon="{FLAGS["en"]}">', "\t\tEN",
+                          "\t\tFirst paragraph of the summary, long enough.", "\t</tab>", "</tabs>"])
+        self.assertIn("<p>First paragraph", render(page))
+        self.assertNotIn("<p>EN</p>", render(page))
+        self.assertIn("<p>First paragraph", render(page.replace("\t\tEN\n", "")))
+
+
+class Compact(unittest.TestCase):
+    def test_compact_marks_the_body_and_nothing_goes_under_nine_points(self):
+        self.assertIn('<body class="">', render(EXAMPLE))
+        self.assertIn('<body class="compact">', render(EXAMPLE, compact=True))
+        sizes = [float(size) for size in re.findall(r"font(?:-size)?:\s*([\d.]+)pt", TEMPLATE)]
+        self.assertGreaterEqual(min(sizes), 9)
+
+
 class Search(unittest.TestCase):
     def found(self, system, env, installed=lambda p: True, on_path=()):
         return cv_build.find_browsers(system=system, env=env, exists=installed,
@@ -284,6 +338,10 @@ class Command(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("{{sections}}", output)
 
+    def test_compact_with_a_template_that_has_no_place_for_it_says_so(self):
+        template = self.file("mine.html", "{{sections}}")
+        self.assertIn("changes nothing", self.run_build("--compact", "--template", template)[1])
+
     def test_texts_with_nothing_written_are_an_error(self):
         code, output = self.run_build(source="## Header\n\n### en\n\n- **Name:**\n")
         self.assertEqual(code, 1)
@@ -307,6 +365,9 @@ class Command(unittest.TestCase):
         self.assertEqual(output.count("did not print"), 1)  # the one that worked is used for the next language
         self.assertIn("3 pages", output)
         self.assertIn("should fit in 2", output)
+        self.assertIn("try --compact", output)
+        with mock.patch.object(cv_build, "find_browsers", return_value=[works]):
+            self.assertNotIn("try --compact", self.run_build("--compact")[1])
 
     @unittest.skipIf(os.name == "nt", "the stand-in browser is a script with a shebang")
     def test_every_browser_failing_exits_4_and_drops_a_stale_pdf(self):

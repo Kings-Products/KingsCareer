@@ -31,6 +31,7 @@ WHAT GOES IN EACH BLOCK
 
   The first line is "dates | place | mode" (for a project it can be its link), the second "Role — Company"
   ("Degree — School"; a project may have only its name). The "—" is a long dash; "--" works too.
+  A block may hold several entries when each one opens with its own "dates | place" line.
   The last bullet, "Stack", is optional: the tools used in that job, in line with your Skills. Outside tech,
   call it "Tools".
   A place is what the reader needs: "State, Country" for roles abroad, "City, State" for roles at home.
