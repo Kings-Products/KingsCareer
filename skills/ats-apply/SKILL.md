@@ -1,6 +1,6 @@
 ---
 name: ats-apply
-description: Applies to a role through its application form (Greenhouse, Lever, Ashby, Workday, Workable, SmartRecruiters, InHire, Gupy, Zoho Recruit, SuccessFactors, Oracle Cloud, or a company's own form). Use when job-intake routes to a form, or when the user says "apply to this one", "fill the form", "submit my application". Also builds the CV from the profile's texts, with no application: "build my CV", "monta meu currículo". Resolves every answer from the profile first, hands the form to the form-filler agent with the platform playbook, and records the result. Stops for what only the user can do — account, login, CAPTCHA, document numbers, unanswered questions.
+description: Applies to a role through its application form (Greenhouse, Lever, Ashby, Workday, Workable, SmartRecruiters, InHire, Gupy, Zoho Recruit, SuccessFactors, Oracle Cloud, or a company's own form). Use when job-intake routes to a form, or when the user says "apply to this one", "fill the form", "submit my application". Also builds the CV from the profile's texts, with no application ("build my CV", "monta meu currículo"). Resolves every answer from the profile first, hands the form to the form-filler agent with the platform playbook, and records the result. Stops for what only the user can do — account, login, CAPTCHA, document numbers, unanswered questions.
 ---
 
 # ATS apply
