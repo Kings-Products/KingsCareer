@@ -299,26 +299,28 @@ class SearchChange(RunCase):
         self.finish()
         self.assertEqual(self.window("2026-12-29", run=other)[0], self.back())
 
-    def test_a_run_stamps_its_decisions_with_the_search_it_started_with(self):
+    def test_a_run_edited_while_going_files_no_not_target(self):
         self.window("2026-12-28")
         self.write("rules.md", RECRUITER)
         # A resumed run asks again and keeps its own.
         self.window("2026-12-28")
-        self.tsv(f"not-target\t{self.link}\tTalent Partner\tBoard\n")
-        self.call(rejected.collect, self.run_dir)
-        self.assertEqual(rejected.ledger(), {})
+        self.tsv(f"not-target\t{self.link}\tTalent Partner\tBoard\nold\thttps://b.example/jobs/8\tt\tBoard\n")
+        out = self.call(rejected.collect, self.run_dir)[1]
+        self.assertEqual([r[1] for r in rejected.rows()], ["old"])
+        self.assertEqual(out.count("the search changed during this run"), 1)
+        # The edit is undone: the run is on its own search again, and what it drops counts.
         self.write("rules.md", NURSE)
+        self.call(rejected.collect, self.run_dir)
         self.assertIn(self.link, rejected.ledger())
 
-    def test_the_description_check_stamps_the_search_of_the_run(self):
+    def test_the_description_check_files_nothing_after_an_edit_during_the_run(self):
         self.window("2026-12-28")
         self.write("rules.md", RECRUITER + "| Check-the-description terms | `partner` |\n")
         self.card("p", check_description=True, description="Nothing about the job you want. " * 20, apply="ok")
         with contextlib.redirect_stderr(io.StringIO()):
             self.call(target_rule.check, self.run_dir, target_rule.load(), False)
         self.assertEqual(self.cards("cards-rejected"), ["p.json"])
-        self.write("rules.md", NURSE)
-        self.assertEqual(len(rejected.ledger()), 1)
+        self.assertEqual(rejected.rows(), [])
 
     def test_a_new_run_in_a_finished_folder_takes_the_search_of_now(self):
         self.window("2026-12-28")
@@ -362,6 +364,34 @@ class SearchChange(RunCase):
         self.write("rules.md", "| Role focus | nursing |\n")
         self.assertEqual(rejected.ledger(), {})
         self.assertEqual(self.window("2026-12-29")[0], self.back())
+
+    def test_the_search_section_of_a_notion_mirror_is_part_of_the_search(self):
+        def mirror(intro, date="2026-12-28", heading="Search"):
+            self.write("sources.md", f"# Job sources\n\nGenerated on {date}.\n\n## {heading}\n\n{intro}\n\n"
+                                     f"## Active\n\n| name | last run |\n|---|---|\n| Board | {date} |\n")
+            return target_rule.fingerprint(), target_rule.window_fingerprint()
+
+        first = mirror("Search terms: nurse. Target rule: keep nurse.")
+        self.assertEqual(mirror("search terms:  Nurse.\nTarget rule: keep nurse.", date="2026-12-29"), first)
+        for one, other in zip(mirror("Search terms: icu. Target rule: keep nurse."), first):
+            self.assertNotEqual(one, other)
+        self.write_notion({"names": {"sources": {"texts": {"search": "Busca"}}}})
+        self.assertNotEqual(mirror("nurse", heading="Busca"), mirror("icu", heading="Busca"))
+
+    def test_the_eligibility_rows_are_part_of_the_search(self):
+        seen = {target_rule.fingerprint()}
+        for row in ("Work mode", "Industries to skip", "Countries that require a local permit you don't have"):
+            self.write("rules.md", NURSE + f"| {row} | remote |\n")
+            seen.add(target_rule.fingerprint())
+        self.assertEqual(len(seen), 4)
+
+    def test_since_refuses_a_date_that_is_not_one(self):
+        for args in (["2026-12-28", "linkedin"], [self.run_dir, "linkedin"], ["2026-12-28"]):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(target_rule.main(["since", *args]), 2, args)
+            self.assertIn("since <run dir>", out.getvalue())
+        self.assertEqual(os.listdir(self.cwd), [])
+        self.assertFalse(os.path.exists(os.path.join(self.profile, "search-state.json")))
 
     def test_new_terms_for_large_boards_look_back(self):
         self.write("sources.md", "| Terms for large boards (Workday) | `nurse` |\n")

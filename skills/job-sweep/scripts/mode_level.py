@@ -69,7 +69,7 @@ AGE_AFTER = re.compile(r"^\W*(?:of age|old\b|de idade|de edad|alt\b)", re.I)
 # "of history teaching" stays a requirement: the phrase has to end there or go on about the company.
 HISTORY_AFTER = re.compile(r"^\W*(?:(?:of (?:(?:rich|proud|successful|company) )?(?:history|tradition|heritage|excellence)|"
                            r"de (?:hist[óo]ria|historia|tradi[çc][ãa]o|trayectoria))(?=\s*(?:$|[,:)(]|(?:and|in the|of|behind|e|y)\b))|"
-                           r"in (?:business|operation)\b|ago\b)", re.I)
+                           r"in (?:business|operation)(?=\s*(?:$|[.,:;)(]|and\b))|ago\b)", re.I)
 
 
 def snippets(rx, text, limit=3):
