@@ -845,6 +845,13 @@ else:
         self.assertFalse(match("Biosciences"))
         self.assertTrue(sr.term_filter("")("anything"))
 
+    def test_term_filter_matches_plurals_and_either_separator_like_the_targeting(self):
+        match = sr.term_filter("nurse,full stack,rn")
+        for title in ("Registered Nurses", "Nurse", "Full-Stack Lead", "RN - Night"):
+            self.assertTrue(match(title), title)
+        self.assertFalse(match("Nursery Assistant"))
+        self.assertFalse(match("RNs"))  # under 4 letters an "s" makes another word
+
     def test_failure_is_retried_and_resumes_where_it_stopped(self):
         code = ('import json, os, sys\n'
                 'if "KINGS_RESUME" not in os.environ:\n'

@@ -45,6 +45,14 @@ def run(args, routes):
     return code, json.loads(out.getvalue()), net
 
 
+class Terms(unittest.TestCase):
+    def test_a_plural_title_matches_as_the_targeting_reads_it(self):
+        board = {"jobs": [{"title": t, "absolute_url": "https://example.com/%d" % n}
+                          for n, t in enumerate(("Registered Nurses", "Nursery Assistant"))]}
+        _, out, _ = run(["https://job-boards.greenhouse.io/acme", "--terms", "nurse"], {"greenhouse": board})
+        self.assertEqual([j["title"] for j in out["jobs"]], ["Registered Nurses"])
+
+
 class Normalisation(unittest.TestCase):
     def test_day_from_iso_and_epoch_milliseconds(self):
         self.assertEqual(ats.day("2026-03-05T10:00:00Z"), "2026-03-05")

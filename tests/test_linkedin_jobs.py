@@ -110,6 +110,9 @@ class Relevance(unittest.TestCase):
         self.assertFalse(ok("Database Clerk"))          # whole words only
         self.assertFalse(lj.relevance(["Senior iOS"])("Data Engineer"))
 
+    def test_a_plural_title_is_relevant(self):
+        self.assertTrue(lj.relevance(["nurse"])("Registered Nurses"))
+
     def test_level_words_alone_do_not_make_a_title_relevant(self):
         self.assertFalse(lj.relevance(["Senior Nurse"])("Senior Chef"))
 

@@ -97,6 +97,8 @@ OPEN_GROUPS = {("sources", "category"), ("sources", "region")}
 # Options a database may do without: a person writes them, or a script only for a title that says so (staff, lead).
 OPTIONAL_OPTIONS = {("opportunities", "seniority", "staff-lead"), ("opportunities", "status", "expired"),
                     ("opportunities", "status", "not-checked"),
+                    # A database made before "Other field" has only "Not tech", and a new one the other way round.
+                    ("sources", "reason", "other-field"), ("sources", "reason", "not-tech"),
                     # Only for going on with a run from its report (lib/report `continue`, which says when it is missing).
                     ("reports", "status", "continue")}
 # These three types hold one option name or several, so a property of any of them is read, and written, as it is

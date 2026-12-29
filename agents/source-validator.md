@@ -25,7 +25,7 @@ results files below), as soon as each source or lead ends: the caller reads the 
 - `PLAYWRIGHT` — `off` when the profile turns it off: rung 5 is then skipped. Missing → `auto`
 - `REVERSE_API` — optional: the path of the reverse API engineering guide and the cost limit (`none` or USD).
   Missing → rung 6 is skipped
-- `FIELD` (company leads) — the user's target roles, in a few words
+- `FIELD` — the user's target roles, in a few words
 - `LANG` — the language of `how` and `notes` (URLs and field names stay as they are)
 
 ## Rung 0 — a company lead: find its listing
@@ -264,6 +264,8 @@ go up to the whole board and count it.
 
 A source recorded off (a bot check that refuses it, `login`, `dead`) has `notes` that say
 `Off: <reason>; alternative: <which, or none>`, so it isn't mistaken for a source an agent opens in the browser.
+
+A company lead sent as a `SOURCE` also gets `"field"` (true / false, rung 0, step 1).
 
 With `LEADS`, write a JSON list with one such object per lead, plus `"website"` (as given),
 `"careers_url"`, `"ats"`, `"field"` (true / false, rung 0) and `"openings"` (count seen today); save it after

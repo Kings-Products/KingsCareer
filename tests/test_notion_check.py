@@ -25,6 +25,14 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual([line.split(": ")[-1] for line in lines], ["ok", "ok", "ok"])
 
+    def test_a_sources_database_of_either_age_is_ok(self):
+        for missing in ("Other field", "Not tech"):
+            source = matching("sources")
+            select = source["properties"]["Off reason"]["multi_select"]
+            select["options"] = [o for o in select["options"] if o["name"] != missing]
+            lines, ok = notion_check.check({SRC_ID: source}.get, {"sources": SRC_ID}, only=["sources"])
+            self.assertTrue(ok, lines)
+
     def test_the_applications_database_is_optional(self):
         data = {OPP_ID: matching("opportunities"), SRC_ID: matching("sources")}
         lines, ok = notion_check.check(data.get, {"opportunities": OPP_ID, "sources": SRC_ID})

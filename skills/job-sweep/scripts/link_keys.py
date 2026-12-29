@@ -12,6 +12,18 @@ TRACKING = {"trk", "trkemail", "trackingid", "tracking", "gh_src", "src", "sourc
             "gclid", "msclkid", "lipi", "midtoken", "midsig", "mcid", "campaign", "medium", "eid", "ebp", "ebd",
             "origin", "sid", "from", "lang", "tk", "vjs", "xkcb", "locale", "jsessionid", "sessionid", "page", "sort",
             "q", "query", "keyword", "keywords", "location"}
+# Words before "architect" (or after "arquiteto de") that make it software, not buildings.
+_SOFTWARE = (r"(?:software|solutions?|systems?|enterprise|cloud|data|application|security|platform|infrastructure|"
+             r"network|devops|technical|it|web|java|ios|android|mobile|back[- ]?end|front[- ]?end|full[- ]?stack)")
+_SOFTWARE_PT = r"(?:software|solu[çc][õo]es|sistemas|dados|cloud|nuvem|ti|ios|android|mobile)"
+# A title of the developer ladder, where "staff", "principal", "lead" or "architect" is a level and not the job.
+DEVELOPER = re.compile(
+    r"\b(?:engineer|developer|programmer|sde|sre|devops|dev|engenheir[oa]|desenvolvedora?|desarrolladora?|ingenier[oa]|"
+    r"d[ée]veloppeu(?:r|se)|software|ios|android|technical staff)\b|"
+    r"\b(?:tech|technical|team|squad|chapter|engineering|mobile|back[- ]?end|"
+    r"front[- ]?end|full[- ]?stack)\s+lead\b|"
+    rf"\b{_SOFTWARE}\s+(?:architect|arquitet[oa])\b|\barquitet[oa]\s+(?:de\s+)?{_SOFTWARE_PT}\b", re.I)
+RUNGS = {"lead", "staff", "principal"}
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 

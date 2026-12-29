@@ -20,8 +20,8 @@ BambooHR, Rippling, Recruitee, Breezy, Teamtailor (JSON feed, else RSS), Workday
 Experience), Manatal and Gem. A Workday board is read serially, with a gap and long waits when the host refuses; a URL
 of the form `https://<host>/wday/cxs/<tenant>/<site>/jobs` names a tenant that differs from the host's first label. The catalog (`sources-catalog.md`) says how to find a board's slug and what to watch for.
 
---terms matches whole words in the title, case-insensitive ("ios" never matches "Bios"); without it
-every job is listed. --since drops jobs whose date is older; a job without a date is kept (Gupy and
+--terms matches whole words in the title as target_rule.py does ("ios" never matches "Bios", "nurse" finds
+"Nurses"); without it every job is listed. --since drops jobs whose date is older; a job without a date is kept (Gupy and
 InHire lists carry none: the posting's own page has it).
 """
 import argparse
@@ -36,6 +36,9 @@ import subprocess
 import sys
 import time
 import unicodedata
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from target_rule import any_term  # noqa: E402
 
 # Why the list read so far is not the whole board; filled by the readers, printed by main().
 INCOMPLETE = []
@@ -600,8 +603,7 @@ def main():
     if not terms and len(jobs) < total and not INCOMPLETE:
         INCOMPLETE.append("%d of %d jobs listed" % (len(jobs), total))
     if terms:
-        rx = re.compile(r"(?<![\w])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w])", re.I)
-        jobs = [j for j in jobs if rx.search(j["title"])]
+        jobs = [j for j in jobs if any_term(terms, j["title"])]
     if a.since:
         jobs = [j for j in jobs if not j["date"] or j["date"] >= a.since]
     out = {"ats": ats, "board": board, "total": total, "jobs": jobs}

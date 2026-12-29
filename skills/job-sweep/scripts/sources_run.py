@@ -130,6 +130,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import generic_check  # noqa: E402
 from link_keys import is_tracking  # noqa: E402
+from target_rule import any_term  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 AGGREGATORS = os.path.join(os.path.dirname(HERE), "aggregators")
@@ -615,10 +616,7 @@ def run_code(code, scratch, env=None, terms=""):
 
 def term_filter(terms):
     terms = [t.strip() for t in terms.split(",") if t.strip()] if terms else []
-    if not terms:
-        return lambda title: True
-    rx = re.compile(r"(?<![\w])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w])", re.I)
-    return lambda title: bool(rx.search(title or ""))
+    return lambda title: not terms or any_term(terms, title or "")
 
 
 def run_one(source, code, terms, since, known, earlier=None):

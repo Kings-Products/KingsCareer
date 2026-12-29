@@ -220,16 +220,16 @@ class SearchChange(RunCase):
                    "".join(f"| 2026-12-10 | {reason} | t | Board | <https://b.example/jobs/{n}> |\n"
                            for n, reason in enumerate(("not-target", "old", "evergreen"))))
 
-    def window(self, *args):
+    def window(self, *args, run=None):
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(target_rule.main(["since", *args]), 0)
+            self.assertEqual(target_rule.main(["since", run or self.run_dir, *args]), 0)
         return out.getvalue().strip(), err.getvalue()
 
     def back(self, days=60):
         return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
 
-    def finish(self, *args):
-        self.assertEqual(target_rule.main(["swept", *args]), 0)
+    def finish(self, *args, run=None):
+        self.assertEqual(target_rule.main(["swept", run or self.run_dir, *args]), 0)
 
     def test_a_not_target_row_counts_only_for_the_search_that_dropped_it(self):
         self.dropped()
@@ -293,7 +293,81 @@ class SearchChange(RunCase):
     def test_a_search_changed_in_the_middle_of_a_run_still_looks_back(self):
         self.window("2026-12-28")
         self.write("rules.md", RECRUITER)
+        # Another run of the same sweep starts before the first one ends.
+        other = self.folder("run-2026-12-17")
+        self.window("2026-12-28", run=other)
         self.finish()
+        self.assertEqual(self.window("2026-12-29", run=other)[0], self.back())
+
+    def test_a_run_stamps_its_decisions_with_the_search_it_started_with(self):
+        self.window("2026-12-28")
+        self.write("rules.md", RECRUITER)
+        # A resumed run asks again and keeps its own.
+        self.window("2026-12-28")
+        self.tsv(f"not-target\t{self.link}\tTalent Partner\tBoard\n")
+        self.call(rejected.collect, self.run_dir)
+        self.assertEqual(rejected.ledger(), {})
+        self.write("rules.md", NURSE)
+        self.assertIn(self.link, rejected.ledger())
+
+    def test_the_description_check_stamps_the_search_of_the_run(self):
+        self.window("2026-12-28")
+        self.write("rules.md", RECRUITER + "| Check-the-description terms | `partner` |\n")
+        self.card("p", check_description=True, description="Nothing about the job you want. " * 20, apply="ok")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.call(target_rule.check, self.run_dir, target_rule.load(), False)
+        self.assertEqual(self.cards("cards-rejected"), ["p.json"])
+        self.write("rules.md", NURSE)
+        self.assertEqual(len(rejected.ledger()), 1)
+
+    def test_a_new_run_in_a_finished_folder_takes_the_search_of_now(self):
+        self.window("2026-12-28")
+        self.finish()
+        self.write("rules.md", RECRUITER)
+        self.window("2026-12-29")
+        self.finish()
+        self.assertEqual(self.window("2026-12-29"), ("2026-12-29", ""))
+
+    def test_going_back_before_a_new_search_finished_looks_back(self):
+        self.window("2026-12-28")
+        self.finish()
+        self.write("rules.md", RECRUITER)
+        self.window("2026-12-29")
+        self.write("rules.md", NURSE)
+        self.assertEqual(self.window("2026-12-29", run=self.folder("run-2026-12-30"))[0], self.back())
+
+    def test_the_prose_the_agents_reject_by_is_part_of_the_search(self):
+        def profile(focus="ios", skip="Stacks to skip", level="ask first", rule="keep apps", roles="iOS developer"):
+            self.write("rules.md", f"| Role focus | {focus} |\n| {skip} | games |\n"
+                                   f"| Seniority mismatch (more years) | {level} |\n")
+            self.write("sources.md", f"| Target rule (which titles count) | {rule} |\n")
+            self.write("README.md", f"| Target roles (worth screening) | {roles} |\n")
+            return target_rule.fingerprint()
+
+        first = profile()
+        self.assertEqual(profile(focus=" `iOS` ", skip="Specialties to skip", rule="Keep   apps"), first)
+        for change in ({"focus": "nursing"}, {"level": "skip"}, {"rule": "keep wards"}, {"roles": "nurse"}):
+            self.assertNotEqual(profile(**change), first, change)
+        for key in ("focus", "level", "rule", "roles"):
+            self.assertEqual(profile(**{key: "e.g. `x`"}), profile(**{key: "—"}), key)
+        profile()
+        self.write("rules.md", "| Specialties to skip | wards |\n")
+        self.assertNotEqual(target_rule.fingerprint(), first)
+
+    def test_a_new_role_focus_forgets_what_the_old_one_dropped(self):
+        self.write("rules.md", "| Role focus | ios |\n")
+        self.dropped()
+        self.window("2026-12-28")
+        self.finish()
+        self.write("rules.md", "| Role focus | nursing |\n")
+        self.assertEqual(rejected.ledger(), {})
+        self.assertEqual(self.window("2026-12-29")[0], self.back())
+
+    def test_new_terms_for_large_boards_look_back(self):
+        self.write("sources.md", "| Terms for large boards (Workday) | `nurse` |\n")
+        self.window("2026-12-28")
+        self.finish()
+        self.write("sources.md", "| Terms for large boards (Workday) | `midwife` |\n")
         self.assertEqual(self.window("2026-12-29")[0], self.back())
 
     def test_each_sweep_looks_back_once(self):
@@ -302,14 +376,16 @@ class SearchChange(RunCase):
         self.write("rules.md", RECRUITER + "| Freshness | 30 days |\n")
         self.assertEqual(self.window("2026-12-29")[0], self.back(30))
         self.finish()
-        self.assertEqual(self.window("2026-12-29 21:00", "linkedin")[0], self.back(30))
-        self.finish("linkedin")
-        self.assertEqual(self.window("2026-12-29", "linkedin")[0], "2026-12-29")
+        evening = self.folder("run-2026-12-29-evening")
+        self.assertEqual(self.window("2026-12-29 21:00", "linkedin", run=evening)[0], self.back(30))
+        self.finish("linkedin", run=evening)
+        self.assertEqual(self.window("2026-12-29", "linkedin", run=evening)[0], "2026-12-29")
 
     def test_new_search_terms_look_back_and_keep_the_rejections(self):
         self.write("sources.md", "| Search terms (`{query}`) | `nurse` |\n")
         self.dropped()
         self.window("2026-12-28")
+        self.finish()
         self.write("sources.md", "| Search terms (`{query}`) | `Nurse`, `midwife` |\n")
         self.assertEqual(self.window("2026-12-29")[0], self.back())
         self.assertIn(self.link, rejected.ledger())
@@ -319,9 +395,22 @@ class SearchChange(RunCase):
         self.write("rules.md", RECRUITER)
         self.assertEqual(self.window("2025-01-01")[0], "2025-01-01")
 
-    def test_a_broken_state_file_is_started_over(self):
-        self.write("search-state.json", "{")
-        self.assertEqual(self.window("2026-12-28"), ("2026-12-28", ""))
+    def test_an_unusable_state_file_looks_back_and_drops_unmarked_rows(self):
+        for text in ("{", "[]", "null", '{"rows": null, "window": "a", "swept": {}}',
+                     '{"rows": "a", "window": "b", "started": null, "swept": null}'):
+            self.old_table()
+            self.write("search-state.json", text)
+            start, why = self.window("2026-12-28", run=self.folder(f"run-{len(text)}-{text[0]}"))
+            self.assertEqual(start, self.back(), text)
+            self.assertIn("unusable", why, text)
+            self.assertEqual(sorted(r for _, r in rejected.ledger().values()), ["evergreen", "old"], text)
+
+    def test_a_profile_that_cannot_be_written_still_reads(self):
+        self.old_table()
+        with mock.patch.object(target_rule.os, "replace", side_effect=PermissionError("read-only")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(len(rejected.ledger()), 3)
+        self.assertIn("could not write", err.getvalue())
 
 
 class CarryHeld(RunCase):

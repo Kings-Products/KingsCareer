@@ -40,6 +40,8 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "lib"))
 import linkedin_pause  # noqa: E402
+sys.path.insert(0, HERE)
+from target_rule import any_term  # noqa: E402
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=%s&f_TPR=r%d%s&location=%s&start=%d"
@@ -127,8 +129,7 @@ def relevance(terms):
         words.update(core or found)
     if not words:
         return lambda title: True
-    rx = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in sorted(words)) + r")(?!\w)", re.I)
-    return lambda title: bool(rx.search(title or ""))
+    return lambda title: any_term(words, title or "")
 
 
 def window_seconds(since, today=None):
