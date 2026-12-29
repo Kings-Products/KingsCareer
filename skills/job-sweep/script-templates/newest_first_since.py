@@ -5,6 +5,8 @@
 # the first posting older than KINGS_SINCE (the sweep's date window; 14 days back when the runner sets none), so a daily
 # run costs a few pages. Prove the order before relying on it: the date of the first posting of pages 1, 2, 3 and a late
 # one must go down (a `sort` parameter, when the site has one, goes in API). A list not sorted by date cannot use this.
+# DEFAULT_DAYS only covers a run with no date window; terms and places never get a default. `total` is the board's
+# own whole count when the answer has one (TOTAL), else null: never the number read.
 # One request at a time, a gap between pages, long waits on 429/5xx; it never tries to pass a challenge.
 # timeout: 300
 import datetime
@@ -19,6 +21,7 @@ import urllib.request
 API = "https://jobs.example.com/api/jobs/search?page=%d"   # page numbers start at 1
 ROWS = "jobs"            # key of the list of postings in a page
 TOTAL_PAGES = "totalPages"  # key of the page count, or None when the answer has none (stop on an empty page)
+TOTAL = None             # key of the board's own job count, or None when the answer has none
 DEFAULT_DAYS = 14
 MAX_PAGES = 100          # a safety cap; say in this comment why the board needs more, when it does
 GAP = 1.5                # seconds between pages
@@ -55,6 +58,8 @@ def read(since, fetch=fetch, gap=GAP):
     while page <= MAX_PAGES:
         d = fetch(API % page)
         rows = d.get(ROWS) or []
+        if TOTAL:
+            total = d.get(TOTAL)
         if not rows:
             break
         for row in rows:
@@ -74,9 +79,8 @@ def read(since, fetch=fetch, gap=GAP):
 def main():
     since = (os.environ.get("KINGS_SINCE") or "").strip() or \
         (datetime.date.today() - datetime.timedelta(days=DEFAULT_DAYS)).isoformat()
-    jobs, _ = read(since)
-    # `total` is the number read: the board's own count is thousands of old postings that were never listed
-    print(json.dumps({"total": len(jobs), "jobs": jobs}, ensure_ascii=False))
+    jobs, total = read(since)
+    print(json.dumps({"total": total, "jobs": jobs}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -224,7 +224,8 @@ profile's own when its index names one, otherwise the plugin's
 There is no "record now, script later": a source left on without one is read by an agent on every
 sweep until someone notices. Per source:
 
-1. Write the script from the validator's `how`, to the contract: one line for a platform board the
+1. The script is generic (`script-contract.md`, Rules): terms, places or categories in the lead, in `how` or in
+   the source's URL are not copied into it. Write the script from the validator's `how`, to the contract: one line for a platform board the
    shared reader already reads (`ats_list <board URL>`, one `http(s)` URL and nothing else), or a small
    program that fetches the list, paginates to the end and prints the contract's standard JSON. A list
    no call replays (`browser-only`, with `playwright: true` in the validator's entry) gets a **Playwright
@@ -241,17 +242,18 @@ sweep until someone notices. Per source:
      list it in the report, with the user present or not. A script that fails `check` is never approved.
    - **`ask`, empty or missing:** its content is run only after the user approved it, as the next two items say.
    - **With the user present:** show the user the script (the whole text) and say that `check` runs it once
-     with their access. Only after an explicit ok, run `sources_run.py check <file> --terms "<terms>"`: valid
+     with their access. Only after an explicit ok, run `sources_run.py check <file> --terms "<terms>" --url <source url>`: valid
      JSON, the count matches what the page shows (within a few), one distinct link per posting, the last
      page reached. Store it (step 3), then, once the user confirms they read it, `sources_run.py approve
-     --scripts <folder> <id>`. Approving is the user's decision, never inferred from "looks fine".
+     --scripts <folder> <id> --terms "<terms>"`. Approving is the user's decision, never inferred from "looks fine".
    - **In an unattended run** (a scheduled discovery, queue or repair run, no human to ask): don't `check`
      it and don't approve it. Store it (step 3) and leave it **pending approval**; until the user approves,
      the sweep's runner skips it and an agent keeps reading the source. Say so in the report: the source,
-     "script waiting for approval", and the command to review it (`pending`, `show <id>`, `approve <id>`).
+     "script waiting for approval", and the command to review it (`pending --terms "<terms>"`, `show <id>`,
+     `approve <id> --terms "<terms>"`).
      The source is still recorded on, since the agent reads it meanwhile.
 3. Store it where the profile keeps scripts — the profile's own command, or
-   `sources_run.py set --scripts <folder> <id> <file> …` with the id written in the row's `Script`
+   `sources_run.py set --scripts <folder> <id> <file> --terms "<terms>" …` with the id written in the row's `Script`
    column — then pull again when the profile has a pull. Storing never approves.
 
 A script that can't be made to work in this run means the source is **not recorded on** with that
@@ -265,13 +267,14 @@ Cases met, so they aren't repeated:
 
 | What happened | What it cost | Right move |
 |---|---|---|
+| `check`, `set` or `approve` says `NOT GENERIC` | A fixed term, category or place hides openings from every other search | Rewrite the request: the whole board, or `KINGS_TERMS`. Only a filter that defines the board, or a false alarm, stays, with a comment saying why: `# scope: <key>=<value>, <why>` covers a place under that key; `# generic-ok: <why>` covers its own line or the next (on the first line also the source URL), and is the one for a defining filter on any other key (a company, a brand). A model that adds either lists it in its report. Never approve a flagged script otherwise |
 | A queue run recorded 19 API and page sources and wrote "the scripts can be written in a next run" | Each one read by an agent on every sweep | Scripts in the same run (§3c step 3) |
 | With approval on `ask`, an unattended run approved the script it had just written | Code from a web page ran in every sweep with the user's access, nobody having read it | Store it pending; only the user approves |
 | Sources recorded before scripts existed were never revisited | 10 sources on agents for weeks | A revalidation lists every on source without a script and writes them |
 | A source recorded as browser whose `how` already described a Workday or Greenhouse API call | Browser agent for a one-line `ats_list` | Access follows the method that works, and the method gets its script |
 | Workday or Workable boards checked or read by several scripts at once | Every one answered 429 (often a challenge page, not JSON): the limit is per IP, so parallel calls only reach it sooner | One at a time, a gap between calls, 30–90 s waits on a refusal; a big tenant once, by the first term |
 | A Workday board searched by every term | The search is fuzzy: in one user's area "swift" also matched every "shift", 2,000 jobs instead of 25, and more refusals | One word, the main one of the user's area (the first search term, which the runner already uses); a second only when it finds roles the first one misses |
-| A board of 9,000 openings read page by page to the end | 100 consecutive pages ended in 429 and the run failed | If it lists newest first, read back to `KINGS_SINCE` and stop (`script-templates/newest_first_since.py`) |
+| A board of 9,000 openings read page by page to the end | 100 consecutive pages ended in 429 and the run failed | If it lists newest first, read back to `KINGS_SINCE` and stop, `total` the board's own count or `null` (`script-templates/newest_first_since.py`) |
 | A shared agency board recorded as one employer, or its client roles dropped for having no company | Every role under the agency's name, or none for the client | The employer comes from the description; keep it empty for "our client"; a client's own source filters by that name (`script-templates/shared_board_by_client.py`) |
 | A 403 or an empty shell to `curl` recorded `browser-only` | The source read by an agent every day | Second look first: the page's own list call in headless (rung 4), the ATS board behind it, the real domain and `careers.<domain>`; only then `browser-only` |
 | A lead called `no-listing` after the company's own site showed nothing | The board existed on another domain | Read the real domain off an aggregator posting or a search snippet, try the country TLD, grep the page's script bundle and an aggregator posting's apply link for ATS hosts |
@@ -303,6 +306,7 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 | Only a rendered page has the list now | A Playwright script when the machine has it; otherwise the source's access becomes the browser and its script is removed |
 | A `suspect` whose site really shows that total | Nothing to fix: run it with `--only <id> --accept`, which makes it the new normal |
 | 0 openings (a `suspect` or an `empty`) | Zero is accepted only on the site's own word, seen outside the script: its careers page, rendered when it needs JavaScript, saying there are no openings. Then `--only <id> --accept --proof "<what it shows>"`. The script's own endpoint answering 0 again is not proof. The company's careers page lists jobs or points to another board → the rows above; the page can't be read → not settled |
+| An own script with no job listed, not even by the runner's probes (`suspect`) | The script is broken until the site shows otherwise: compare with the page. The site really lists nothing → `--only <id> --accept`, which holds for 60 days |
 | A challenge, a login or a paywall appeared, or the listing is gone | No way around it: recorded as step 4 says for that verdict, with the off reason when it goes off |
 | Not settled | The file's `attempts` + 1 and `tried` with what was seen; the old script stays. At 3 attempts it moves to `failed/` and the report asks the user |
 
