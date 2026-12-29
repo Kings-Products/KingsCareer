@@ -26,7 +26,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import profile_dir  # noqa: F401,E402
 from notion_schema import normalize_card  # noqa: E402
-from fold_cards import employer, place_free  # noqa: E402
+from fold_cards import employer, one_posting, place_free, settle  # noqa: E402
 import target_rule  # noqa: E402
 
 SALARY = re.compile(r"[$€£][\d.,]+\s*(?:k\s*)?(?:a|per|/)\s*(?:month|year|hour|mês|ano)", re.I)
@@ -63,8 +63,7 @@ def move(run, path, folder, dry):
 
 
 def absorb(card, other):
-    if card.get("check_description") and "check_description" not in other:
-        card["check_description"] = False
+    settle(card, other)
     places = {((c.get("pais") or None), c.get("local")) for c in card.get("copies") or []}
     for item in [{"pais": (other.get("pais") or [None])[0], "local": other.get("local"), "link": other["link"]}] + \
             list(other.get("copies") or []):
@@ -105,6 +104,9 @@ def main():
         for group in order:
             (path, card), rest = group[0], group[1:]
             for other_path, other in rest:
+                if not one_posting(card, other):
+                    kept.append((other_path, other))
+                    continue
                 absorb(card, other)
                 counts[name] += 1
                 move(run, other_path, "cards-folded", dry)
