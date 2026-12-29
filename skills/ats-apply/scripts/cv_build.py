@@ -678,7 +678,7 @@ def split_meta(meta):
         if not part:
             continue
         if date_shape(part):
-            dates.append(part)
+            dates.append(re.sub(r"\s*--\s*", " – ", part))  # `--` is how a keyboard types the dash
         elif LINK.search(part) or DOMAIN.match(unpark(part)) or SCHEME.match(unpark(part)):
             links.append(contact_item(part))
         elif unpark(part).lower() in MODES and not mode:
@@ -829,7 +829,7 @@ def read_template(path):
 def missing_lines(blocks, lang, document):
     """The lines of the texts whose words are not in the document: the last guard against a silent loss."""
     def normal(text):
-        return " ".join(text.split()).lower()
+        return " ".join(text.replace("--", " – ").split()).lower()
 
     body = re.sub(r"(?s)<head\b.*?</head>|<style\b.*?</style>|<script\b.*?</script>", " ", document)
     body = re.sub(r"<[^>]+>", " ", re.sub(r"</?(?:b|i|a)\b[^>]*>", "", body))

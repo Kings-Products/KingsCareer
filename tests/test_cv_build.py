@@ -586,9 +586,11 @@ class DateShapes(unittest.TestCase):
             self.assertEqual(cv_build.date_shape(part), "", part)
 
     def test_two_hyphens_join_dates_before_they_split_a_title(self):
-        document = render(entries("2019 -- 2021 | Porto\nNurse — Hospital A\n- did A"))
+        text = entries("2019 -- 2021 | Porto\nNurse — Hospital A\n- did A")
+        document = render(text)
         self.assertIn('<b>Hospital A</b></span><span class="right">Porto</span>', document)
-        self.assertIn('<span>Nurse</span><span class="right">2019 -- 2021</span>', document)
+        self.assertIn('<span>Nurse</span><span class="right">2019 – 2021</span>', document)
+        self.assertEqual(cv_build.missing_lines(cv_build.parse(text), "en", document), [])
 
     def test_a_title_on_the_dates_line_is_the_title(self):
         body = "Recruiter — Example Agency | 2019 – 2021\nResponsible for hiring in three countries\n- Filled 40 roles"
