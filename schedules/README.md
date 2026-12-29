@@ -69,7 +69,7 @@ kings schedule add source-repair --on-demand --ai @<prompts>/source-repair.md
 - A source queue you already schedule by the clock needs no chain: leave the setting `off`, unless you also want
   the sweep's employers as leads.
 
-Before you schedule a job, run `python3 -I <plugin>/lib/requirements.py <skill>`: a run with no one present stops at
+Before you schedule a job, run `python3 -I <plugin>/lib/requirements.py <automation>`: a run with no one present stops at
 what is missing.
 
 ## Ways to run them

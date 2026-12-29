@@ -37,7 +37,7 @@ read they stop and say so instead of writing the text themselves.
 | `{company}` | The company, only where the template asks for it |
 | `{role}` | The role title, usually only in the email subject |
 | `{cv_link}` | The public CV link from the profile index, in the text's language |
-| `{relocation}` | The `relocation` text, when the posting is in another country; otherwise the line is dropped |
+| `{relocation}` | The `relocation` text, when the posting is in another country; otherwise, or while it is still `<…>`, the line is dropped |
 | `{country}` | The posting's country, inside `relocation` |
 
 The skills fill the placeholders and change nothing else.

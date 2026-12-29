@@ -39,6 +39,8 @@
 
 ## Background
 
+<!-- Referral, e.g. "no, unless the pipeline names one". -->
+
 | Question | Answer |
 |---|---|
 | Highest degree | |
@@ -46,7 +48,7 @@
 | Other employment or conflict of interest | |
 | Related to an employee of the company | |
 | Previously applied to this company | (the pipeline answers this) |
-| Referral | no, unless the pipeline names one |
+| Referral | |
 
 ## Self-ratings and skills questions
 
@@ -57,7 +59,7 @@
 
 ## Voluntary disclosures (EEO, disability, veteran)
 
-<!-- Empty: the form gets "prefer not to answer". -->
+<!-- Empty: the form gets "prefer not to answer"; a form with no such choice waits for you. -->
 
 | Field | Answer |
 |---|---|

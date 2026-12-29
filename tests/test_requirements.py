@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -54,8 +55,20 @@ class Case(unittest.TestCase):
         self.assertIn(code, (0, 1))
         return {a["name"]: a for a in json.loads(out)["automations"]}
 
-    def missing(self, name):
-        return [item["what"] for item in self.results(name)[name]["missing"]]
+    def missing(self, name, key="missing"):
+        return [item["what"] for item in self.results(name)[name][key]]
+
+    def unchecked(self, name):
+        return self.missing(name, "unchecked")
+
+    def drop_rows(self, *starts, name="README.md"):
+        path = self.folder / name
+        lines = path.read_text(encoding="utf-8").splitlines()
+        path.write_text("\n".join(x for x in lines if not x.startswith(tuple("| " + s for s in starts))), encoding="utf-8")
+
+    def tailored(self):
+        self.value("rules.md", "Tailored CV", "`yes: summary`")
+        self.value("README.md", "CV match command", "`match --cv <cv>`")
 
     # A nurse who only wants to find jobs.
     def search_only(self):
@@ -95,8 +108,9 @@ class Fresh(Case):
         self.assertEqual(self.missing("job-sweep"), ["The roles you are looking for", "Your search terms"])
         self.assertEqual(self.missing("ats-apply"), ["Your full name", "Your email for applications",
                                                      "Your phone number", "Your CV file"])
-        self.assertEqual(self.missing("linkedin-outreach"),
-                         ["Your invitation note", "Your direct message text", "Who gets an invitation"])
+        self.assertEqual(self.missing("linkedin-invite"), ["Your invitation note", "Who gets an invitation"])
+        self.assertEqual(self.missing("linkedin-dm"), ["Your direct message text"])
+        self.assertEqual(self.missing("tailored-cv"), ["The texts of your CV", "A CV match command"])
         self.assertEqual(self.missing("application-email"), ["Your application email text", "Your CV file"])
 
     def test_all_sources_off_is_missing(self):
@@ -119,6 +133,7 @@ class Partial(Case):
 
     def test_a_complete_profile_is_all_ready(self):
         self.complete()
+        self.tailored()
         code, out, _ = self.run_it()
         self.assertEqual(code, 0, out)
 
@@ -145,7 +160,7 @@ class Partial(Case):
 class Elsewhere(Case):
     def test_texts_and_rules_kept_in_notion_are_not_missing(self):
         (self.folder / "notion.json").write_text(json.dumps({"pages": {"texts": "abc", "rules": "def"}}))
-        for name in ("linkedin-outreach", "application-email"):
+        for name in ("linkedin-invite", "linkedin-dm", "application-email"):
             missing = self.missing(name)
             self.assertNotIn("Your invitation note", missing)
             self.assertNotIn("Your application email text", missing)
@@ -154,7 +169,7 @@ class Elsewhere(Case):
 
     def test_text_rows_pointing_to_another_source_are_not_missing(self):
         self.edit("templates/README.md", "| `invite` | `en` | `invite.en.md` |", "| `invite` | `en` | block `abc123` |")
-        self.assertNotIn("Your invitation note", self.missing("linkedin-outreach"))
+        self.assertNotIn("Your invitation note", self.missing("linkedin-invite"))
 
     def test_cv_texts_in_notion_or_an_own_builder(self):
         self.value("README.md", "CV texts", "`notion: abc123`")
@@ -183,16 +198,6 @@ class NoneAndOld(Case):
         self.value("README.md", "Application queue (", "`none`")
         self.assertEqual(self.missing("job-apply"), ["Your CV file", "An application queue"])
 
-    def test_a_profile_without_newer_rows_reports_them_as_unchecked(self):
-        self.complete()
-        path = self.folder / "README.md"
-        path.write_text("\n".join(line for line in path.read_text().splitlines()
-                                  if not line.startswith(("| Application queue", "| Discovery log", "| CV files"))))
-        for name in ("job-apply", "source-discovery"):
-            result = self.results(name)[name]
-            self.assertTrue(result["ready"], result)
-            self.assertTrue(any(item["why"].startswith("Could not check") for item in result["optional"]))
-
     def test_a_profile_written_by_hand_is_not_reported_missing(self):
         for path in self.folder.rglob("*.md"):
             path.unlink()
@@ -202,6 +207,133 @@ class NoneAndOld(Case):
         self.assertEqual(self.missing("ats-apply"), [])
 
 
+class Unchecked(Case):
+    def test_an_absence_that_is_certain_is_missing(self):
+        self.complete()
+        (self.folder / "cv" / "texts.md").unlink()
+        self.drop_rows("CV texts", "Tailored CV build", "Discovery log", "Application queue")
+        self.assertEqual(self.missing("cv-build"), ["The texts of your CV"])
+        self.assertEqual(self.missing("source-discovery"), ["A folder for the discovery log"])
+        self.assertEqual(self.missing("job-apply"), ["An application queue"])
+
+    def test_a_row_in_the_person_s_own_words_is_unchecked_not_optional(self):
+        self.complete()
+        (self.folder / "cv" / "texts.md").unlink()
+        self.drop_rows("CV texts", "Tailored CV build", "Discovery log", "Application queue")
+        with open(self.folder / "README.md", "a", encoding="utf-8") as f:
+            f.write("\n| Apply queue | `q/` |\n| My CV text | a doc |\n| Folder of the discovery | `d/` |\n")
+        for name, what in (("cv-build", "The texts of your CV"), ("job-apply", "An application queue"),
+                           ("source-discovery", "A folder for the discovery log")):
+            result = self.results(name)[name]
+            self.assertTrue(result["ready"], result)
+            self.assertIn(what, self.unchecked(name))
+            self.assertNotIn(what, [item["what"] for item in result["optional"]])
+        _, out, _ = self.run_it("cv-build")
+        self.assertIn("could not check: The texts of your CV", out)
+
+    def test_a_renamed_row_beside_an_untouched_one_is_unchecked(self):
+        self.edit("README.md", "| Target roles", "| Roles I want")
+        self.assertEqual(self.missing("job-intake"), [])
+        self.assertEqual(self.unchecked("job-intake"), ["The roles you are looking for"])
+
+    def test_the_targeting_prose_of_older_templates_is_not_the_person_s(self):
+        self.edit("rules.md", "## Targeting\n", "## Targeting\n\n"
+                  "A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no "
+                  "stack.\nTerms are comma-separated whole words, case-insensitive.\n")
+        self.assertEqual(self.missing("job-intake"), ["The roles you are looking for"])
+
+    def test_an_untouched_reading_rule_beside_rules_in_notion_is_unchecked(self):
+        (self.folder / "notion.json").write_text(json.dumps({"pages": {"rules": "abc"}}))
+        self.assertIn("Permission to read LinkedIn profiles (yes)", self.unchecked("source-discovery"))
+        self.value("rules.md", "Read LinkedIn profiles", "`no`")
+        self.assertIn("Permission to read LinkedIn profiles (yes)", self.missing("source-discovery"))
+
+    def test_a_sources_command_with_untouched_local_terms_is_unchecked(self):
+        self.value("README.md", "Sources command", "`sources_cmd`")
+        self.assertIn("Your search terms", self.unchecked("job-sweep"))
+
+
+class CvFile(Case):
+    def test_any_way_of_writing_the_path(self):
+        self.complete()
+        uri = (self.folder / "cv.pdf").as_uri()
+        for cell in ("English: cv.pdf", "en:cv.pdf", "en - cv.pdf", "`zh-Hans: cv.pdf`", "`$HOME/cv.pdf`",
+                     f"`{uri}`", "`en: cv.pdf` (current)", "cv.pdf (English)"):
+            with self.subTest(cell=cell), mock.patch.dict(os.environ, {"HOME": str(self.folder)}):
+                self.value("README.md", "CV files", cell)
+                self.assertEqual(self.missing("ats-apply"), [])
+                self.assertEqual(self.unchecked("ats-apply"), [])
+
+    def test_what_is_not_a_plain_path_is_unchecked(self):
+        self.complete()
+        for cell in ("`https://example.com/cv.pdf`", "`cv/CV-{lang}.pdf`", "in my drive", "`a\0.pdf`"):
+            with self.subTest(cell=cell):
+                self.value("README.md", "CV files", cell)
+                self.assertEqual(self.missing("ats-apply"), [])
+                self.assertIn("Your CV file", self.unchecked("ats-apply"))
+
+    def test_a_plain_path_that_is_not_there_is_missing(self):
+        self.complete()
+        self.value("README.md", "CV files", "English: gone.pdf")
+        self.assertEqual(self.missing("ats-apply"), ["Your CV file"])
+
+    def test_a_cv_the_plugin_builds_for_each_posting(self):
+        self.complete()
+        self.value("README.md", "CV files", "`none`")
+        self.assertEqual(self.missing("ats-apply"), ["Your CV file"])
+        self.tailored()
+        self.assertEqual(self.missing("ats-apply"), [])
+
+
+class Answers(Case):
+    def test_message_texts_with_a_placeholder_left_are_not_written(self):
+        self.complete()
+        for left in ("<domains>", "<the kind of role you want: mode, place>"):
+            (self.folder / "templates" / "dm.en.md").write_text(f"Hi {{first_name}}, I work in {left}.\n")
+            self.assertEqual(self.missing("linkedin-dm"), ["Your direct message text"])
+        (self.folder / "templates" / "email.en.html").write_text('<p>Hi<br><a href="https://example.com">me</a></p>\n')
+        self.assertEqual(self.missing("application-email"), [])
+
+    def test_the_template_answers_nothing_for_the_person(self):
+        relocation = requirements.read(ROOT / "profile-template" / "templates" / "relocation.en.md").strip()
+        self.assertRegex(relocation, r"^<[^<>]+>$")
+        for name in ("answers.md", "facts.md"):
+            cells = [c for _, _, rows in requirements.tables(requirements.read(ROOT / "profile-template" / name))
+                     for r in rows for c in r[1:]]
+            self.assertEqual([c for c in cells if c in ("yes", "no") or c.startswith("no,")], [], name)
+        self.assertNotIn("| Bachelor's |", requirements.read(ROOT / "profile-template" / "facts.md"))
+
+    def test_personal_questions_are_offered_while_one_is_unanswered(self):
+        self.complete()
+        items = ["Your answers on employment and restrictions", "Your answers to voluntary questions"]
+        for name in ("ats-apply", "job-apply"):
+            optional = self.results(name)[name]["optional"]
+            for what in items:
+                why = next(item["why"] for item in optional if item["what"] == what)
+                self.assertIn("prefer not to answer", why.lower())
+        for label in ("Highest degree", "Non-compete", "Other employment", "Related to an employee"):
+            self.value("answers.md", label, "no")
+        self.assertNotIn(items[0], self.missing("ats-apply", "optional"))
+        for label in ("Gender", "Ethnicity", "Veteran status", "Disability"):
+            self.value("answers.md", label, "prefer not to answer")
+        self.assertNotIn(items[1], self.missing("ats-apply", "optional"))
+
+    def test_processes_kept_only_as_a_status(self):
+        self.value("README.md", "Processes folder", "`none`")
+        self.assertEqual(self.missing("process-log"), [])
+
+    def test_the_word_notion_in_a_note_does_not_hide_an_empty_texts_file(self):
+        self.value("README.md", "CV texts", "`cv/texts.md` (not Notion)")
+        self.assertEqual(self.missing("cv-build"), ["The texts of your CV"])
+
+    def test_tailoring_needs_the_match_command_and_not_the_facts(self):
+        self.complete()
+        self.edit("facts.md", "| 1 | Example Staffing | Recruiter |", "| 1 | | |")
+        self.assertEqual(self.missing("tailored-cv"), ["A CV match command"])
+        self.tailored()
+        self.assertEqual(self.missing("tailored-cv"), [])
+
+
 class Interface(Case):
     def test_json_shape(self):
         code, out, _ = self.run_it("--json", "job-sweep")
@@ -209,10 +341,29 @@ class Interface(Case):
         self.assertEqual(code, 1)
         self.assertEqual(set(data), {"profile", "ready", "automations"})
         result = data["automations"][0]
-        self.assertEqual(set(result), {"name", "does", "ready", "missing", "optional"})
+        self.assertEqual(set(result), {"name", "does", "ready", "missing", "unchecked", "optional"})
         for item in result["missing"] + result["optional"]:
             self.assertEqual(set(item), {"what", "where", "why"})
             self.assertTrue(all(item.values()))
+
+    def test_files_saved_with_a_byte_order_mark(self):
+        self.search_only()
+        for name in ("README.md", "sources.md"):
+            path = self.folder / name
+            path.write_text("\ufeff" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        (self.folder / "notion.json").write_text("\ufeff" + json.dumps({"pages": {"rules": "a"}}), encoding="utf-8")
+        self.assertEqual(self.missing("job-sweep"), [])
+        self.assertTrue(requirements.Profile(str(self.folder / "README.md")).notion["pages"])
+
+    def test_an_unexpected_error_is_not_reported_as_missing(self):
+        with mock.patch.object(requirements, "check", side_effect=RuntimeError("boom")):
+            code, _, err = self.run_it()
+        self.assertEqual(code, 2)
+        self.assertIn("boom", err)
+
+    def test_the_headless_allowlist_has_the_command(self):
+        text = (ROOT / "docs" / "permissions.md").read_text(encoding="utf-8")
+        self.assertIn('"Bash(python3 -I <plugin>/lib/requirements.py *)"', text)
 
     def test_an_unknown_automation_is_bad_usage(self):
         code, _, err = self.run_it("nope")
@@ -227,10 +378,14 @@ class Interface(Case):
         self.assertIn("profile-template", err)
 
 
+# Skills that check one automation per action.
+PARTS = {"linkedin-outreach": ("linkedin-invite", "linkedin-dm")}
+
+
 class Map(unittest.TestCase):
     def test_every_skill_is_in_the_map(self):
         skills = {p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")}
-        self.assertEqual(sorted(skills - set(requirements.AUTOMATIONS)), [])
+        self.assertEqual(sorted(skills - set(PARTS) - set(requirements.AUTOMATIONS)), [])
 
     def test_every_item_of_the_map_has_a_text_and_a_check(self):
         for name, (does, required, optional) in requirements.AUTOMATIONS.items():
@@ -239,12 +394,28 @@ class Map(unittest.TestCase):
                     self.assertIn(item, requirements.ITEMS)
                     self.assertTrue(callable(getattr(requirements.Profile, item, None)))
 
-    def test_a_skill_with_required_items_runs_the_check(self):
-        for name, (_, required, _) in requirements.AUTOMATIONS.items():
-            path = ROOT / "skills" / name / "SKILL.md"
-            if required and path.is_file():
-                with self.subTest(skill=name):
-                    self.assertIn("requirements.py %s" % name, path.read_text())
+    def test_a_skill_with_required_items_runs_the_check_and_covers_its_failure(self):
+        for path in (ROOT / "skills").glob("*/SKILL.md"):
+            names = [n for n in PARTS.get(path.parent.name, (path.parent.name,))
+                     if requirements.AUTOMATIONS[n][1]]
+            if not names:
+                continue
+            text = " ".join(path.read_text(encoding="utf-8").split())
+            with self.subTest(skill=path.parent.name):
+                self.assertIn("lib/requirements.py", text)
+                for name in names:
+                    self.assertIn(name, text)
+                self.assertIn('under "could not check"', text)
+                self.assertIn("cannot run", text)
+
+    def test_the_form_rule_for_personal_questions_is_the_same_in_both(self):
+        rule = []
+        for rel in ("skills/ats-apply/SKILL.md", "agents/form-filler.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            found = re.search(r"\*\*Voluntary and personal questions\*\*.*?(?=\n- |\n\n)", text, re.S)
+            self.assertTrue(found, rel)
+            rule.append(" ".join(found.group(0).split()))
+        self.assertEqual(rule[0], rule[1])
 
 
 if __name__ == "__main__":

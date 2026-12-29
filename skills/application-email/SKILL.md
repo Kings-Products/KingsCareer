@@ -12,7 +12,9 @@ This skill is the **order** between the two.
 
 **Requirements first:** `python3 -I <plugin>/lib/requirements.py application-email`. Exit 1 → with the user present, ask for what is
 missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
-gap with a guess or a default.
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (send command, CV paths, languages), `rules.md`, `facts.md`
@@ -44,7 +46,7 @@ also what an automated approval step is most likely to block as a real-world tra
 
 - Fill the placeholders: `{first_name}` (the recruiter's, capitalized; "Hi," with no name when
   the posting gives only an address), `{relocation}` (only when the posting is in another
-  country and the rule is `conditional`), `{role}` in the subject.
+  country and the rule is `conditional`; a `relocation` text still `<…>` is not written: ask, never send it), `{role}` in the subject.
 - **Mentioning the post** ("I saw your post…") follows `rules.md` → Outreach → "Mention the posting
   in the note or email?"; empty → no: the role goes in the subject and the body is the presentation.
 - When the posting asks for specifics (location, visa status, rate, availability), add **one

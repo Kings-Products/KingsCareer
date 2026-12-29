@@ -92,23 +92,6 @@ means "I don't have this", and the skill takes the path the row describes for it
 An automation with something missing doesn't start: it says what and where to write it. Check all of them with
 `python3 -I <plugin>/lib/requirements.py`, or some with their names after it (`--json` for the same data).
 
-| Automation | Needs |
-|---|---|
-| `job-sweep` | roles you look for, search terms, a source turned on |
-| `job-intake` | roles you look for |
-| `ats-apply` | name, email, phone, a CV file |
-| `job-apply` | what `ats-apply` needs, and an application queue |
-| `cv-build` | CV texts |
-| `tailored-cv` | CV texts, work experience |
-| `application-email` | the email text, a CV file |
-| `linkedin-outreach` | invitation and message texts, who gets an invitation |
-| `source-discovery` | permission to read profiles, a discovery log folder, roles you look for |
-| `source-check` | a sources page |
-| `process-log` | a processes folder (markdown pipeline) |
-| `platform-profile` | name, email, work experience |
-| `after-sweep` | only for the next steps you turned on: the job start command and the queue of each one |
-| The others | nothing |
-
 ## Your CV
 
 Write your texts once, in [cv/texts.md](cv/texts.md) (the file explains its own format), and name it in **CV

@@ -22,7 +22,9 @@ decide from memory.
 
 **Requirements first:** `python3 -I <plugin>/lib/requirements.py job-intake`. Exit 1 → with the user present, ask for what is
 missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
-gap with a guess or a default.
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
 
 Resolve `CAREER_PROFILE` (the `CAREER_PROFILE` environment variable, then the `CAREER_PROFILE:` line in
 the project's `CLAUDE.md` or `AGENTS.md`, then in `~/.claude/CLAUDE.md`). The name maps to nothing →

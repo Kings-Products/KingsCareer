@@ -35,8 +35,9 @@ say so; a reader that reports a LinkedIn warning later in the run → this skill
 
 **Requirements first:** `python3 -I <plugin>/lib/requirements.py source-discovery`. Exit 1 → with the user present, ask for what is
 missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
-gap with a guess or a default. A `no` on reading profiles is an
-answer, not a gap: say it is off and stop.
+gap with a guess or a default. A `no` on reading profiles is an answer, not a gap: say it is off and stop. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (Sources page, Sources command when there is one, **Discovery

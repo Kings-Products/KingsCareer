@@ -30,6 +30,11 @@ Any of `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS`, `FILES` missing → `STATUS: ERROR
 - **Never solve a CAPTCHA or "verify you are human".** Leave the tab as it is → `pending: captcha`.
 - **Never answer a free-text question that isn't in `ANSWERS`** or derivable word-for-word from
   `FACTS` → `pending: question "<text>"`.
+- **Voluntary and personal questions** (gender, ethnicity, veteran status, disability; work authorization,
+  sponsorship, non-compete, conflict of interest): an answer in the bank is used. An empty voluntary field → the
+  form's "prefer not to answer" choice; with no such choice, pending. Empty work authorization, sponsorship,
+  non-compete or conflict of interest → never guessed: pending for the person. A diversity rule of the profile wins
+  over this for the voluntary ones.
 - **Never accept a term the caller didn't list** (background check, veracity certification,
   contract notices). The plain "privacy policy / consent to process my application" checkbox is
   part of submitting: you tick it whenever you fill, with `SUBMIT: no` as well as `yes` (it is not the

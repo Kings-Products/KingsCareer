@@ -7,9 +7,9 @@
 
 Exit 0: all ready. 1: something required is missing. 2: bad usage, or no profile to read.
 
-Only what can be verified is reported as missing. A thing kept elsewhere (Notion, a command of your own) counts
-as present; a thing that can't be checked (no such row, another wording) is listed as optional. Python 3.9+,
-standard library only.
+Missing is what is certainly not there. A thing kept elsewhere (Notion, a command of your own) counts as present.
+A required thing that can't be judged (a row in your own words, a link instead of a file) is listed as "could not
+check": it doesn't block, and whoever runs the automation looks for it. Python 3.9+, standard library only.
 """
 import argparse
 import glob
@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+from urllib.parse import unquote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(ROOT, "profile-template")
@@ -25,7 +26,7 @@ from after_sweep import read_settings  # noqa: E402
 from career_profile_path import profile_index  # noqa: E402
 
 APPLY = ("name", "email", "phone", "cv_file")
-ANSWERS = ("salary", "authorization", "availability", "cover_letter")
+ANSWERS = ("salary", "authorization", "availability", "employment", "voluntary", "cover_letter")
 
 # automation: (what it does, required items, optional items)
 AUTOMATIONS = {
@@ -35,11 +36,12 @@ AUTOMATIONS = {
     "job-intake": ("Reads one job posting you share and decides what to do with it.", ("target",), ()),
     "ats-apply": ("Fills and sends an application form.", APPLY, ANSWERS),
     "job-apply": ("Applies to the roles waiting in your queue.", APPLY + ("queue",), ANSWERS),
-    "tailored-cv": ("Adjusts your CV to one posting.", ("cv_texts", "experience"), ("cv_match", "vocabulary")),
+    "tailored-cv": ("Adjusts your CV to one posting.", ("cv_texts", "cv_match"), ("experience", "vocabulary")),
     "cv-build": ("Builds your CV as a PDF.", ("cv_texts",), ()),
     "application-email": ("Sends an application by email.", ("email_text", "cv_file"), ("send_command",)),
-    "linkedin-outreach": ("Sends LinkedIn invitations and messages.",
-                          ("invite_text", "dm_text", "invite_who"), ("invite_budget", "linkedin_plan")),
+    "linkedin-invite": ("Sends LinkedIn invitations.", ("invite_text", "invite_who"),
+                        ("invite_budget", "linkedin_plan")),
+    "linkedin-dm": ("Sends LinkedIn messages to your connections.", ("dm_text",), ()),
     "source-discovery": ("Finds new job sources through the recruiters you know.",
                          ("read_profiles", "discovery_log", "target"), ("source_queue",)),
     "source-check": ("Tests a job site and adds it to your sources.", ("sources_page",), ("scripted_sources",)),
@@ -85,10 +87,15 @@ ITEMS = {
     "authorization": ("Your work authorization", "answers.md, section Authorization and mobility",
                       "Forms often ask for it."),
     "availability": ("Your availability and notice", "answers.md, section Availability", "Forms often ask for it."),
+    "employment": ("Your answers on employment and restrictions", "answers.md, section Background",
+                   'They are never guessed. "Prefer not to answer" is a valid answer.'),
+    "voluntary": ("Your answers to voluntary questions", "answers.md, section Voluntary disclosures",
+                  'Gender, ethnicity, veteran status and disability are yours to say. "Prefer not to answer" is a '
+                  "valid answer."),
     "cover_letter": ("A cover letter", "templates/cover-letter file, or " + INDEX_ROW % "Cover letter files",
                      "Some forms have a field for it."),
     "cv_match": ("A CV match command", INDEX_ROW % "CV match command",
-                 "It reports which words of the posting the CV lacks."),
+                 "A tailored CV is checked against the posting with it."),
     "vocabulary": ("The terms of your field", "cv-vocabulary.json, \"terms\"", "The CV match reads them."),
     "email_text": ("Your application email text", "templates/email file, listed in templates/README.md",
                    "The email is written from it, never from scratch."),
@@ -131,11 +138,17 @@ ITEMS = {
 }
 
 UNSET = ("e.g.", "empty →", "optional. empty")
+# Prose that released templates had and the current one words otherwise: not the person's own text.
+SHIPPED_BEFORE = {
+    "A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.",
+    "Terms are comma-separated whole words, case-insensitive.",
+}
+HTML_TAG = re.compile(r"</?(?:p|br|a|b|i|u|em|strong|span|div|ul|ol|li|table|tr|td|h[1-6])(?=[\s/>])[^<>]*>", re.I)
 
 
 def read(path):
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
             return re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
     except OSError:
         return None
@@ -169,11 +182,21 @@ def first_value(cell):
 
 
 def any_of(*cells):
-    """True when one row is set, False when rows exist and none is, None when there is no such row."""
+    """True when one row is set; False when every row is there and none is; None when one isn't found (the person
+    may have renamed it)."""
     states = [state(c) for c in cells]
     if "set" in states:
         return True
-    return None if all(s == "absent" for s in states) else False
+    return None if "absent" in states else False
+
+
+def placeholders():
+    """The `<...>` blanks of the message texts the plugin ships."""
+    found = set()
+    for path in glob.glob(os.path.join(glob.escape(TEMPLATE), "templates", "*")):
+        if not path.endswith("README.md"):
+            found.update(re.findall(r"<[^<>\n]+>", read(path) or ""))
+    return {p for p in found if not HTML_TAG.fullmatch(p)}
 
 
 def section(text, title):
@@ -235,12 +258,17 @@ class Profile:
 
     def own_text(self, name, title):
         """Lines the person wrote in a section, outside its tables: what a check by row can't judge."""
-        shipped = set(section(read(os.path.join(TEMPLATE, name)), title) or ())
+        shipped = set(section(read(os.path.join(TEMPLATE, name)), title) or ()) | SHIPPED_BEFORE
         return any(line.strip() and not line.startswith(("|", "#")) and line not in shipped
                    for line in section(self.page(name), title) or ())
 
     def setting(self, label):
         return row(self.settings, label)
+
+    def worded(self, *words):
+        """A filled row whose label has all these words: maybe the person's own name for a row."""
+        return any(all(w in label for w in words) and state(v) == "set"
+                   for label, v in self.settings.items() if not label.startswith("["))  # the Pages table's links
 
     def switch(self, label):
         return bool(re.match(r"\W*(on|yes)\b", (self.setting(label) or "").lower()))
@@ -263,8 +291,9 @@ class Profile:
 
     # Items: True there, False missing, None can't tell.
     def target(self, *more):
-        found = any_of(self.setting("target roles"), row(self.rules, "role focus"), row(self.rules, "what to record"),
-                       *more)
+        if state(row(self.rules, "what to record")) == "set":
+            return True
+        found = any_of(self.setting("target roles"), row(self.rules, "role focus"), *more)
         if found is False and ("rules" in self.notion["pages"] or self.own_text("rules.md", "targeting")):
             return None
         return found
@@ -276,7 +305,8 @@ class Profile:
     def search_terms(self):
         found = any_of(row(read_settings(self.sources() or ""), "search terms"))
         if found is not True and self.sources_elsewhere():
-            return True
+            # A sources command says nothing about where the terms are: untouched local ones leave it open.
+            return None if found is False and any_of(self.setting("sources command")) is True else True
         return None if found is False and self.own_text(self.sources_file() or "sources.md", "search") else found
 
     def sources_page(self):
@@ -313,12 +343,17 @@ class Profile:
 
     def read_profiles(self):
         cell = row(self.rules, "read linkedin profiles to discover sources")
+        untouched = state(cell) in ("absent", "unset") or "(default)" in cell
+        if untouched and "rules" in self.notion["pages"]:
+            return None
         if state(cell) in ("set", "none"):
             return not re.match(r"\W*(no|none|não|off)\b", cell.lower())
-        return self.rule("read linkedin profiles to discover sources")
+        return any_of(cell)
 
     def freshness(self):
-        return any_of(row(read_settings(self.sources() or ""), "freshness"), row(self.rules, "freshness"))
+        if state(row(self.rules, "freshness")) == "set":
+            return True
+        return any_of(row(read_settings(self.sources() or ""), "freshness"))
 
     def location_terms(self):
         return any_of(row(read_settings(self.sources() or ""), "location terms"))
@@ -331,7 +366,8 @@ class Profile:
         cells = [row(rows, label), rows.get(short)]
         if "none" in [state(c) for c in cells] or "set" in [state(c) for c in cells + [other]]:
             return True
-        return False if text is None else any_of(*cells)
+        value = cells[0] if cells[0] is not None else cells[1]
+        return False if text is None else any_of(value)
 
     def name(self):
         return self.fact("full name", "name")
@@ -356,22 +392,50 @@ class Profile:
         rows = [r for _, _, table in tables("\n".join(section(self.page("facts.md"), "stories") or ())) for r in table]
         return any(any(r) for r in rows) if rows else None
 
-    def cv_file(self):
+    def cv_on_disk(self):
+        """The paths of the "CV files" row: True when one exists, False when they are plain and none does."""
         cell = self.setting("cv files")
         if state(cell) != "set":
             return None if cell is None else False
-        parts = re.findall(r"`([^`]+)`", cell) or re.split(r"[·;,]", cell)
-        paths = [re.sub(r"^\s*[A-Za-z]{2}(?:[-_][A-Za-z]{2})?\s*:\s+", "", p).strip() for p in parts]
-        paths = [p for p in paths if p.lower().endswith((".pdf", ".docx", ".doc"))]
-        for path in paths:
-            try:
-                os.stat(self.path(path))
-                return True
-            except FileNotFoundError:
-                pass
-            except OSError:  # there, but this process may not look (macOS privacy folders)
-                return True
-        return not paths
+        parts = re.findall(r"`([^`]+)`", cell)
+        whole = cell.replace("`", "")
+        absent = unsure = False
+        for part in parts + [whole] + re.split(r"[·;,]", whole):
+            part = part.strip(" *")
+            if re.search(r"https?://|[{}<>*]", part):
+                unsure = True
+                continue
+            if "file://" in part:
+                part = unquote(re.sub(r"file://(localhost)?(/(?=[A-Za-z]:))?", "", part))
+            # Any label may come before the path: try the text after each separator too.
+            for text in [part] + [part[m.end():] for m in re.finditer(r"[:=]\s*|\s[-–—>→]+\s", part)]:
+                found = re.match(r"\s*(.+\.(?:pdf|docx?))(?!\w)", text, re.I)
+                if not found:
+                    continue
+                path = self.path(os.path.expandvars(found.group(1)))
+                try:
+                    os.stat(path)
+                    return True
+                except PermissionError:  # there, but this process may not look (macOS privacy folders)
+                    return True
+                except (FileNotFoundError, NotADirectoryError):
+                    if "$" in path or "%" in path:
+                        unsure = True
+                    else:
+                        absent = True
+                except (OSError, ValueError):
+                    unsure = True
+        return False if absent and not unsure else None
+
+    def cv_file(self):
+        found = self.cv_on_disk()
+        if found is True or self.cv_texts() is not True or self.cv_match() is not True:
+            return found
+        # With tailoring on, the CV that is attached is built for each posting (ats-apply 2b).
+        cell = row(self.rules, "tailored cv")
+        if state(cell) == "set" and not re.match(r"\W*(no|não|off)\b", cell.lower()):
+            return True
+        return None if "rules" in self.notion["pages"] else found
 
     def cv_texts(self):
         if state(self.setting("tailored cv build")) == "set":
@@ -379,23 +443,34 @@ class Profile:
         cell = self.setting("cv texts")
         if state(cell) == "set":
             value = first_value(cell)
-            if "notion" in cell.lower() or not value.endswith(".md"):
+            if "notion" in value.lower() or not value.endswith(".md"):
                 return True
             return filled_cv(self.page(value))
-        texts = self.page("cv/texts.md")
-        if filled_cv(texts):
+        if filled_cv(self.page("cv/texts.md")):
             return True
-        return None if cell is None and texts is None else False
+        return None if cell is None and self.worded("cv", "text") else False
+
+    def answers(self, title):
+        """The rows of a section of answers.md."""
+        return [r for _, _, t in tables("\n".join(section(self.page("answers.md"), title) or ())) for r in t]
 
     def answer(self, title):
+        """One row of the section filled by the person."""
         if "rules" in self.notion["pages"]:
             return True
-        rows = tables("\n".join(section(self.page("answers.md"), title) or ()))
+        rows = self.answers(title)
         if not rows:
             return None
         shipped = {tuple(r) for _, _, t in tables(read(os.path.join(TEMPLATE, "answers.md"))) for r in t}
-        return any(len(r) > 1 and state(r[1]) in ("set", "none") and tuple(r) not in shipped
-                   for _, _, t in rows for r in t)
+        return any(len(r) > 1 and state(r[1]) in ("set", "none") and tuple(r) not in shipped for r in rows)
+
+    def all_answered(self, title):
+        """Every question of the section that is the person's alone to answer."""
+        if "rules" in self.notion["pages"]:
+            return True
+        rows = [r for r in self.answers(title)
+                if len(r) > 1 and not r[0].lower().startswith(("previously applied", "referral"))]
+        return all(state(r[1]) in ("set", "none") for r in rows) if rows else None
 
     def salary(self):
         return self.answer("compensation")
@@ -406,14 +481,20 @@ class Profile:
     def availability(self):
         return self.answer("availability")
 
+    def employment(self):
+        return self.all_answered("background")
+
+    def voluntary(self):
+        return self.all_answered("voluntary")
+
     def written(self, path):
-        """A template file of the person's own: not the plugin's example, no `<placeholder>` left."""
+        """A template file of the person's own: not the plugin's example, none of its blanks left."""
         text = read(path)
         if text is None:
             return False
         shipped = read(os.path.join(TEMPLATE, "templates", os.path.basename(path)))
         return (bool(text.strip()) and text.split() != (shipped or "").split()
-                and not re.search(r"<(?:your name|seniority|role|N|Paragraph \d)\b", text))
+                and not any(blank in text for blank in placeholders()))
 
     def text(self, name):
         if "texts" in self.notion["pages"]:
@@ -465,7 +546,10 @@ class Profile:
         return any_of(self.setting("linkedin weekly invitation budget"))
 
     def discovery_log(self):
-        return any_of(self.setting("discovery log"))
+        cell = self.setting("discovery log")
+        if cell is None:
+            return None if self.worded("discovery") else False
+        return any_of(cell)
 
     def source_queue(self):
         return any_of(self.setting("source queue"))
@@ -474,7 +558,13 @@ class Profile:
         return any_of(self.setting("scripted sources"))
 
     def queue(self):
-        return any_of(self.setting("application queue"), self.setting("application queue command"))
+        folder = self.settings.get("application queue", next(
+            (v for k, v in self.settings.items()
+             if k.startswith("application queue ") and not k.startswith("application queue command")), None))
+        command = row(self.settings, "application queue command")
+        if folder is None and command is None:
+            return None if self.worded("appl", "queue") else False
+        return any_of(folder, command)
 
     def mail_tool(self):
         return any_of(self.setting("email reading tool"))
@@ -485,7 +575,9 @@ class Profile:
     def processes(self):
         if "notion" in first_value(self.setting("pipeline format")).lower():
             return True
-        return any_of(self.setting("processes folder"))
+        cell = self.setting("processes folder")
+        # `none` is an answer: a process is then only a status in pipeline.md.
+        return True if state(cell) == "none" else any_of(cell)
 
     def linkedin_url(self):
         return any_of(self.setting("linkedin profile url"))
@@ -514,30 +606,26 @@ class Profile:
                 or state(self.setting("source queue")) == "set")
 
 
-def entry(item, note=""):
+def entry(item):
     what, where, why = ITEMS[item]
-    return {"what": what, "where": where, "why": note + why}
+    return {"what": what, "where": where, "why": why}
 
 
 def check(profile, name):
     does, required, optional = AUTOMATIONS[name]
-    missing, extra = [], []
-    for item in required:
-        found = getattr(profile, item)()
-        if found is False:
-            missing.append(entry(item))
-        elif found is None:
-            extra.append(entry(item, "Could not check this one. "))
-    extra += [entry(item) for item in optional if getattr(profile, item)() is False]
-    return {"name": name, "does": does, "ready": not missing, "missing": missing, "optional": extra}
+    found = {item: getattr(profile, item)() for item in required}
+    missing = [entry(item) for item in required if found[item] is False]
+    return {"name": name, "does": does, "ready": not missing, "missing": missing,
+            "unchecked": [entry(item) for item in required if found[item] is None],
+            "optional": [entry(item) for item in optional if getattr(profile, item)() is False]}
 
 
 def show(folder, results):
     lines = [f"Profile: {folder}"]
     for result in results:
         lines += ["", f"{result['name']}: {'ready' if result['ready'] else 'MISSING'} - {result['does']}"]
-        for label in ("missing", "optional"):
-            for item in result[label]:
+        for key, label in (("missing", "missing"), ("unchecked", "could not check"), ("optional", "optional")):
+            for item in result[key]:
                 lines += [f"  {label}: {item['what']}", f"    write it in: {item['where']}", f"    why: {item['why']}"]
     return "\n".join(lines)
 
@@ -550,21 +638,24 @@ def main(argv=None):
     unknown = [n for n in a.automation if n not in AUTOMATIONS]
     if unknown:
         ap.error(f"unknown automation: {', '.join(unknown)}. Known: {', '.join(AUTOMATIONS)}")
-    index = profile_index()
-    if not os.path.isfile(index):
-        print(f"No career profile: looked for {index}.\nCreate one by copying {TEMPLATE} to "
-              f"{os.path.dirname(index)}, then fill it in. To keep it elsewhere, set CAREER_PROFILE to its folder.",
-              file=sys.stderr)
+    try:
+        index = profile_index()
+        if not os.path.isfile(index):
+            print(f"No career profile: looked for {index}.\nCreate one by copying {TEMPLATE} to "
+                  f"{os.path.dirname(index)}, then fill it in. To keep it elsewhere, set CAREER_PROFILE to its folder.",
+                  file=sys.stderr)
+            return 2
+        profile = Profile(index)
+        results = [check(profile, name) for name in a.automation or AUTOMATIONS]
+        ready = all(r["ready"] for r in results)
+        if a.json:
+            print(json.dumps({"profile": profile.folder, "ready": ready, "automations": results}, indent=2))
+        else:
+            print(show(profile.folder, results))
+    except Exception as error:  # exit 1 means "something is missing": a failure must not look like that
+        print(f"requirements.py failed: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
-    profile = Profile(index)
-    results = [check(profile, name) for name in a.automation or AUTOMATIONS]
-    ready = all(r["ready"] for r in results)
-    if a.json:
-        print(json.dumps({"profile": profile.folder, "ready": ready, "automations": results}, indent=2))
-    else:
-        print(show(profile.folder, results))
     return 0 if ready else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

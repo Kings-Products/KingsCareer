@@ -15,7 +15,7 @@ never has to decide.
 here names it.
 
 1. Read the profile index (`CAREER_PROFILE`, as in §2) and run `python3 -I <plugin>/lib/requirements.py cv-build`
-   (exit 1 → step 2). A **Tailored CV build** command of its own → that builder.
+   (exit 1 → step 2; "could not check" or a script that cannot run → as in §2). A **Tailored CV build** command of its own → that builder.
 2. **No CV texts** → say what is needed: name, contacts,
    each job with its dates, place, role, company and what was done, education, skills, and the languages wanted. The
    texts go in `cv/texts.md` (copy the plugin's `profile-template/cv/texts.md`, which explains the format; set CV
@@ -66,7 +66,9 @@ profile's site notes for that specific site.
 
 **Requirements first:** `python3 -I <plugin>/lib/requirements.py ats-apply`. Exit 1 → with the user present, ask for what is
 missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
-gap with a guess or a default.
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
 
 1. `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said
    in one line; else ask) → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
@@ -171,7 +173,11 @@ it should. `SUBMIT: yes` stays available for runs the user explicitly delegates 
 - **Unmatched questions don't need a separate map run.** With `SUBMIT: no` the agent fills
   everything the profile covers and lists the unmatched questions. Take those through §2, step 3, show only
   the ones its table says to show, type the answers here in the same tab, then submit.
-- **Diversity / EEO questions** follow the profile's rule; with no rule, "prefer not to answer".
+- **Voluntary and personal questions** (gender, ethnicity, veteran status, disability; work authorization,
+  sponsorship, non-compete, conflict of interest): an answer in the bank is used. An empty voluntary field → the
+  form's "prefer not to answer" choice; with no such choice, pending. Empty work authorization, sponsorship,
+  non-compete or conflict of interest → never guessed: pending for the person. A diversity rule of the profile wins
+  over this for the voluntary ones.
 - **When the profile wants the form shown first**, a comment on the draft ("looks good") approves the
   text, not the submit: ask whether to send and wait for an explicit yes; after any change, show the
   whole form draft again, never only the changed answer.

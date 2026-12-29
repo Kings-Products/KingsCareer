@@ -41,10 +41,11 @@ Check My Information (postal code, phone country) before saving.
 ## Questions
 
 Typical: non-compete, authorized to work in <country>, sponsorship needed, former employee,
-open to relocation. All from the answer bank. "How did you hear about us" may have no LinkedIn
+open to relocation. All from the answer bank: with work authorization, sponsorship or non-compete empty there, the
+field is pending, never guessed. "How did you hear about us" may have no LinkedIn
 option: use "Internet". Voluntary disclosures and self-identification
 (gender, ethnicity, veteran, disability) also from the bank — the user's choice to decline is
-an answer, not a gap. The self-ID form asks for name and today's date.
+an answer, not a gap. Empty in the bank → the "prefer not to answer" choice; with none, pending. The self-ID form asks for name and today's date.
 
 ## Confirm
 
