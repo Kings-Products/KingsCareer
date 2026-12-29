@@ -21,7 +21,7 @@ LINK = "https://europa.eu/eures/portal/jv-se/jv-details/%s?lang=en"
 HEADERS = {"Content-Type": "application/json"}
 GAP = 10.0            # the crawl-delay of europa.eu
 DELAY_DAYS = 1        # the portal's days are UTC, so one before the window may be inside it
-MAX_PAGES = 45        # 50 jobs a page: one search may take the whole budget
+MAX_PAGES = 90        # 50 jobs a page: two passes, so a busy term in a big country is read to the end
 MAX_REQUESTS = 45     # of one pass; the time limit may stop it sooner, and the runner goes on
 SORT = "MOST_RECENT"
 PERIODS = ((1, "LAST_DAY"), (3, "LAST_THREE_DAYS"), (7, "LAST_WEEK"), (30, "LAST_MONTH"))
