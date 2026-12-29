@@ -4,6 +4,8 @@
   company_leads.py <cards folder>... --queue <folder> --sources <sources page>
                    [--discovery <log folder>] [--exclude "<name>, <name>"] [--dry-run]
   company_leads.py checked --queue <folder> <lead files>...
+  company_leads.py checked --queue <folder> --name <company> --verdict <verdict> [--why <reason>]
+  company_leads.py seen --queue <folder> [--discovery <log folder>] <company>...
 
 One lead file per new company. A company is left out when a card names none, or names a job board, when it is
 on the sources page, when it waits in the queue (`failed/`, `results/` and `discarded/` included), when it was
@@ -13,7 +15,9 @@ names that hold it as whole words.
 
 `checked.tsv` in the queue folder keeps the companies that went through the queue, so one checked and not
 recorded is not queued again; delete its row to have it checked again. It learns them from what the queue holds
-at each run, and from `checked`, which the queue run calls before it deletes a lead file, whoever queued it. Cards are data written from web pages:
+at each run, and from `checked`, which the queue run calls before it deletes a lead file, whoever queued it: the
+verdict, the reason and the date come from that lead's file in `results/`. `--name` keeps a company checked outside
+the queue. `seen` says what is known of a company before anyone checks it again. Cards are data written from web pages:
 only bounded names and http(s) addresses leave them. Python 3.9+, standard library only.
 """
 import argparse
@@ -37,7 +41,8 @@ except ImportError:  # not on Windows: two runs at once are then not serialised
     fcntl = None
 
 LEDGER = "checked.tsv"
-LEDGER_COLS = ["key", "name", "queued_on"]
+LEDGER_COLS = ["key", "name", "queued_on", "checked_on", "verdict", "why"]
+MAX_WHY = 300
 MAX_NAME = 100
 MAX_URL = 300
 MAX_CARD = 2_000_000
@@ -388,10 +393,15 @@ def read_ledger(queue):
     rows = {}
     for line in text.splitlines():
         cells = [one_line(c) for c in line.split("\t")]
-        cells = [c for c in cells if c and not re.fullmatch(r"\d{4}-\d{2}-\d{2}|key|name|queued_on", c)]
-        if cells and key(cells[-1]):  # `key, name` or a name alone
-            rows[key(cells[-1])] = {"key": key(cells[-1]), "name": cells[-1], "queued_on": ""}
+        if len(cells) > 1 and cells[0] and cells[0] == key(cells[1]):  # a whole row
+            rows[cells[0]] = dict(zip(LEDGER_COLS, cells + [""] * len(LEDGER_COLS)))
+        elif len(cells) == 1 and key(cells[0]):  # a name alone
+            rows[key(cells[0])] = ledger_row(cells[0], queued_on="")
     return rows, True
+
+
+def ledger_row(name, **fields):
+    return {**dict.fromkeys(LEDGER_COLS, ""), "key": key(name), "name": one_line(name), **fields}
 
 
 def save_ledger(queue, ledger):
@@ -400,30 +410,64 @@ def save_ledger(queue, ledger):
     os.replace(tmp, queue / LEDGER)
 
 
-def remember(ledger, name):
+def remember(ledger, name, verdict="", why=""):
+    """Keep the company; what was found replaces an earlier finding, and no finding never erases one."""
     k = key(name)
-    if k:
-        ledger.setdefault(k, {"key": k, "name": one_line(name), "queued_on": datetime.date.today().isoformat()})
+    if not k:
+        return
+    today = datetime.date.today().isoformat()
+    row = ledger.setdefault(k, ledger_row(name, queued_on=today))
+    if verdict:
+        row.update(checked_on=today, verdict=one_line(verdict), why=one_line(why, MAX_WHY))
 
 
-def checked(queue, files):
-    """Put the companies of these lead files in the ledger. Returns how many are new to it."""
+def read_object(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else {}
+
+
+def checked(queue, files=(), name=None, verdict="", why=""):
+    """Put the companies of these lead files, or this one, in the ledger, with what the check found.
+    Returns how many are new to it."""
     queue = Path(queue)
     queue.mkdir(parents=True, exist_ok=True)
     with locked(queue):
-        ledger, rebuilt = read_ledger(queue)
+        ledger = read_ledger(queue)[0]
         before = len(ledger)
         for path in map(Path, files):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, RecursionError):
+            data = read_object(path)
+            if data is None:
                 print(f"not readable, its file name is kept: {path.name}", file=sys.stderr)
-                data = None
-            name = one_line(data.get("name")) if isinstance(data, dict) else ""
-            remember(ledger, name or path.stem)
-        if len(ledger) != before or rebuilt:
-            save_ledger(queue, ledger)
+            found = read_object(queue / "results" / path.name) or {}
+            remember(ledger, one_line((data or {}).get("name")) or path.stem, one_line(found.get("verdict")),
+                     found.get("reason") or found.get("notes"))
+        if name:
+            remember(ledger, name, verdict, why)
+        save_ledger(queue, ledger)
     return len(ledger) - before
+
+
+def seen(queue, names, discovery=None):
+    """One line per name: what an earlier check found, or that nobody checked it."""
+    known = {}
+    if discovery:
+        rows = discovery_log.load(Path(discovery) / "companies.tsv", discovery_log.COMPANY_COLS, "company_id")
+        for row in rows.values():
+            if row["stage"] not in UNCHECKED:
+                for k in aliases(row["name"]):
+                    known[k] = f"{row['stage']} (discovery log)" + (f": {row['note']}" if row["note"] else "")
+    for row in read_ledger(Path(queue))[0].values():
+        found = " ".join(x for x in (row["checked_on"], row["verdict"]) if x) or f"queued {row['queued_on']}".strip()
+        for k in aliases(row["name"]):
+            known[k] = found + (f": {row['why']}" if row["why"] else "")
+    out = []
+    for name in names:
+        found = next((known[k] for k in sorted(aliases(name)) if k in known), None)
+        out.append(f"{one_line(name)}: {one_line(found, MAX_WHY * 2) if found else 'not checked yet'}")
+    return out
 
 
 def run(cards, queue, sources, discovery=None, exclude=(), dry_run=False):
@@ -508,12 +552,30 @@ def summary(leads, counts, dry_run=False):
 
 def main_checked(argv):
     ap = argparse.ArgumentParser(prog="company_leads.py checked")
-    ap.add_argument("files", nargs="+", help="lead files of the queue")
+    ap.add_argument("files", nargs="*", help="lead files of the queue")
     ap.add_argument("--queue", required=True, help="the profile's Source queue folder")
+    ap.add_argument("--name", help="a company checked outside the queue")
+    ap.add_argument("--verdict", default="", help="what the check found (with --name)")
+    ap.add_argument("--why", default="", help="the reason, in one line (with --name)")
     a = ap.parse_args(argv)
     if a.queue.strip().lower() in ("", "none"):
         ap.error("--queue: the profile has no Source queue")
-    print(f"company leads: {checked(a.queue, a.files)} added to {LEDGER}, {len(a.files)} lead file(s) read")
+    if bool(a.name) != bool(a.verdict) or not (a.files or a.name):
+        ap.error("give lead files, or --name with --verdict")
+    added = checked(a.queue, a.files, a.name, a.verdict, a.why)
+    print(f"company leads: {added} added to {LEDGER}, {len(a.files)} lead file(s) read")
+    return 0
+
+
+def main_seen(argv):
+    ap = argparse.ArgumentParser(prog="company_leads.py seen")
+    ap.add_argument("names", nargs="+", help="company names")
+    ap.add_argument("--queue", required=True, help="the profile's Source queue folder")
+    ap.add_argument("--discovery", help="the Discovery log folder")
+    a = ap.parse_args(argv)
+    if a.queue.strip().lower() in ("", "none"):
+        ap.error("--queue: the profile has no Source queue")
+    print("\n".join(seen(a.queue, a.names, a.discovery)))
     return 0
 
 
@@ -521,6 +583,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["checked"]:
         return main_checked(argv[1:])
+    if argv[:1] == ["seen"]:
+        return main_seen(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cards", nargs="+", help="a run's cards folder")
     ap.add_argument("--queue", required=True, help="the profile's Source queue folder")

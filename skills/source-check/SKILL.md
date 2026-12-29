@@ -43,6 +43,12 @@ browser. A profile that lists none takes the neutral values as they are.
 Already a source with an API that works → say so in one line and stop. A source that is only a
 social network post or a person's profile is not a board: skip it.
 
+**Checked before?** With a **Source queue** in the index, ask before validating a company or a site that is not a
+source yet:
+`python3 -I <plugin>/skills/source-check/scripts/company_leads.py seen --queue <queue> [--discovery <Discovery log>] "<name>" …`.
+An earlier check that found no source → don't repeat it: say when it was, what it found and why, and go on only when
+the user asks for it again or the reason may have changed (the site was down, a rule of the profile that is now off).
+
 ## 3. Validate — in parallel
 
 One `source-validator` agent per source (Sonnet), all in the same turn, with `SOURCE`, `TERMS`
@@ -98,7 +104,9 @@ A sweep queues the employers of its postings with [`scripts/company_leads.py`](s
 (`job-sweep` §7), and a scheduled `job-apply` queues the recruiters' employers the same way (§4c there). The
 script also keeps `<queue>/checked.tsv`, the companies that already went through the queue: it is not a lead.
 It learns them from what the queue holds each time it runs, and from the queue run (§3c step 3), so a lead
-another caller queued is remembered too.
+another caller queued is remembered too. Each row keeps the date, the verdict and the reason, so nobody checks the
+same company twice. A company or a site validated outside the queue that did not become a source goes there too:
+`company_leads.py checked --queue <queue> --name "<name>" --verdict <verdict> --why "<reason, one line>"`.
 
 ## 3c. Run the queue
 
@@ -128,8 +136,8 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    at most 20 entries at a time and mark them after each. A script
    stored apart from the entry, and a result that creates no source (`no-listing`, `dead`…: `recorded` once it is
    in the report), are marked by you; a source recorded off, or with the browser, because no script
-   works gets `"wants_script": false`. When its result is fully marked, record the company as checked and then
-   delete **its lead file**:
+   works gets `"wants_script": false`. When its result is fully marked, record the company as checked (the script
+   takes the verdict and the reason from the result file) and then delete **its lead file**:
    `python3 -I <plugin>/skills/source-check/scripts/company_leads.py checked --queue <queue> <lead files>`.
    With a **Discovery log** in the index, also hand those result files to it (add the lead's `website` and
    `linkedin` to a result that lacks them, so it finds the company):

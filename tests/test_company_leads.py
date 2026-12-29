@@ -1,5 +1,6 @@
 """The employers of a sweep's cards as source leads: what is left out, the lead file's shape and the ledger."""
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -202,6 +203,27 @@ class Queue(Case):
         self.card("Quillomar")
         self.assertEqual(self.run_leads(), ([], {"checked before": 1}))
 
+    def test_the_ledger_keeps_what_the_check_found_and_says_it_before_a_new_one(self):
+        self.lead_file("", "zorvanta", "Zorvanta Ltd")
+        (self.queue / "results").mkdir()
+        (self.queue / "results" / "zorvanta.json").write_text(json.dumps(
+            {"name": "Zorvanta", "verdict": "no-listing", "notes": "no careers page,\n\tno board"}))
+        company_leads.checked(self.queue, [self.queue / "zorvanta.json"])
+        company_leads.checked(self.queue, name="Quillomar", verdict="captcha", why="asks on every visit")
+        company_leads.checked(self.queue, [self.queue / "zorvanta.json", self.queue / "gone.json"])
+        today = datetime.date.today().isoformat()
+        self.assertEqual(company_leads.seen(self.queue, ["ZORVANTA", "Quillomar Inc", "Fennivar"]), [
+            f"ZORVANTA: {today} no-listing: no careers page, no board",
+            f"Quillomar Inc: {today} captcha: asks on every visit", "Fennivar: not checked yet"])
+        (self.queue / "results" / "zorvanta.json").unlink()
+        company_leads.checked(self.queue, [self.queue / "zorvanta.json"])  # no finding never erases one
+        self.assertIn("no-listing", company_leads.seen(self.queue, ["Zorvanta"])[0])
+
+    def test_a_rebuilt_ledger_keeps_what_was_found(self):
+        self.queue.mkdir()
+        (self.queue / "checked.tsv").write_text("zorvanta\tZorvanta\t2026-01-01\t2026-01-02\tno-site\tnothing found\n")
+        self.assertEqual(company_leads.seen(self.queue, ["Zorvanta"]), ["Zorvanta: 2026-01-02 no-site: nothing found"])
+
     def test_a_ledger_without_its_header_is_rebuilt(self):
         self.queue.mkdir()
         (self.queue / "checked.tsv").write_text("zorvanta\tZorvanta\t2026-01-01\nQuillomar\n\n")
@@ -209,7 +231,7 @@ class Queue(Case):
         self.card("Quillomar")
         self.card("Fennivar")
         self.assertEqual(self.run_leads(), (["Fennivar"], {"checked before": 2}))
-        self.assertTrue((self.queue / "checked.tsv").read_text().startswith("key\tname\tqueued_on\n"))
+        self.assertTrue((self.queue / "checked.tsv").read_text().startswith("key\tname\tqueued_on\tchecked_on\tverdict\twhy\n"))
         self.assertEqual(self.run_leads(), ([], {"already queued": 1, "checked before": 2}))
 
     def test_unsafe_names_stay_inside_the_queue(self):
