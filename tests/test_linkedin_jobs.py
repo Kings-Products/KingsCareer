@@ -302,9 +302,9 @@ class RunnerLine(unittest.TestCase):
         fake = os.path.join(tmp, "fake_reader.py")
         Path(fake).write_text('import json, sys\nprint(json.dumps({"total": 1, "jobs": [{"title": "t", "link": "l", "argv": sys.argv[1:]}]}))\n')
         with mock.patch.object(sr, "LINKEDIN_JOBS", fake):
-            total, jobs, incomplete, paused = sr.run_code("linkedin_jobs location=Spain mode=hybrid\n", tmp, terms="welder,nurse")
+            total, jobs, notes = sr.run_code("linkedin_jobs location=Spain mode=hybrid\n", tmp, terms="welder,nurse")
         self.assertEqual(jobs[0]["argv"], ["--terms", "welder,nurse", "--location=Spain", "--mode", "hybrid"])
-        self.assertIsNone(incomplete)
+        self.assertEqual(notes, {})
 
     def test_an_incomplete_answer_is_passed_on(self):
         tmp = tempfile.mkdtemp()
@@ -312,7 +312,7 @@ class RunnerLine(unittest.TestCase):
         fake = os.path.join(tmp, "fake_reader.py")
         Path(fake).write_text('import json\nprint(json.dumps({"total": 0, "jobs": [], "incomplete": "cut short"}))\n')
         with mock.patch.object(sr, "LINKEDIN_JOBS", fake):
-            self.assertEqual(sr.run_code("linkedin_jobs\n", tmp, terms="x")[2:], ("cut short", None))
+            self.assertEqual(sr.run_code("linkedin_jobs\n", tmp, terms="x")[2], {"incomplete": "cut short"})
 
 
 class NoNamedSourcesBesidesLinkedIn(unittest.TestCase):

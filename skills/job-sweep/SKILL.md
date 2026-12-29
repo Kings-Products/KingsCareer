@@ -138,6 +138,9 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
 - A failed or `suspect` source marked `plugin_script` reads through a script the plugin ships: it is swept by an
   agent like the others, is not in the repair queue, and the report says that the plugin needs an update if it
   goes on failing.
+- A source marked `capped` reached the ceiling of the site's own API (a script of the plugin says so): its jobs are
+  cards, **no agent reads it for that**, and the report names it. A job with no `date` and a `posted` day is dated by
+  `posted`.
 - A source marked `pending-approval` has a new or changed script the user has not approved: the runner did
   **not** run it. It is not broken, so nothing goes to the repair queue; it goes to a sweeper this run, exactly
   like a source without a script, and the report lists it under *Scripts awaiting approval*. Never approve

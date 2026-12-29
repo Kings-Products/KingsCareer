@@ -37,8 +37,9 @@ changed since the last pull (bodies are cached by last_edited_time).
          true in it as soon as the row is written, so a report counts the sources one by one.
          --progress FILE keeps {"done", "total"} there while the push runs, for any other report.
 
-A script is one of two things. Lines like `ats_list <board URL or method text>` run the shared ATS
-reader once per line and merge the jobs (one source may hold several boards). Anything else is a
+A script is one of two things. One-line forms that run the plugin's own code, merged when there are several:
+`ats_list <board URL or method text>` (the shared ATS reader), `linkedin_jobs [location=…] [mode=…]` and
+`aggregator <slug>` (a job site the plugin ships a script for). Anything else is a
 Python program, run with `python3 -I` in a scratch folder, that prints every open job of the source as
 {"total": <jobs on the board>, "jobs": [{"title", "link", "location", "remote", "date"}]}; the runner
 filters the terms and the date, the same way for every source.
@@ -322,7 +323,8 @@ def script_set(page_id, file):
     """Replaces the page's Script section with FILE, and ticks "Script"."""
     names = schema("sources")
     code = open(file, encoding="utf-8").read().strip()
-    shell = all(line.strip().startswith("ats_list ") for line in code.splitlines() if line.strip())
+    lines = [line.split()[0] for line in code.splitlines() if line.strip() and not line.strip().startswith("#")]
+    shell = all(word in ("ats_list", "linkedin_jobs", "aggregator") for word in lines)
     # A rich_text item holds at most 2000 characters
     chunks = [{"type": "text", "text": {"content": code[i:i + 2000]}} for i in range(0, len(code), 2000)]
     try:

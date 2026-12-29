@@ -102,6 +102,8 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          Records the current content of those scripts as approved (--all: every active script, the baseline
          for scripts that existed before approvals; prints how many). Only the user decides this, after
          reading the code (`show`); an unattended run never does.
+  check  FILE [--terms "..."] [--url URL] [--since YYYY-MM-DD]
+         Runs one script once and says what it read; it needs no approval, so show the code first.
   list   --scripts DIR
          Prints the index, one line per source.
 
@@ -263,7 +265,12 @@ def aggregators(code):
     slugs = aggregator_lines(code)
     if slugs is None:
         return None
-    shipped = sorted(name[:-3] for name in os.listdir(AGGREGATORS) if name.endswith(".py"))
+    try:
+        # A name starting with "_" is a helper of the scripts, not a source.
+        shipped = sorted(n[:-3] for n in os.listdir(AGGREGATORS) if n.endswith(".py") and not n.startswith(("_", ".")))
+    except OSError:
+        raise UnknownAggregator("the plugin's aggregators folder is missing (%s): update or reinstall the plugin"
+                                % AGGREGATORS)
     for slug in slugs:
         if slug not in shipped:
             raise UnknownAggregator("unknown aggregator '%s': this version of the plugin ships %s; update the plugin "
@@ -424,9 +431,11 @@ def approval_state(code, entry):
 
 
 def run_code(code, scratch, env=None, terms=""):
-    """Runs one script's code (ats_list, linkedin_jobs or aggregator lines, or a Python program); returns (total, jobs, incomplete,
-    paused) or raises. The caller has already checked that the code may run. `incomplete` says why the list is not
-    the whole board; `paused` says that LinkedIn refused or is paused today: nothing else of the source is read."""
+    """Runs one script's code (ats_list, linkedin_jobs or aggregator lines, or a Python program); returns (total, jobs,
+    notes) or raises. The caller has already checked that the code may run. The notes, each only when it applies, say
+    why the list is not the whole board: "incomplete" (the rest can still be read), "capped" (an aggregator script's
+    API has no more: nobody can read the rest) or "paused" (LinkedIn refused or is paused today: nothing else of the
+    source is read)."""
     limit = time_limit(code)
     env = dict(env or own_env())
     if terms:
@@ -434,7 +443,7 @@ def run_code(code, scratch, env=None, terms=""):
     else:
         env.setdefault("KINGS_TERMS", terms)
     boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregators(code)
-    incomplete, paused = [], []
+    incomplete, paused, capped = [], [], []
     if reads is not None:
         outputs = []
         for place, mode in reads:
@@ -471,9 +480,13 @@ def run_code(code, scratch, env=None, terms=""):
             paused.append(str(data["paused"]))
         elif data.get("incomplete"):
             incomplete.append(str(data["incomplete"]))
+        if shipped is not None and data.get("capped"):
+            capped.append(str(data["capped"]))
     # Fewer jobs than the total is not enough to call an own script's list incomplete: an aggregator may
     # count the whole site and list only what it searched. `check` warns about it; here the script says it.
-    return total, jobs, "; ".join(incomplete) or None, "; ".join(dict.fromkeys(paused)) or None
+    notes = {"incomplete": "; ".join(incomplete), "paused": "; ".join(dict.fromkeys(paused)),
+             "capped": "; ".join(dict.fromkeys(capped))}
+    return total, jobs, {key: why for key, why in notes.items() if why}
 
 
 def term_filter(terms):
@@ -494,12 +507,9 @@ def run_one(source, code, terms, since, known, earlier=None):
     before = (earlier or {}).get("read", [])
     with tempfile.TemporaryDirectory() as scratch:
         try:
-            total, jobs, incomplete, paused = run_code(
+            total, jobs, notes = run_code(
                 code, scratch, script_env(scratch, since, (earlier or {}).get("resume")), terms)
-            if incomplete:
-                result["incomplete"] = incomplete
-            if paused:
-                result["paused"] = paused
+            result.update(notes)
         except subprocess.TimeoutExpired:
             result["error"] = "timed out after %ss" % time_limit(code)
         except UnknownAggregator as e:
@@ -821,8 +831,8 @@ def probe(code):
         env = script_env(scratch, since, None)
         env.pop("KINGS_BOARD_TERMS", None)  # the run's own narrow choice
         try:
-            _, jobs, incomplete, _ = run_code(code, scratch, env, PROBE_TERMS)
-            outcome = "unknown" if incomplete else "none"
+            _, jobs, notes = run_code(code, scratch, env, PROBE_TERMS)
+            outcome = "unknown" if "incomplete" in notes else "none"
         except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
             jobs, outcome = [], "unknown"
         return "listed" if jobs or read_progress(scratch)[0] else outcome
@@ -1099,6 +1109,7 @@ def run(opts):
     pending = [r for r in results if "pending-approval" in r]
     incomplete = [r for r in results if "incomplete" in r]
     paused = [r for r in results if "paused" in r]
+    capped = [r for r in results if "capped" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
     empty = [r for r in results if r.get("total") == 0 and "suspect" not in r and "paused" not in r]
     quiet = [r for r in results if "blank_runs" in r and "suspect" not in r]
@@ -1132,6 +1143,9 @@ def run(opts):
               % (r["name"], r["pending-approval"], why))
     for r in incomplete:
         print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)" % (r["name"], r["incomplete"]))
+    for r in capped:
+        print("  CAPPED: %s — %s (the API gives no more: the jobs listed are kept, no agent reads it for this)"
+              % (r["name"], r["capped"]))
     for r in paused:
         print("  PAUSED: %s — %s (the %d jobs read are kept; no agent reads this source today)"
               % (r["name"], r["paused"], len(r.get("jobs", []))))
@@ -1198,8 +1212,11 @@ def check(opts):
     started = time.time()
     try:
         with tempfile.TemporaryDirectory() as scratch:
-            total, jobs, incomplete, paused = run_code(
-                code, scratch, dict(own_env(), KINGS_TERMS=opts.terms),
+            env = dict(own_env(), KINGS_TERMS=opts.terms)
+            if opts.since:
+                env["KINGS_SINCE"] = opts.since
+            total, jobs, notes = run_code(
+                code, scratch, env,
                 opts.terms if linkedin_reads(code) is not None or
                 (ats_boards(code) is not None and WORKDAY.search(code)) else "")
     except subprocess.TimeoutExpired:
@@ -1217,10 +1234,12 @@ def check(opts):
         print("WARNING: some jobs lack %s" % ", ".join(missing))
     if total and len(jobs) < total:
         print("WARNING: %d jobs listed for a total of %d — did the script reach the last page?" % (len(jobs), total))
-    if incomplete:
-        print("WARNING: incomplete list — %s" % incomplete)
-    if paused:
-        print("WARNING: LinkedIn paused — %s" % paused)
+    if "incomplete" in notes:
+        print("WARNING: incomplete list — %s" % notes["incomplete"])
+    if "capped" in notes:
+        print("NOTE: the API gives no more — %s" % notes["capped"])
+    if "paused" in notes:
+        print("WARNING: LinkedIn paused — %s" % notes["paused"])
     elif own_script(code) and not jobs and total != 0:
         print("WARNING: no job listed, and the board is not said to be empty: a broken script looks like this; "
               "try terms that have openings")
@@ -1385,6 +1404,7 @@ def main():
     c.add_argument("file")
     c.add_argument("--terms", default="")
     c.add_argument("--url", default="")
+    c.add_argument("--since")
     c.set_defaults(go=check)
     for name, go in (("pending", pending), ("show", show), ("approve", approve)):
         a = sub.add_parser(name)

@@ -142,7 +142,7 @@ def main():
                     "title": f"{company} → {job['title']}" if company else job["title"],
                     "empresa": company, "link": job["link"], "post": None, "email": None,
                     "pais": None, "local": job.get("location") or posting.get("location"),
-                    "criacao": job.get("date") or posting.get("posted_at"),
+                    "criacao": job.get("date") or job.get("posted") or posting.get("posted_at"),
                     "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
                     "description": posting["text"], "found_by": "script"}
             if not board:

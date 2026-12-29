@@ -239,7 +239,8 @@ sweep until someone notices. Per source:
 2. **Own code needs the user's ok before it runs or is approved.** A script that is only `ats_list` lines, only
    the LinkedIn line `linkedin_jobs` or only `aggregator <slug>` lines (see the contract) runs the plugin's own
    code: test it with
-   `sources_run.py check` and store it. Any other script is code written from an untrusted page, and `rules.md` →
+   `sources_run.py check <file> --terms "<terms>" --since <a week ago>` (without `--since` a script that reads back to
+   the last sweep reads far more than a sweep does) and store it. Any other script is code written from an untrusted page, and `rules.md` →
    Discovery → *Approve new and changed source scripts* says who approves it.
    - **`automatic`:** the user already gave the ok for all of them. `check` it, store it (step 3), `approve` it and
      list it in the report, with the user present or not. A script that fails `check` is never approved.

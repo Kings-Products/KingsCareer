@@ -7,15 +7,13 @@ browser. Nothing here runs on its own: a site is read only once you add it to yo
 Each script runs on your computer, for your own job search. The sites set rules for that use (mostly: say where a job
 came from, and don't republish their list), written under each one below.
 
-| Source | Good for | Regions | Languages | Openings (2026-12-29) | Share in tech (2026-12-29) |
+| Source | Good for | Professions | Regions | Languages | Openings (2026-12-29) |
 |---|---|---|---|---|---|
-| [Himalayas](#himalayas) | Remote jobs of any profession, the largest list here | Worldwide, remote only | Mostly English, others too | 123,201 | 42% |
-| [4dayweek.io](#4dayweekio) | Employers with a shorter week or more time off | Mostly US, UK and Europe; office, hybrid and remote | English | 40,018 | at least 28% |
-| [RemoteJobs.org](#remotejobsorg) | Remote jobs of any profession, including health and education | Worldwide, remote | Mostly English | 29,489 | 32% |
-| [Remote First Jobs](#remote-first-jobs) | Remote jobs taken from companies' own career pages | Worldwide, remote | Mostly English | 24,409 | 45% |
-| [Arbeitnow](#arbeitnow) | Jobs in Germany and nearby, office and remote | Germany and Europe | German and English | 3,281 | 45% |
-
-The share in tech is an estimate from a sample of job titles.
+| [Himalayas](#himalayas) | Remote jobs, the largest list here | All: tech, health, finance, sales, education and more | Worldwide, remote only | Mostly English, others too | 123,201 |
+| [4dayweek.io](#4dayweekio) | Employers with a shorter week or more time off | All, mostly office professions: engineering, marketing, sales, finance, operations; some public and health jobs | Mostly US, UK and Europe; office, hybrid and remote | English | 40,018 |
+| [RemoteJobs.org](#remotejobsorg) | Remote jobs, including health and education | All: its categories include healthcare, dental, education, legal, accounting and tech | Worldwide, remote | Mostly English | 29,489 |
+| [Remote First Jobs](#remote-first-jobs) | Remote jobs taken from companies' own career pages | Office professions: software, data, design, marketing, sales, support, finance, legal, HR, writing | Worldwide, remote | Mostly English | 24,409 |
+| [Arbeitnow](#arbeitnow) | Jobs in Germany and nearby, office and remote | All, from tech and marketing to apprenticeships and customer service | Germany and Europe | German and English | 3,281 |
 
 Your search terms matter: a sweep keeps the jobs whose **title** has one of them, as whole words.
 
@@ -24,12 +22,16 @@ postings and for eight days.
 
 ## How to turn one on
 
-Ask: "add Himalayas to my sources". The steps behind it:
+Ask for it, in your own words: "add Himalayas to my sources". The next sweep reads it. Nothing has to be approved, and
+when the plugin is updated the new version of the script is used by itself. To stop reading a site, turn its source off.
 
-1. The source's script is one line, `aggregator <slug>`, stored with
-   `sources_run.py set --scripts <folder> <slug> <file> --name "<source>" --url <url> --type aggregator --category API`.
-   It is the plugin's code, so there is nothing to approve, and a plugin update reaches you by itself.
-2. It gets a row under "Your own sources" on your sources page, like this:
+What happens behind that sentence: the source's script is one line, `aggregator <slug>`, stored with
+
+```
+sources_run.py set --scripts <folder> <slug> <file> --name "<source>" --url <url> --type aggregator --category API
+```
+
+and the source gets a row under "Your own sources" on your sources page:
 
 ```
 | Source | URL | Type (board, aggregator, list, platform) | Access (API, page, browser, browser-login) | Category | How | Active | Off reason | Script | Frequency | Last run | Notes |
@@ -37,8 +39,8 @@ Ask: "add Himalayas to my sources". The steps behind it:
 | Himalayas | https://himalayas.app/jobs | aggregator | API | API | script `aggregator himalayas` | on | | himalayas | | | |
 ```
 
-`How` is also what a sweep uses on a day the script fails: add the site's address from the table below, so an AI agent
-can read the site instead.
+`How` is also what a sweep uses on a day the script fails: add the site's address from this table, so an AI agent can
+read the site instead.
 
 | Line of the script | Source URL | By hand, when the script fails |
 |---|---|---|
@@ -52,8 +54,9 @@ can read the site instead.
 
 - **What it is:** a remote job board with a company page behind most openings.
 - **How it is read:** [`himalayas.py`](himalayas.py) asks the [public API](https://himalayas.app/api) once per term.
-- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. Without terms it does
-  not run: the board is too big to list. The date is when the posting was last updated.
+- **Terms and dates:** one search per term, recent postings first (the order is not strict), back to the date of your
+  last sweep. Without terms it does not run: the board is too big to list. The date is when the posting was last
+  updated.
 - **Limits:** up to 400 recent jobs per term and 100 requests a run; past that the result is marked incomplete. The
   limit without an account is not published, so the script waits 3 seconds between requests. 22 s for one day, 47 s
   for eight.
@@ -68,9 +71,8 @@ can read the site instead.
 - **How it is read:** [`4dayweek.py`](4dayweek.py) asks the [public API](https://4dayweek.io/developers) once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The site searches the
   whole posting, so most results do not have the term in the title and are dropped by the sweep. A new posting takes up
-  to 48 hours to reach the API; one older than your window only because of that delay comes with no date.
-- **Limits:** 60 requests a minute. Up to 3,000 recent jobs per term. 8 s for one day, 82 s for eight (2,873 postings
-  read).
+  to 48 hours to reach the API; one that only now shows up keeps the day it was posted.
+- **Limits:** 60 requests a minute. Up to 3,000 recent jobs per term. 14 s for one day, 88 s for eight.
 - **Rules:** [terms](https://4dayweek.io/terms), "API and MCP". Credit 4dayweek.io, link to the job page there, and
   don't build a competing job board with the results.
 
@@ -80,8 +82,8 @@ can read the site instead.
 - **How it is read:** [`remotejobs.py`](remotejobs.py) asks the [public API](https://remotejobs.org/developers/api)
   once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. Jobs reach the API 72
-  hours after they appear on the site, so in a daily sweep most come with no date: the date would hide them.
-- **Limits:** 200 requests an hour; a run uses 90 at most, and up to 1,000 recent jobs per term. 15 s for one day, 41 s
+  hours or more after they appear on the site; one that only now shows up keeps the day it was posted.
+- **Limits:** 200 requests an hour; a run uses 90 at most, and up to 1,000 recent jobs per term. 27 s for one day, 56 s
   for eight.
 - **Rules:** [terms](https://remotejobs.org/terms) and the API page's attribution. Show a visible link to
   RemoteJobs.org and keep the job's link as it comes.
@@ -92,10 +94,11 @@ can read the site instead.
 - **How it is read:** [`remotefirstjobs.py`](remotefirstjobs.py) asks the free
   [public API](https://remotefirstjobs.com/jobs-api) once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The free API gets jobs
-  24 hours late; one older than your window only because of that delay comes with no date.
+  24 hours late; one that only now shows up keeps the day it was posted.
 - **Limits:** **500 jobs per term**, a ceiling of the free API. The site searches the whole posting, so a common word
-  (`accountant`, `recruiter`) reaches 500 within a day: the result is then marked incomplete, and some jobs with the
-  term in the title can be missed. 23 s.
+  (`accountant`, `recruiter`) reaches 500 within a day: the sweep says so in its report (`capped`), and some jobs with
+  the term in the title can be missed. Terms with symbols come back loose: a search for `C++` also returns postings
+  that never say `C++`. 28 s.
 - **Rules:** [API rules](https://remotefirstjobs.com/jobs-api). Name Remote First Jobs as the source, link each job to
   its page there, and don't pass the jobs on as a feed or data set.
 
@@ -106,11 +109,13 @@ can read the site instead.
 - **Terms and dates:** the API has no search, so the script lists every job back to the date of your last sweep, and
   the sweep picks the ones with your terms in the title.
 - **Limits:** no published limit; the script waits 3 seconds between pages of 300. The site has a bot check that can
-  refuse a run; the script then stops with an error. 10 s for one day, 61 s for eight.
+  refuse a run; the script then stops with an error. 44 s for one day, 60 s for eight.
 - **Rules:** [terms](https://www.arbeitnow.com/terms), "API". Link back to Arbeitnow.com. The site licenses its
-  material for personal, non-commercial use: a job search of your own fits, a commercial use needs their agreement.
+  material for personal, non-commercial use: a job search of your own fits. A commercial use of the API needs their
+  agreement, as its [API page](https://www.arbeitnow.com/blog/job-board-api) says.
 
 ## Adding a source
 
-Put `<name>.py` here, written to the [script contract](../script-contract.md); `aggregator <name>` then runs it. Add a
-row to each table and a section with the same five points. `tests/test_aggregators.py` checks that every script has its section.
+Put `<name>.py` here, written to the [script contract](../script-contract.md); `aggregator <name>` then runs it. What the
+scripts share is in [`_common.py`](_common.py): a script gives it one page and one row. Add a row to each table and a
+section with the same five points. `tests/test_aggregators.py` checks that every script has its section.

@@ -32,7 +32,10 @@ below is what the sweep expects either way.
   the source by itself. Its health is followed like an own script's (blank count and probe included), except that
   it **never enters the repair queue**: the user's repair can't rewrite a file of the plugin. A failed or suspect
   one is marked `plugin_script` in the results, is read by an agent that run, and needs a newer plugin when it
-  goes on failing.
+  goes on failing. Only these scripts may print `"capped": "<why>"`: the site's API gives no more than that (a
+  ceiling such as 500 jobs a search), so an agent reading the same API would get nothing else. The jobs are kept and
+  the report says it. What they share (retries, a deadline, progress and resume, the stop rule) is in
+  [`aggregators/_common.py`](aggregators/_common.py): a name starting with `_` is never a source.
 - **Own script** — a Python 3 program (3.9+), **standard library only** (`json`, `re`, `html`,
   `urllib`, `subprocess` for `curl` when a site needs the system trust store), run as
   `python3 -I script.py` with no arguments, in a scratch folder. It prints ONE JSON object to stdout:
@@ -146,7 +149,8 @@ sweep.
   `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by the first term;
   its own filter afterwards is unchanged.) A script that knows it did not reach the whole
   list may add `"incomplete": "<why>"` to its JSON; the plugin's LinkedIn reader adds `"paused": "<why>"` when LinkedIn refused it. `location`, `remote` and `date`
-  may be `null`; `date` is ISO (`YYYY-MM-DD`). `link` is the posting's own page (the ATS link when the
+  may be `null`; a job the source shows only days after it was posted, older than `KINGS_SINCE` by that delay alone,
+  goes with `date` `null` and its real day in `posted`, so the window keeps it and the card still has the day; `date` is ISO (`YYYY-MM-DD`). `link` is the posting's own page (the ATS link when the
   source is an aggregator and the data carries it).
 - **Paginate to the end** (a newest-first script: to `KINGS_SINCE`) — a page parameter, an offset, a "load more" endpoint, a sitemap; stop when
   a page comes back empty or the total is reached; cap at 100 pages (a board that needs more says so
@@ -248,6 +252,10 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | `paused` | The LinkedIn reader was refused, or the LinkedIn pause file holds today's date. Never `suspect`, even with a total of 0 | Its jobs read before the refusal are kept as cards; **no agent reads the source today**, the report lists it as *LinkedIn paused* | Nothing: no repair entry, and the health total is not touched |
 | `unconfirmed` | It answered 0 openings and nobody has checked that on the site yet; named in `empty.tsv` | Nothing: the board counts as read | After 3 days, the repair queue (kind `empty`, 5 new ones per run), to be confirmed once; the proof holds for 60 days |
 | `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest | Nothing to repair unless it keeps happening |
+| `capped` | An `aggregator` script reached the ceiling of the site's API | Its jobs are kept as cards; **no agent reads it for this**, the report names it | Nothing to repair |
+
+An `aggregator` line is the exception to the **Repair queue** in this table: its `error` or `suspect` is marked
+`plugin_script` and never queued, and a plugin update is what fixes it.
 
 **An own script that lists no job** while `total` is `null` or above 0 may be broken, or the search may match
 nothing there for weeks. The runner counts it, once a day, and names the number in the summary. On the 3rd day in a
