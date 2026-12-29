@@ -239,12 +239,12 @@ read the site instead.
   this access**, so it may stop working without notice.
 - **Terms and dates:** one search per term **in job titles**, newest change first, back to the date of your last
   sweep (one day earlier too, as its dates are UTC), in every country or in the ones on the line. Each country is
-  searched on its own while the 45 requests reach every term; past that, one search covers them all. Titles are in each country's language: use it for the countries
-  you choose.
-- **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 2,250 jobs
+  searched on its own while the 45 requests reach every term; past that, one search covers them all. Titles are in
+  each country's language: use it for the countries you choose.
+- **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 4,500 jobs
   per term. A pass makes 45 requests at most; cut by that or by its time, it is gone on with, up to 3 more times and 20
   minutes in all. What is left after that is `incomplete`: an agent reads it, from where the script stopped. One day of
-  `Krankenpfleger` with `country=DE` gave 2,250 jobs in 11 minutes, two passes, and a few left.
+  `Krankenpfleger` with `country=DE`, about 2,370 jobs, takes two passes and 11 to 12 minutes.
 - **Rules:** [legal notice](https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European
   Labour Authority.
 
