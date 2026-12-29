@@ -70,6 +70,9 @@ gap with a guess or a default. An item under "could not check" → look for it i
 is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
 items by reading the profile, and go on.
 
+Optional items about personal questions (employment and restrictions, voluntary) → with the person present, ask them
+once; unattended → list them in the report and go on. Old pre-filled answers: *Voluntary and personal questions*, §3.
+
 1. `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said
    in one line; else ask) → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
    `rules.md`.
@@ -177,7 +180,11 @@ it should. `SUBMIT: yes` stays available for runs the user explicitly delegates 
   sponsorship, non-compete, conflict of interest): an answer in the bank is used. An empty voluntary field → the
   form's "prefer not to answer" choice; with no such choice, pending. Empty work authorization, sponsorship,
   non-compete or conflict of interest → never guessed: pending for the person. A diversity rule of the profile wins
-  over this for the voluntary ones.
+  over this for the voluntary ones. `requirements.py` lists as `prefilled` the questions still holding an answer an
+  older template shipped, which the person never gave (the caller hands that list over with `ANSWERS`): with the
+  person present, confirm them once and write the confirmed answer with the date (`no (confirmed 2026-01-10)`);
+  unattended, authorization, sponsorship, non-compete and conflict of interest stay pending, the voluntary ones get
+  "prefer not to answer" and any other counts as empty. A cell with a date or any other wording is the person's own.
 - **When the profile wants the form shown first**, a comment on the draft ("looks good") approves the
   text, not the submit: ask whether to send and wait for an explicit yes; after any change, show the
   whole form draft again, never only the changed answer.

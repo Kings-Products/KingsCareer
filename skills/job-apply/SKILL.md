@@ -127,6 +127,8 @@ message relayed to the agent. The role is left **filled, unsubmitted, with its t
   the bank already answers, in other words or not, doesn't stop the role;
 - an optional item the profile wants done needs the user (a video, an audio);
 - a salary question has no answer in the profile;
+- a work authorization, sponsorship, non-compete or conflict of interest question has no answer the person gave
+  (`ats-apply` §3, *Voluntary and personal questions*);
 - a red flag from `rules.md`.
 
 Something only the user can unblock — a login, an account to create, a CAPTCHA, a document

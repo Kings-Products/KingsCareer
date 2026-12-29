@@ -46,7 +46,8 @@ also what an automated approval step is most likely to block as a real-world tra
 
 - Fill the placeholders: `{first_name}` (the recruiter's, capitalized; "Hi," with no name when
   the posting gives only an address), `{relocation}` (only when the posting is in another
-  country and the rule is `conditional`; a `relocation` text still `<…>` is not written: ask, never send it), `{role}` in the subject.
+  country and the rule is `conditional`; a `relocation` text still `<…>` is not written and never sent:
+  with the person present, ask for it; unattended, drop the line and say so), `{role}` in the subject.
 - **Mentioning the post** ("I saw your post…") follows `rules.md` → Outreach → "Mention the posting
   in the note or email?"; empty → no: the role goes in the subject and the body is the presentation.
 - When the posting asks for specifics (location, visa status, rate, availability), add **one

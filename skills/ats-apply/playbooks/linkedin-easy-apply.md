@@ -81,7 +81,7 @@ The imported rows must match the facts page's experience list, one row per real 
   `label` element: click the box itself (left edge, +8 px) after `scrollIntoView` and a 1 s wait;
   it survives "Editar". Don't confuse it with "Marcar vaga como preferencial", which comes first
   in the DOM.
-- Optional diversity questions: blank. Lever data-consent selects: the recruitment consent only,
+- Diversity questions: *Voluntary and personal questions* in `ats-apply` §3. Lever data-consent selects: the recruitment consent only,
   never the marketing one.
 - Confirmation: "Candidatura enviada" under "Status da candidatura" on the job page.
 

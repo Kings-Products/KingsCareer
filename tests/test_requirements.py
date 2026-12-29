@@ -312,7 +312,7 @@ class Answers(Case):
                 why = next(item["why"] for item in optional if item["what"] == what)
                 self.assertIn("prefer not to answer", why.lower())
         for label in ("Highest degree", "Non-compete", "Other employment", "Related to an employee"):
-            self.value("answers.md", label, "no")
+            self.value("answers.md", label, "none that I know of")
         self.assertNotIn(items[0], self.missing("ats-apply", "optional"))
         for label in ("Gender", "Ethnicity", "Veteran status", "Disability"):
             self.value("answers.md", label, "prefer not to answer")
@@ -332,6 +332,84 @@ class Answers(Case):
         self.assertEqual(self.missing("tailored-cv"), ["A CV match command"])
         self.tailored()
         self.assertEqual(self.missing("tailored-cv"), [])
+
+
+# The answers older templates shipped already filled in: (question, cell).
+OLD_ANSWERS = (
+    ("USD per year, roles abroad that publish a range", "`within the posted range, open to discussion`"),
+    ("Current salary", "`prefer not to say`"),
+    ("Authorized to work in your country", "yes"),
+    ("Will require sponsorship", "`yes (H-1B)` / …"),
+    ("Open to relocation", "`conditional` — the `relocation` text in `templates/`"),
+    ("Based in <posting city>?", "no"),
+    ("Currently employed", "`yes, at <employer>` — dated:"),
+    ("Contract types you accept", "`full-time, contractor`"),
+    ("Non-compete / non-solicit restrictions", "no"),
+    ("Other employment or conflict of interest", "no"),
+    ("Related to an employee of the company", "no"),
+    ("Referral", "no, unless the pipeline names one"),
+    ("Ethnicity", "`decline to state`"),
+    ("Veteran status", "`not a veteran`"),
+    ("Disability", "`do not wish to answer`"),
+)
+
+
+class OldAnswers(Case):
+    def setUp(self):
+        super().setUp()
+        self.complete()
+        for question, cell in OLD_ANSWERS:
+            self.value("answers.md", question, cell)
+
+    def listed(self, name="ats-apply"):
+        result = self.results(name)[name]
+        self.assertTrue(result["ready"], result)
+        return [q for item in result["optional"] for q in item.get("prefilled", ())]
+
+    def test_every_old_pre_filled_answer_is_listed_and_blocks_nothing(self):
+        for name in ("ats-apply", "job-apply"):
+            self.assertEqual(sorted(self.listed(name)), sorted(q for q, _ in OLD_ANSWERS))
+        _, out, _ = self.run_it("ats-apply")
+        self.assertIn("old pre-filled answers to confirm: Authorized to work in your country", out)
+
+    def test_one_is_listed_even_beside_a_real_answer(self):
+        self.value("answers.md", "Authorized to work in the US", "no")
+        self.assertIn("Authorized to work in your country", self.listed())
+
+    def test_a_confirmed_or_reworded_answer_is_the_person_s_own(self):
+        for question, cell in OLD_ANSWERS:
+            self.value("answers.md", question, cell + " (confirmed 2026-01-10)")
+        self.assertEqual(self.listed(), [])
+        self.value("answers.md", "Non-compete", "No.")
+        self.assertEqual(self.listed(), [])
+
+
+class SharedProse(unittest.TestCase):
+    def read(self, rel):
+        return " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+
+    def test_the_form_rule_says_how_to_confirm_an_old_answer(self):
+        text = self.read("agents/form-filler.md")
+        for words in ("`prefilled`", "(confirmed 2026-01-10)", "with the person present", "unattended"):
+            self.assertIn(words, text)
+
+    def test_personal_items_are_asked_or_reported(self):
+        step = self.read("skills/ats-apply/SKILL.md").split("## 2. Resolve")[1].split("## 2b.")[0]
+        self.assertIn("ask them once; unattended → list them in the report and go on", step)
+
+    def test_an_unwritten_relocation_text_has_one_rule(self):
+        for rel in ("profile-template/templates/README.md", "skills/application-email/SKILL.md"):
+            self.assertIn("with the person present, ask for it; unattended, drop the line and say so", self.read(rel))
+
+    def test_easy_apply_points_to_the_form_rule(self):
+        text = self.read("skills/ats-apply/playbooks/linkedin-easy-apply.md")
+        self.assertNotIn("diversity questions: blank", text)
+        self.assertIn("Voluntary and personal questions", text)
+
+    def test_the_application_run_waits_on_an_unanswered_legal_question(self):
+        step = self.read("skills/job-apply/SKILL.md").split("## 4. Apply")[1].split("## 4b.")[0]
+        for words in ("work authorization", "sponsorship", "non-compete", "conflict of interest"):
+            self.assertIn(words, step)
 
 
 class Interface(Case):

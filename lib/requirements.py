@@ -143,6 +143,28 @@ SHIPPED_BEFORE = {
     "A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.",
     "Terms are comma-separated whole words, case-insensitive.",
 }
+# Answers that released answers.md templates shipped filled in, as (question, cell). Still word for word, the person
+# never gave them; a date or any other wording makes the cell theirs.
+PREFILLED = {
+    ("USD per year, roles abroad that publish a range", "`within the posted range, open to discussion`"),
+    ("Current salary", "`prefer not to say`"),
+    ("Authorized to work in your country", "yes"),
+    ("Will require sponsorship", "`yes (H-1B)` / …"),
+    ("Open to relocation", "`conditional` — the `relocation` text in `templates/`"),
+    ("Based in <posting city>?", "no"),
+    ("Currently employed", "`yes, at <employer>` — dated:"),
+    ("Contract types you accept", "`full-time, contractor`"),
+    ("Non-compete / non-solicit restrictions", "no"),
+    ("Other employment or conflict of interest", "no"),
+    ("Related to an employee of the company", "no"),
+    ("Referral", "no, unless the pipeline names one"),
+    ("Ethnicity", "`decline to state`"),
+    ("Veteran status", "`not a veteran`"),
+    ("Disability", "`do not wish to answer`"),
+}
+# item: the section of answers.md it reads
+SECTIONS = {"salary": "compensation", "authorization": "authorization", "availability": "availability",
+            "employment": "background", "voluntary": "voluntary"}
 HTML_TAG = re.compile(r"</?(?:p|br|a|b|i|u|em|strong|span|div|ul|ol|li|table|tr|td|h[1-6])(?=[\s/>])[^<>]*>", re.I)
 
 
@@ -462,7 +484,8 @@ class Profile:
         if not rows:
             return None
         shipped = {tuple(r) for _, _, t in tables(read(os.path.join(TEMPLATE, "answers.md"))) for r in t}
-        return any(len(r) > 1 and state(r[1]) in ("set", "none") and tuple(r) not in shipped for r in rows)
+        return any(len(r) > 1 and state(r[1]) in ("set", "none") and tuple(r) not in shipped
+                   and tuple(r[:2]) not in PREFILLED for r in rows)
 
     def all_answered(self, title):
         """Every question of the section that is the person's alone to answer."""
@@ -470,7 +493,15 @@ class Profile:
             return True
         rows = [r for r in self.answers(title)
                 if len(r) > 1 and not r[0].lower().startswith(("previously applied", "referral"))]
-        return all(state(r[1]) in ("set", "none") for r in rows) if rows else None
+        if not rows:
+            return None
+        return all(state(r[1]) in ("set", "none") and tuple(r[:2]) not in PREFILLED for r in rows)
+
+    def prefilled(self, item):
+        """The questions of an item that still hold an answer an older template shipped."""
+        if item not in SECTIONS or "rules" in self.notion["pages"]:
+            return []
+        return [r[0] for r in self.answers(SECTIONS[item]) if tuple(r[:2]) in PREFILLED]
 
     def salary(self):
         return self.answer("compensation")
@@ -611,13 +642,21 @@ def entry(item):
     return {"what": what, "where": where, "why": why}
 
 
+def optional_entry(profile, item):
+    """The entry of an optional item worth telling about, or None."""
+    old = profile.prefilled(item)
+    if getattr(profile, item)() is not False and not old:
+        return None
+    return dict(entry(item), **({"prefilled": old} if old else {}))
+
+
 def check(profile, name):
     does, required, optional = AUTOMATIONS[name]
     found = {item: getattr(profile, item)() for item in required}
     missing = [entry(item) for item in required if found[item] is False]
     return {"name": name, "does": does, "ready": not missing, "missing": missing,
             "unchecked": [entry(item) for item in required if found[item] is None],
-            "optional": [entry(item) for item in optional if getattr(profile, item)() is False]}
+            "optional": list(filter(None, (optional_entry(profile, item) for item in optional)))}
 
 
 def show(folder, results):
@@ -627,6 +666,8 @@ def show(folder, results):
         for key, label in (("missing", "missing"), ("unchecked", "could not check"), ("optional", "optional")):
             for item in result[key]:
                 lines += [f"  {label}: {item['what']}", f"    write it in: {item['where']}", f"    why: {item['why']}"]
+                if item.get("prefilled"):
+                    lines.append(f"    old pre-filled answers to confirm: {'; '.join(item['prefilled'])}")
     return "\n".join(lines)
 
 

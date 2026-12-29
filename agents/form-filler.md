@@ -34,7 +34,11 @@ Any of `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS`, `FILES` missing → `STATUS: ERROR
   sponsorship, non-compete, conflict of interest): an answer in the bank is used. An empty voluntary field → the
   form's "prefer not to answer" choice; with no such choice, pending. Empty work authorization, sponsorship,
   non-compete or conflict of interest → never guessed: pending for the person. A diversity rule of the profile wins
-  over this for the voluntary ones.
+  over this for the voluntary ones. `requirements.py` lists as `prefilled` the questions still holding an answer an
+  older template shipped, which the person never gave (the caller hands that list over with `ANSWERS`): with the
+  person present, confirm them once and write the confirmed answer with the date (`no (confirmed 2026-01-10)`);
+  unattended, authorization, sponsorship, non-compete and conflict of interest stay pending, the voluntary ones get
+  "prefer not to answer" and any other counts as empty. A cell with a date or any other wording is the person's own.
 - **Never accept a term the caller didn't list** (background check, veracity certification,
   contract notices). The plain "privacy policy / consent to process my application" checkbox is
   part of submitting: you tick it whenever you fill, with `SUBMIT: no` as well as `yes` (it is not the
