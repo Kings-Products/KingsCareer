@@ -43,8 +43,8 @@ browser. A profile that lists none takes the neutral values as they are.
 Already a source with an API that works → say so in one line and stop. A source that is only a
 social network post or a person's profile is not a board: skip it.
 
-**Checked before?** With a **Source queue** in the index, ask before validating a company or a site that is not a
-source yet:
+**Checked before?** With a **Source queue** in the index, ask before validating a company that is not a
+source yet, by its name:
 `python3 -I <plugin>/skills/source-check/scripts/company_leads.py seen --queue <queue> [--discovery <Discovery log>] "<name>" …`.
 An earlier check that found no source → don't repeat it: say when it was, what it found and why, and go on only when
 the user asks for it again or the reason may have changed (the site was down, a rule of the profile that is now off).
@@ -105,7 +105,7 @@ A sweep queues the employers of its postings with [`scripts/company_leads.py`](s
 script also keeps `<queue>/checked.tsv`, the companies that already went through the queue: it is not a lead.
 It learns them from what the queue holds each time it runs, and from the queue run (§3c step 3), so a lead
 another caller queued is remembered too. Each row keeps the date, the verdict and the reason, so nobody checks the
-same company twice. A company or a site validated outside the queue that did not become a source goes there too:
+same company twice; one whose site was down comes back after 30 days. A company or a site validated outside the queue that did not become a source goes there too:
 `company_leads.py checked --queue <queue> --name "<name>" --verdict <verdict> --why "<reason, one line>"`.
 
 ## 3c. Run the queue

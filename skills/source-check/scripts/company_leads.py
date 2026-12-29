@@ -14,7 +14,8 @@ ignoring case, accents and legal suffixes: never a part of a name. An excluded n
 names that hold it as whole words.
 
 `checked.tsv` in the queue folder keeps the companies that went through the queue, so one checked and not
-recorded is not queued again; delete its row to have it checked again. It learns them from what the queue holds
+recorded is not queued again; delete its row to have it checked again. A check that did not end (`pending`,
+`needs-browser`) does not count, and a site that was down (`dead`) counts for 30 days. It learns them from what the queue holds
 at each run, and from `checked`, which the queue run calls before it deletes a lead file, whoever queued it: the
 verdict, the reason and the date come from that lead's file in `results/`. `--name` keeps a company checked outside
 the queue. `seen` says what is known of a company before anyone checks it again. Cards are data written from web pages:
@@ -43,6 +44,7 @@ except ImportError:  # not on Windows: two runs at once are then not serialised
 LEDGER = "checked.tsv"
 LEDGER_COLS = ["key", "name", "queued_on", "checked_on", "verdict", "why"]
 MAX_WHY = 300
+RETRY_DAYS = 30  # a site that was down is checked again after this long
 MAX_NAME = 100
 MAX_URL = 300
 MAX_CARD = 2_000_000
@@ -323,13 +325,23 @@ def queued_names(queue):
     return [n for n in names if key(n)]
 
 
+def decided(verdict, day):
+    """False for a check that did not end, and for a site found down long ago: those are checked again."""
+    if verdict == "dead":
+        try:
+            return (datetime.date.today() - datetime.date.fromisoformat(day)).days <= RETRY_DAYS
+        except ValueError:
+            return False
+    return verdict not in ("pending", "needs-browser")
+
+
 def checked_in_log(folder):
     """Names and sites the discovery log already decided on; the stages of UNCHECKED are not a decision."""
     names, hosts = set(), set()
     if folder:
         rows = discovery_log.load(Path(folder) / "companies.tsv", discovery_log.COMPANY_COLS, "company_id")
         for row in rows.values():
-            if row["stage"] not in UNCHECKED:
+            if row["stage"] not in UNCHECKED and decided(row["stage"], row["first_seen"]):
                 names |= aliases(row["name"])
                 hosts.add(site_host(row["website"]))
     return names, hosts - {""}
@@ -395,8 +407,11 @@ def read_ledger(queue):
         cells = [one_line(c) for c in line.split("\t")]
         if len(cells) > 1 and cells[0] and cells[0] == key(cells[1]):  # a whole row
             rows[cells[0]] = dict(zip(LEDGER_COLS, cells + [""] * len(LEDGER_COLS)))
-        elif len(cells) == 1 and key(cells[0]):  # a name alone
-            rows[key(cells[0])] = ledger_row(cells[0], queued_on="")
+        else:  # a name alone, or a row edited by hand
+            names = [c for c in cells if key(c) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", c)
+                     and c not in LEDGER_COLS]
+            if names:
+                rows[key(names[-1])] = ledger_row(names[-1])
     return rows, True
 
 
@@ -452,20 +467,26 @@ def checked(queue, files=(), name=None, verdict="", why=""):
 
 def seen(queue, names, discovery=None):
     """One line per name: what an earlier check found, or that nobody checked it."""
-    known = {}
+    exact, also = {}, {}  # by the whole name, and by each side of ` | `
+
+    def know(name, found):
+        exact[key(name)] = found
+        for k in aliases(name):
+            also[k] = found
+
     if discovery:
         rows = discovery_log.load(Path(discovery) / "companies.tsv", discovery_log.COMPANY_COLS, "company_id")
         for row in rows.values():
             if row["stage"] not in UNCHECKED:
-                for k in aliases(row["name"]):
-                    known[k] = f"{row['stage']} (discovery log)" + (f": {row['note']}" if row["note"] else "")
+                know(row["name"], f"{row['stage']} (discovery log)" + (f": {row['note']}" if row["note"] else ""))
     for row in read_ledger(Path(queue))[0].values():
-        found = " ".join(x for x in (row["checked_on"], row["verdict"]) if x) or f"queued {row['queued_on']}".strip()
-        for k in aliases(row["name"]):
-            known[k] = found + (f": {row['why']}" if row["why"] else "")
+        if row["verdict"]:
+            know(row["name"], f"{row['checked_on']} {row['verdict']}".strip() + (f": {row['why']}" if row["why"] else ""))
+        elif key(row["name"]) not in exact:
+            know(row["name"], f"queued {row['queued_on']}, no verdict kept".replace(" ,", ","))
     out = []
     for name in names:
-        found = next((known[k] for k in sorted(aliases(name)) if k in known), None)
+        found = exact.get(key(name)) or next((also[k] for k in sorted(aliases(name)) if k in also), None)
         out.append(f"{one_line(name)}: {one_line(found, MAX_WHY * 2) if found else 'not checked yet'}")
     return out
 
@@ -485,6 +506,7 @@ def run(cards, queue, sources, discovery=None, exclude=(), dry_run=False):
             waiting |= aliases(name)
             # What is in the queue now is remembered, whoever put it there: it leaves the folder once checked.
             remember(ledger, name)
+        done = {k for k, row in ledger.items() if decided(row["verdict"], row["checked_on"])} | log_names
         counts = dict.fromkeys(("on the sources page", "already queued", "checked before", "excluded",
                                 "without a company", "job boards", "duplicates"), 0)
         leads, seen = [], {}
@@ -519,7 +541,7 @@ def run(cards, queue, sources, discovery=None, exclude=(), dry_run=False):
                 reason = "job boards"
             elif keys & waiting:
                 reason = "already queued"
-            elif keys & (ledger.keys() | log_names) or host in log_hosts:
+            elif keys & done or host in log_hosts:
                 reason = "checked before"
             else:
                 reason = None

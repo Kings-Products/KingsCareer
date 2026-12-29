@@ -219,6 +219,38 @@ class Queue(Case):
         company_leads.checked(self.queue, [self.queue / "zorvanta.json"])  # no finding never erases one
         self.assertIn("no-listing", company_leads.seen(self.queue, ["Zorvanta"])[0])
 
+    def test_a_check_that_did_not_end_or_a_site_down_long_ago_is_tried_again(self):
+        self.queue.mkdir()
+        today = datetime.date.today().isoformat()
+        rows = [("Zorvanta", "2020-01-01", "dead"), ("Quillomar", today, "dead"), ("Fennivar", today, "pending"),
+                ("Drobbet", "2020-01-01", "no-listing"), ("Mirrowfen Norte", today, "needs-browser")]
+        (self.queue / "checked.tsv").write_text("\t".join(company_leads.LEDGER_COLS) + "\n" + "".join(
+            f"{company_leads.key(n)}\t{n}\t\t{day}\t{v}\t\n" for n, day, v in rows))
+        for name, _, _ in rows:
+            self.card(name)
+        self.assertEqual(self.run_leads(), (["Zorvanta", "Fennivar", "Mirrowfen Norte"], {"checked before": 2}))
+
+    def test_seen_prefers_the_company_itself_and_a_verdict_over_none(self):
+        self.queue.mkdir()
+        log = self.root / "discovery"
+        log.mkdir()
+        (log / "companies.tsv").write_text("company_id\tname\tstage\tnote\nf\tFennivar\tno-listing\tnothing\n")
+        company_leads.checked(self.queue, name="Quillomar", verdict="login")
+        company_leads.checked(self.queue, name="Zorvanta | Quillomar", verdict="dead")
+        self.lead_file("", "fennivar", "Fennivar")
+        company_leads.checked(self.queue, [self.queue / "fennivar.json"])
+        said = company_leads.seen(self.queue, ["Quillomar", "Fennivar"], log)
+        self.assertIn("login", said[0])
+        self.assertIn("no-listing (discovery log): nothing", said[1])
+
+    def test_rows_edited_by_hand_survive_a_lost_header(self):
+        self.queue.mkdir()
+        (self.queue / "checked.tsv").write_text("Zorvanta\t2026-01-01\nQuillomar\tQuillomar\t2026-01-01\n")
+        company_leads.checked(self.queue, name="Fennivar", verdict="login")
+        self.card("Zorvanta")
+        self.card("Quillomar")
+        self.assertEqual(self.run_leads(), ([], {"checked before": 2}))
+
     def test_a_rebuilt_ledger_keeps_what_was_found(self):
         self.queue.mkdir()
         (self.queue / "checked.tsv").write_text("zorvanta\tZorvanta\t2026-01-01\t2026-01-02\tno-site\tnothing found\n")
