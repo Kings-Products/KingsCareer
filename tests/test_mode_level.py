@@ -139,7 +139,7 @@ class ModeLevel(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotIn("level", self.one(title="Teacher", description=text))
         for text in ("10+ years of experience", "10+ years in nursing", "5+ years of History teaching",
-                     "6+ years of operations work"):
+                     "6+ years of operations work", "5+ years in business development"):
             with self.subTest(text=text):
                 self.assertEqual(self.one(title="Teacher", description=text).get("level"), "senior")
 
