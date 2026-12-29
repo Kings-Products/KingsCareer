@@ -59,8 +59,7 @@ browser, no WebFetch, no judgement beyond what each step says.
    another stack only, or a support or management title that merely mentions the target). A title
    the rule doesn't decide stays. When `TARGET` gives check-the-description terms, a development title with one of
    them and no target, other-stack or excluded term stays too, with `check_description: true` on its card (the
-   check word alone doesn't make it a development title: "Mobile Crane Operator" isn't one). Asked to read such a
-   link in the browser and it can't be read either → still write its card, `description` empty.
+   check word alone doesn't make it a development title: "Mobile Crane Operator" isn't one).
 3. **Real link, then known links.** An aggregator (a job board that lists other companies'
    openings) gives its own link: find the posting's **ATS link** (Greenhouse, Lever, Ashby,
    Workable, Gupy, InHire, the company's careers page…) in the list's data or in the posting's
@@ -70,7 +69,8 @@ browser, no WebFetch, no judgement beyond what each step says.
 4. **Text** — only when `CARDS_DIR` is given; otherwise skip to step 5. For each `NEW` link run
    `FETCH` (`fetch_posting.py <link>`). Its `text` is the card's
    `description`, literal: the posting's own words, never an aggregator's summary. No text (an
-   error, an empty page) → no card; count it with the reason and the link, so the caller can read
+   error, an empty page) → no card (one exception: a link you were asked to read in the browser because it is
+   `check_description` and can't be read there either still gets its card, marked, with an empty `description`); count it with the reason and the link, so the caller can read
    it another way. A posting whose company is hidden or whose text is a placeholder ("lorem
    ipsum", a paywall teaser) is not a card.
 5. **Date.** The posting's **first publication** date: `posted_at` from the fetched text (when

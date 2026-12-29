@@ -136,6 +136,15 @@ def dead_end(card):
     return "closed" if apply.startswith("gone") else "blocked" if apply.startswith(("blocked", "no way")) else None
 
 
+def card_entries(card, reason):
+    """One entry per link that leads to the posting. The copies for other places share its text, so what the text
+    ruled out rules them out too; what was closed or old about one link says nothing about theirs."""
+    links = [card.get("link") or "", *(card.get("via") or [])]
+    if reason == "not-target" and "check_description" in card:
+        links += [copy.get("link") for copy in card.get("copies") or []]
+    return [(reason, link, card.get("title"), card.get("source")) for link in [u for u in links if u] or [""]]
+
+
 def skipped_cards(run):
     """(path, entries) of the cards the run dropped, one entry per link that leads to the posting."""
     for file in sorted(glob.glob(os.path.join(run, "cards", "*.json")) + glob.glob(os.path.join(run, "cards-not-target", "*.json"))):
@@ -148,10 +157,7 @@ def skipped_cards(run):
             reason = dead_end(card)
         else:
             continue
-        links = [u for u in [card.get("link") or "", *(card.get("via") or [])] if u]
-        if by_rule is False and "check_description" in card:
-            links += [c["link"] for c in card.get("copies") or [] if c.get("link")]
-        yield file, [(reason, link, card.get("title"), card.get("source")) for link in links or [""]]
+        yield file, card_entries(card, reason)
 
 
 def collect(run):

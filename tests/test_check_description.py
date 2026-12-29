@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -104,17 +105,16 @@ class Descriptions(Base):
         out = quiet(target_rule.main, ["check", self.run_dir])
         self.assertIn("1 kept, 1 dropped (no target term), 1 with another term too, 0 unsure, 1 unreadable", out)
         self.assertIs(self.read("yes")["check_description"], False)
-        self.assertEqual((self.read("no")["verdict"], self.read("no")["reason"]), ("skip", "not-target"))
+        dropped = self.read("no", "cards-rejected")
+        self.assertEqual((dropped["verdict"], dropped["reason"]), ("skip", "not-target"))
         for slug in ("mixed", "blank"):
             self.assertIs(self.read(slug)["check_description"], True, slug)
         quiet(target_rule.main, ["check", self.run_dir, "--final"])
         self.assertEqual(self.read("mixed")["to_decide"], target_rule.DOUBTS["both"])
         self.assertEqual(self.read("blank")["to_decide"], target_rule.DOUBTS["unreadable"])
         self.assertNotIn("verdict", self.read("mixed"))
-        quiet(rejected.collect, self.run_dir)
         self.assertIn("https://example.com/jobs/no", rejected.ledger("2026-12-17"))
         self.assertIn("https://example.com/jobs/no-copy", rejected.ledger("2026-12-17"))
-        self.assertEqual(self.read("no", "cards-rejected")["reason"], "not-target")
 
     def test_check_reads_the_text_of_a_card_that_has_none(self):
         self.card("bare")
@@ -148,7 +148,7 @@ class WeakEvidence(Base):
         for slug in ("snippet", "hidden", "feed", "summary"):
             self.assertIs(self.read(slug)["check_description"], True, slug)
         for slug in ("briefed", "direct"):
-            self.assertEqual(self.read(slug)["verdict"], "skip", slug)
+            self.assertEqual(self.read(slug, "cards-rejected")["verdict"], "skip", slug)
         quiet(target_rule.main, ["check", self.run_dir, "--final"])
         self.assertEqual(self.read("snippet")["to_decide"], target_rule.DOUBTS["unsure"])
 
@@ -157,8 +157,8 @@ class WeakEvidence(Base):
         self.card("moved", description=long("General ward"), origin={"status": "found"})
         with mock.patch.object(target_rule, "fetch_text", side_effect=lambda link: long("General ward")):
             quiet(target_rule.main, ["check", self.run_dir])
-        self.assertEqual(self.read("moved")["verdict"], "skip")
-        self.assertEqual(self.read("found")["verdict"], "skip")
+        self.assertEqual(self.read("moved", "cards-rejected")["verdict"], "skip")
+        self.assertEqual(self.read("found", "cards-rejected")["verdict"], "skip")
 
     def test_an_unreadable_link_is_fetched_once(self):
         self.card("blank")
@@ -171,7 +171,7 @@ class WeakEvidence(Base):
     def test_a_marked_merge_card_is_judged(self):
         self.card("copy", verdict="merge", merge_into="p", description=long("General ward"))
         quiet(target_rule.main, ["check", self.run_dir, "--final"])
-        self.assertEqual(self.read("copy")["verdict"], "skip")
+        self.assertEqual(self.read("copy", "cards-rejected")["verdict"], "skip")
 
     def test_a_drop_on_a_shared_page_leaves_a_trace_and_a_broken_file_stops_nothing(self):
         with open(os.path.join(self.run_dir, "cards", "aaa.json"), "w") as f:
@@ -181,6 +181,63 @@ class WeakEvidence(Base):
         self.assertIn("NOT CHECKED, not a card: aaa.json", out)
         with open(os.path.join(self.run_dir, "scripts", "check-dropped-titles.tsv")) as f:
             self.assertIn("https://example.com/careers\tAcme\tAcme → shared\tno target term", f.read())
+
+
+class WhileFetching(Base):
+    def test_a_card_changed_or_moved_meanwhile_is_not_overwritten(self):
+        self.card("changed", description="")
+        self.card("moved", description="")
+
+        def fetch(link):
+            if link.endswith("changed"):
+                self.card("changed", description="", verdict="merge", merge_into="p", empresa="Named")
+            else:
+                os.makedirs(os.path.join(self.run_dir, "cards-folded"))
+                os.rename(os.path.join(self.run_dir, "cards", "moved.json"),
+                          os.path.join(self.run_dir, "cards-folded", "moved.json"))
+            return "Intensive care"
+        with mock.patch.object(target_rule, "fetch_text", fetch):
+            quiet(target_rule.main, ["check", self.run_dir])
+        card = self.read("changed")
+        self.assertEqual((card["verdict"], card["merge_into"], card["empresa"], card["check_description"]),
+                         ("merge", "p", "Named", False))
+        self.assertEqual(os.listdir(os.path.join(self.run_dir, "cards")), ["changed.json"])
+
+    def test_a_cut_check_keeps_what_it_read(self):
+        for slug in ("a", "b", "z"):
+            self.card(slug)
+
+        def fetch(link):
+            if link.endswith("z"):
+                time.sleep(0.3)
+                raise KeyboardInterrupt
+            return "Intensive care"
+        with mock.patch.object(target_rule, "fetch_text", fetch), self.assertRaises(KeyboardInterrupt):
+            quiet(target_rule.main, ["check", self.run_dir])
+        self.assertEqual([self.read(s)["check_description"] for s in ("a", "b", "z")], [False, False, True])
+
+    def test_a_dropped_card_cannot_be_revived(self):
+        self.card("no", description=long("General ward"))
+        quiet(target_rule.main, ["check", self.run_dir])
+        self.assertEqual(os.listdir(os.path.join(self.run_dir, "cards")), [])
+        self.assertIn("https://example.com/jobs/no", rejected.ledger("2026-12-17"))
+
+
+class Copies(unittest.TestCase):
+    def test_only_what_the_text_ruled_out_takes_the_copies_with_it(self):
+        card = {"link": "a", "check_description": False, "copies": [{"link": "b"}]}
+        self.assertEqual([e[1] for e in rejected.card_entries(card, "not-target")], ["a", "b"])
+        for reason in ("closed", "old"):
+            self.assertEqual([e[1] for e in rejected.card_entries(card, reason)], ["a"])
+
+
+class LinkedIn(Base):
+    def test_a_job_page_text_is_final(self):
+        link = "https://www.linkedin.com/jobs/view/4000000001"
+        card = {"link": link, "aggregator": True, "origin": {"status": "agent"}}
+        self.assertTrue(target_rule.at_origin(card))
+        self.assertTrue(target_rule.is_full_text(link))
+        self.assertFalse(target_rule.is_full_text("https://www.linkedin.com/posts/x"))
 
 
 class Create(Base):
@@ -197,6 +254,19 @@ class Create(Base):
         with open(os.path.join(self.run_dir, "held.tsv")) as f:
             self.assertEqual(f.read().count("description not checked"), 2)
 
+    def test_a_marked_card_on_a_known_page_only_adds_its_links(self):
+        self.card("known", verdict="new", apply="ok", empresa="Acme")
+        link = "https://example.com/jobs/known"
+        page = {"id": "p", "title": "Acme → known", "company": "Acme", "link": link, "post": "", "country": "",
+                "local": "", "status": "", "created": "2026-12-01", "lkey": create_opportunities.link_key(link),
+                "rkey": "", "ckey": "", "copies": ""}
+        with mock.patch.object(create_opportunities, "index_items", return_value=[page]), \
+                mock.patch.object(sys, "argv", ["create", self.run_dir, "--dry-run"]), \
+                mock.patch.object(create_opportunities, "DRY", False):
+            out = quiet(self.main)
+        self.assertIn("same-origin", out)
+        self.assertIn("1 written, 0 held", out)
+
     def main(self):
         with self.assertRaises(SystemExit):
             create_opportunities.main()
@@ -210,6 +280,26 @@ class NotDevelopment(Base):
         target = target_rule.Target({"include": "ios", "check": "mobile"})
         self.assertFalse(target.check_title("Mobile Crane Operator"))
         self.assertTrue(target.check_title("Mobile Developer"))
+        self.assertTrue(target.check_title("Senior Mobile Engineer"))
+
+    def test_a_title_that_is_only_the_check_word_and_filler_is_marked(self):
+        target = target_rule.Target({"include": "ios", "check": "mobile", "other": "android", "exclude": "flutter"})
+        for title in ("Senior Mobile", "Engenharia Mobile", "Mobile Pleno", "Mobile Lead", "Mobile",
+                      "Desenvolvimento Mobile Sênior (Remoto)", "Senior Mobile - Remote - Brazil", "Mobile II, USA"):
+            self.assertTrue(target.check_title(title), title)
+        for title in ("Mobile Crane Operator", "Mobile Phlebotomist", "Mobile Mechanic II - Night Shift",
+                      "Mobile Sales Representative", "Senior Mobile QA", "Android Mobile", "Flutter Mobile"):
+            self.assertFalse(target.check_title(title), title)
+
+    def test_the_short_title_exception_also_serves_another_field(self):
+        target = target_rule.Target({"include": "icu", "check": "nurse"})
+        self.assertTrue(target.check_title("Senior Nurse - Remote - Brazil"))
+        self.assertFalse(target.check_title("Registered Nurse Practitioner Adult Care"))
+
+    def test_a_check_word_that_is_a_development_word_still_marks(self):
+        for word, title in (("software engineer", "Senior Software Engineer"), ("developer", "Frontend Developer"),
+                            ("engineer", "Platform Engineer")):
+            self.assertTrue(target_rule.Target({"include": "ios", "check": word}).check_title(title), title)
 
 
 class MarkdownFilter(Base):
@@ -275,7 +365,7 @@ class ScriptCards(Base):
         out, cards = self.run_script()
         self.assertEqual(cards, {"yes": False, "mixed": True, "plain": "-", "weak": False})
         with open(os.path.join(self.run_dir, "scripts", "no-text.tsv")) as f:
-            self.assertIn("jobs/blank", f.read())
+            self.assertIn("jobs/blank\tBoard\tNight Nurse\tcheck_description\n", f.read())
         self.assertIn("1 dropped by their description", out)
         self.assertEqual(list(rejected.ledger()), ["https://example.com/jobs/no"])
 
@@ -316,36 +406,14 @@ class ScriptCards(Base):
                 self.assertRaises(KeyboardInterrupt):
             quiet(script_cards.main)
         self.assertEqual(len(os.listdir(os.path.join(self.run_dir, "cards"))), 1)
-        self.assertEqual(len(script_cards.left_over(os.path.join(self.tmp, "run-2026-12-17"))), 5)
-
-    def test_over_the_limit_waits_for_the_next_run(self):
-        self.write("rules.md", RULES + "| Check-the-description limit | `1` |\n")
-        out, cards = self.run_script()
-        self.assertEqual(cards, {"yes": False, "plain": "-"})
-        self.assertIn("4 over the limit", out)
-        self.assertEqual(rejected.ledger(), {})
-        self.run_dir = os.path.join(self.tmp, "run-2026-12-17")
-        os.makedirs(os.path.join(self.run_dir, "cards"))
-        os.makedirs(os.path.join(self.run_dir, "scripts"))
-        later, self.JOBS = self.JOBS, {}
-        with mock.patch.dict(self.JOBS, clear=True):
-            path = os.path.join(self.run_dir, "scripts", "script-results.json")
-            with open(path, "w") as f:
-                json.dump([], f)
-            with mock.patch.object(script_cards, "known", return_value=set()), \
-                    mock.patch.object(script_cards, "fetch_all",
-                                      lambda links: {u: {"text": long(later[u.rsplit("/", 1)[1]][1])} for u in links}), \
-                    mock.patch.object(vagas_index, "closed_pages", return_value=set()), \
-                    mock.patch.object(sys, "argv", ["script_cards.py", self.run_dir]):
-                out = quiet(script_cards.main)
-        self.assertIn("1 dropped by their description", out)
-        self.assertIn("3 over the limit", out)
 
     def test_without_the_row_cards_are_todays(self):
         self.write("rules.md", WITHOUT_ROW)
         out, cards = self.run_script()
         self.assertEqual(cards, {key: "-" for key in ("yes", "no", "mixed", "plain", "weak")})
         self.assertEqual(sorted(os.listdir(os.path.join(self.run_dir, "scripts"))), ["no-text.tsv", "script-results.json"])
+        with open(os.path.join(self.run_dir, "scripts", "no-text.tsv")) as f:
+            self.assertEqual(f.read(), "https://example.com/jobs/blank\tBoard\tNight Nurse\n")
         self.assertNotIn("check-the-description", out)
         self.assertEqual(rejected.ledger(), {})
 

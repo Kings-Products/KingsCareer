@@ -221,7 +221,8 @@ or stop: the source or step is reported as `blocked` with the tool and how many 
 goes on with what can still be read. Report, triage and queue are written with whatever was read.
 
 When every sweeper is in, the sources a sweeper **without** the browser couldn't read (a JS-only
-page, empty HTML, a 403 or a check), and the check-the-description links of `scripts/no-text.tsv`, go to one more browser sweeper **in the same run**, so
+page, empty HTML, a 403 or a check), and every link of `scripts/no-text.tsv` (the postings the scripts got no text for;
+a `check_description` in the last column marks that card), go to one more browser sweeper **in the same run**, so
 today's roles aren't lost; `source-check` then finds a cheaper access for the next run.
 
 ## 4. Merge and dedupe
@@ -257,7 +258,7 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    recorded.
 4. Apply `rules.md` once more: a card the sweeper marked "for the user" stays that way; anything
    on the exclusion list goes.
-5. **A card that may duplicate a role is decided by its text.** The candidates a script points at go to
+5. **A card that may duplicate a role is decided by its text.** The candidates a script points at (never a card already `verdict: "skip"`) go to
    the [`sweep-verifier`](../../agents/sweep-verifier.md) agent, which reads the texts (never only the
    titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps.
 
@@ -272,17 +273,20 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    keep, is not dropped: its card gets `check_description: true`. The text settles it before the card is recorded,
    after the dedupe and the rejected check:
    - a target term that is a real requirement → a normal card;
-   - no target term, in a full text read where one applies → `verdict: "skip"`, `not-target`;
+   - no target term, in a full text read where one applies (or on the LinkedIn job page) → `verdict: "skip"`,
+     `not-target`, filed and moved to `cards-rejected/`;
    - a target term beside an excluded or other-stack one, an ambiguous term without its companion, a snippet, or a
      text that may not be the origin's → whoever reads the posting decides; a script alone leaves it to the user;
    - no text, the browser included → to the user.
 
    [`scripts/target_rule.py`](scripts/target_rule.py) does it: `script_cards.py` on what it reads,
-   `check <run>` after step 4b's origins (in the background: it reads postings), the `posting-briefer` agent on its
+   `check <run>` after `pipeline-order.md` step 7 (it reads postings: run it in the background and wait for it to
+   end before the verifiers start), the `posting-briefer` agent on its
    card, and `check <run> --final` for every card still marked, before recording. **A card still marked is never
    recorded.** A card with `to_decide` is reported under *For you to decide* with that doubt, and queued `To decide`.
-   A title with a check word that `script_cards.py` could not read is in `scripts/no-text.tsv`: the re-route
-   sweeper reads it in the browser and marks its card, and a card it can't read either keeps an empty `description`.
+   A title with a check word that `script_cards.py` could not read is in `scripts/no-text.tsv`, marked in its last
+   column: the re-route sweeper marks its card, and one it can't read either keeps an empty `description`. A card
+   with `verdict: "skip"` never goes to a verifier.
 
 **The order of a scripted sweep** — which script or agent runs when, what each leaves on disk, and how a
 stopped run resumes — is in [`pipeline-order.md`](pipeline-order.md), for a Notion pipeline and for a
@@ -314,7 +318,6 @@ For you to decide: <n>      (one line each, with the doubt: stack mix, eligibili
 Already in the pipeline: <n> (names only)
 Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
 Dropped by their description: <n> (no target term; the sum of script_cards.py, every `check` and the briefers' `not-target`; only with Check-the-description terms)
-Left for the next run: <n> (over the Check-the-description limit)
 Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)

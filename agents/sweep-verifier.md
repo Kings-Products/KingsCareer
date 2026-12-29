@@ -46,6 +46,8 @@ of the Opportunities and Applications tables: read the row and open its link for
    `rejected.py collect` files it, so the first four are not read again and the others are, when their source lists them again.
    A refusal is never `old` or `closed`. When unsure, keep the card: the user decides.
 
+A card that already has `verdict: "skip"` was dropped: leave it as it is, whatever it may duplicate.
+
 Write `verdict`, `reason`, `merge_into`, `previous` and `copies` into the card, keep every other field, and note
 in `notes` the one fact that decided it (the posting id, the duty list, the date).
 

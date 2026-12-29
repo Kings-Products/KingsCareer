@@ -6,8 +6,8 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 | Excluded terms      | `flutter`, `react native`   a title with one of these is dropped even with a target term |
 | Check-the-description terms | `mobile`     optional: a title with one and no target, other-stack or excluded term is
 |                     |                             marked `check_description`, and the description decides. With
-|                     |                             development roles only, another word of the title must say it is one |
-| Check-the-description limit | `200`        optional: marked postings read per script run; the rest wait for the next |
+|                     |                             development roles only, the title needs a development word (`mobile`
+|                     |                             alone is not one) or nothing beyond level, mode, place and area |
 | Ambiguous terms     | `SWIFT: ios, mobile, app`   an upper-case term that only counts with one of these words |
 | Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks (default with target terms), `no` skips them |
 | Summary language    | `English`                   language of the cards' overview and restriction lines |
@@ -27,8 +27,8 @@ drops every job whose title is not the target (`is_target_role`) and lists the d
 
 resolves the marked cards (a run dir: every `cards/*.json`), reading the posting with fetch_posting.py when the
 card has no text, or only the text of the link it had before its origin was found. A target term: the mark turns
-`false`. None, in a long enough text of the page where one applies: `verdict: "skip"`, `reason: "not-target"`,
-which `rejected.py collect` files. Otherwise the card stays marked for an agent to judge: a target term beside an
+`false`. None, in a long enough text of the page where one applies (or of a LinkedIn job page): `verdict: "skip"`,
+`reason: "not-target"`, filed in `rejected.md` with the card moved to `<run>/cards-rejected/`. Otherwise the card stays marked for an agent to judge: a target term beside an
 excluded or other-stack one, an ambiguous term without its companion, a snippet, a text that may not be the
 origin's, no text. With `--final` (before the card is recorded) such a card gets `to_decide`, the doubt in one
 line, for the user. What it drops is listed in `<run>/scripts/check-dropped-titles.tsv`. Python 3.9+, standard
@@ -47,6 +47,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "notion"))
 from career_profile import profile_dir  # noqa: E402
 from origin import HIRING  # noqa: E402
+import rejected  # noqa: E402
 
 FETCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "opportunity-log", "scripts",
                      "fetch_posting.py")
@@ -63,6 +64,13 @@ DEV = re.compile(r"develop|engineer|engenheir|desenvolv|programm|programador|arc
                  r"mobile|d[ée]velopp|desarroll|sviluppat|entwickl|ontwikkel|utveckl|programist|proqram|"
                  r"desenvolvimento|프로그래머|개발|開発|エンジニア|程序|工程师|technical staff|intern|est[áa]gi|"
                  r"\bstage\b|trainee|apprenti", re.I)
+# "mobile" says where, not what: beside a check word the title still has to name a development role.
+DEV_BESIDE_CHECK = re.compile(DEV.pattern.replace("mobile|", ""), re.I)
+# What a title may carry beside its check word and still say nothing against it: level, mode, place, area, filler.
+SAYS_NOTHING = set("""senior sr sênior junior jr júnior pleno mid entry level lead principal staff associate trainee
+i ii iii iv remote remoto remota hybrid híbrido hibrido onsite on site presencial home office full part time contract
+pj clt latam apac emea europe global worldwide anywhere brazil brasil engineering engenharia development desenvolvimento
+team squad area área de da do e and of the in em""".split())
 NOT_DEV = re.compile(r"\bqa\b|\btest|\bsdet\b|quality|support|technician|t[ée]cnico|help ?desk|service desk|"
                      r"administrator|\badmin\b|\bmdm\b|intune|jamf|endpoint|desktop|sales|vendas|recruit|"
                      r"manager|director|head of|gerente|marketing|designer|product owner|scrum", re.I)
@@ -71,8 +79,7 @@ DEFAULT_ALIASES = {"USA": "United States", "US": "United States", "U.S.": "Unite
                    "Great Britain": "United Kingdom"}
 LABELS = {"target terms": "include", "other-stack terms": "other", "excluded terms": "exclude",
           "ambiguous terms": "ambiguous", "development roles only": "dev_only", "summary language": "language",
-          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check",
-          "check-the-description limit": "check_limit"}
+          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check"}
 
 
 def term_rx(term, flags=re.I):
@@ -125,8 +132,6 @@ class Target:
         self.other = _terms(rows.get("other"))
         self.exclude = _terms(rows.get("exclude"))
         self.check = _terms(rows.get("check"))
-        limit = re.search(r"\d+", rows.get("check_limit", ""))
-        self.check_limit = int(limit.group()) if limit else None
         # The role-word checks are for a stack target: with nothing configured nothing is dropped.
         self.dev_only = rows["dev_only"].lower() == "yes" if "dev_only" in rows else bool(self.include)
         self.language = rows.get("language", "English")
@@ -169,15 +174,17 @@ class Target:
 
     def check_title(self, title):
         """Kept, to be decided by its description."""
-        if not self.has_check_word(title) or any_term(self.other, title) or not self._role_words(title):
+        if not self.has_check_word(title) or any_term(self.other, title) or self._contradicts(title):
             return False
-        if not self.dev_only:
-            return True
-        # The word that asks for the reading can't also be what makes the title a development one.
-        rest = title
+        return not self.dev_only or bool(DEV_BESIDE_CHECK.search(title)) or self._only_check_word(title)
+
+    def _only_check_word(self, title):
+        """The short title of the check titles: nothing in it names another job, so the description can say."""
+        rest = re.sub(r"\(.*?\)|\[.*?\]", " ", title)
         for term in self.check:
             rest = term_rx(term).sub(" ", rest)
-        return bool(DEV.search(rest))
+        places = " ".join([*self.aliases, *self.aliases.values()]).lower().split()
+        return all(word in SAYS_NOTHING or word in places for word in re.findall(r"[^\W\d_]+", rest.lower()))
 
     def judge(self, description, at_origin=True):
         """What a marked card's description says: "keep", "drop", "both", "unsure" or "unreadable"."""
@@ -196,18 +203,24 @@ class Target:
                 text = term_rx(term, 0).sub(" ", text)
         return self.has_target_term(text)
 
-    def _role_words(self, role):
+    def _contradicts(self, role):
+        """A non-development word, an ambiguous term without its companion, or an excluded term."""
         if self.dev_only and NOT_DEV.search(role):
+            return True
+        if any(term_rx(term, 0).search(role) and not any_term(companions, role)
+               for term, companions in self.ambiguous.items()):
+            return True
+        return any_term(self.exclude, role)
+
+    def _role_words(self, role):
+        if self._contradicts(role):
             return False
-        for term, companions in self.ambiguous.items():
-            if term_rx(term, 0).search(role) and not any_term(companions, role):
-                return False
         if self.dev_only:
             # A bare title ("Senior iOS", "iOS (Remote)") is a development role on a job board.
             bare = len(re.findall(r"\w+", re.sub(r"\(.*?\)", "", role))) <= 3
             if not DEV.search(role) and not bare:
                 return False
-        return not any_term(self.exclude, role)
+        return True
 
     def country(self, name):
         return self.aliases.get(name.strip(), name.strip())
@@ -252,8 +265,12 @@ def filter_results(results, target):
     return dropped
 
 
-def is_hiring_system(link):
-    return bool(HIRING.search(urlsplit(link or "").netloc.lower()))
+def is_full_text(link):
+    """A link whose text is the posting itself, wherever one applies: a hiring system, or a LinkedIn job page."""
+    parts = urlsplit(link or "")
+    host = parts.netloc.lower()
+    linkedin = (host == "linkedin.com" or host.endswith(".linkedin.com")) and parts.path.startswith("/jobs/view/")
+    return linkedin or bool(HIRING.search(host))
 
 
 def fetch_text(link):
@@ -269,14 +286,18 @@ def origin_of(card):
 
 
 def at_origin(card):
-    """Whether the card's text is that of the page where one applies: only such a text may drop it."""
+    """Whether the card's text is the posting's own: only such a text may drop it."""
+    link = card.get("link")
+    # Reading it from LinkedIn settles the posting without opening it in the user's browser.
+    if "linkedin.com/jobs/view/" in str(link) and is_full_text(link):
+        return True
     if card.get("apply") == "ok":
         return "text from the aggregator" not in str(card.get("notes") or "")
     if origin_of(card) == "found":
         return card.get("origin_read") == card.get("link")
     if origin_of(card):
         return origin_of(card) == "direct"
-    return not card.get("aggregator") or is_hiring_system(card.get("link"))
+    return not card.get("aggregator") or is_full_text(link)
 
 
 def unresolved(card):
@@ -304,45 +325,82 @@ def log_dropped(run, rows):
         f.writelines("\t".join(re.sub(r"\s+", " ", str(v or "")) for v in row) + "\n" for row in rows)
 
 
+def load_card(file):
+    """The card on disk now; None when it is gone or isn't one."""
+    try:
+        with open(file, encoding="utf-8") as f:
+            card = json.load(f)
+        card.get("link")
+        return card
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, AttributeError) as error:
+        print(f"NOT CHECKED, not a card: {os.path.basename(file)} ({error})")
+        return None
+
+
+def settle(run, file, target, final, link=None, text=""):
+    """Judges one card with the text just fetched from `link`. The file is read again first: fetching takes
+    minutes, and only the check's own fields may change. Returns the judgement, or None when there is none."""
+    card = load_card(file)
+    if card is None or not unresolved(card):
+        return None
+    if wants_text(card):
+        if card["link"] != link:
+            return None
+        if text:
+            card["description"] = text
+            if origin_of(card) == "found":
+                card["origin_read"] = link
+        else:
+            card["unread_link"] = link
+    found = target.judge(card.get("description"), at_origin(card))
+    if found == "drop":
+        card.update(check_description=False, verdict="skip", reason="not-target")
+    elif found == "keep":
+        card["check_description"] = False
+    elif final:
+        card.update(check_description=False, to_decide=DOUBTS[found])
+    with open(file + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(card, f, ensure_ascii=False, indent=1)
+    os.replace(file + ".tmp", file)
+    print(f"{found}: {card.get('title')}")
+    if found == "drop":
+        log_dropped(run, [(card.get("link"), card.get("source"), card.get("title"), "no target term")])
+        # Out of cards/ at once, so no later step can give it another verdict.
+        if os.path.basename(os.path.dirname(os.path.abspath(file))) == "cards":
+            rejected.record(rejected.card_entries(card, "not-target"), rejected.run_date(run))
+            os.makedirs(os.path.join(run, "cards-rejected"), exist_ok=True)
+            os.replace(file, os.path.join(run, "cards-rejected", os.path.basename(file)))
+    return found
+
+
 def check(path, target, final):
     is_run = os.path.isdir(path)
     run = path if is_run else os.path.dirname(os.path.dirname(os.path.abspath(path)))
-    cards = {}
+    ready, unfetched = [], {}
     for file in sorted(glob.glob(os.path.join(path, "cards", "*.json"))) if is_run else [path]:
-        try:
-            with open(file, encoding="utf-8") as f:
-                card = json.load(f)
-            if unresolved(card):
-                cards[file] = card
-        except (OSError, ValueError, AttributeError) as error:
-            print(f"NOT CHECKED, not a card: {os.path.basename(file)} ({error})")
-    links = list(dict.fromkeys(c["link"] for c in cards.values() if wants_text(c)))
-    with concurrent.futures.ThreadPoolExecutor(FETCH_WORKERS) as pool:
-        texts = dict(zip(links, pool.map(fetch_text, links)))
-    counts = dict.fromkeys(("keep", "drop", "both", "unsure", "unreadable"), 0)
-    dropped = []
-    for file, card in cards.items():
-        if wants_text(card):
-            text = texts[card["link"]]
-            if text:
-                card["description"] = text
-                if origin_of(card) == "found":
-                    card["origin_read"] = card["link"]
+        card = load_card(file)
+        if card is not None and unresolved(card):
+            if wants_text(card):
+                unfetched.setdefault(card["link"], []).append(file)
             else:
-                card["unread_link"] = card["link"]
-        found = target.judge(card.get("description"), at_origin(card))
-        if found == "drop":
-            card.update(check_description=False, verdict="skip", reason="not-target")
-            dropped.append((card.get("link"), card.get("source"), card.get("title"), "no target term"))
-        elif found == "keep":
-            card["check_description"] = False
-        elif final:
-            card.update(check_description=False, to_decide=DOUBTS[found])
-        counts[found] += 1
-        with open(file, "w", encoding="utf-8") as f:
-            json.dump(card, f, ensure_ascii=False, indent=1)
-        print(f"{found}: {card.get('title')}")
-    log_dropped(run, dropped)
+                ready.append(file)
+    counts = dict.fromkeys(("keep", "drop", "both", "unsure", "unreadable"), 0)
+
+    def count(found):
+        if found:
+            counts[found] += 1
+
+    for file in ready:
+        count(settle(run, file, target, final))
+    with concurrent.futures.ThreadPoolExecutor(FETCH_WORKERS) as pool:
+        fetches = {pool.submit(fetch_text, link): link for link in unfetched}
+        # Each card is written as its text arrives: a run cut short keeps what was read.
+        for fetch in concurrent.futures.as_completed(fetches):
+            link, text = fetches[fetch], fetch.result()
+            for file in unfetched[link]:
+                count(settle(run, file, target, final, link, text))
     print(f"checked by description: {counts['keep']} kept, {counts['drop']} dropped (no target term), "
           f"{counts['both']} with another term too, {counts['unsure']} unsure, {counts['unreadable']} unreadable")
 
