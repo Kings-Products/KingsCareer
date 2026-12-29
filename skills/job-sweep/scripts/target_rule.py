@@ -9,7 +9,7 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 |                     |                             development roles only, the title needs a development word (`mobile`
 |                     |                             alone is not one) or nothing beyond level, mode, place and area |
 | Ambiguous terms     | `SWIFT: ios, mobile, app`   an upper-case term that only counts with one of these words |
-| Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks (default with target terms), `no` skips them |
+| Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks, for software development searches; `no` (default) skips them |
 | Summary language    | `English`                   language of the cards' overview and restriction lines |
 | Freshness           | `60 days`                   oldest posting worth recording (also read from `sources.md`; 60 when unset) |
 | Country aliases     | `USA, US -> United States; UK -> United Kingdom`   spellings folded into one Country option |
@@ -132,8 +132,9 @@ class Target:
         self.other = _terms(rows.get("other"))
         self.exclude = _terms(rows.get("exclude"))
         self.check = _terms(rows.get("check"))
-        # The role-word checks are for a stack target: with nothing configured nothing is dropped.
-        self.dev_only = rows["dev_only"].lower() == "yes" if "dev_only" in rows else bool(self.include)
+        # The role-word checks know software development titles only, so a search asks for them; any other profession
+        # would lose its own titles ("Senior Recruiter") to them.
+        self.dev_only = rows.get("dev_only", "").lower() == "yes"
         self.language = rows.get("language", "English")
         self.max_age = days(rows.get("freshness", ""))
         self.ambiguous = {}
@@ -163,7 +164,7 @@ class Target:
         return bool(self.include) and any_term(self.other, title) and not self.has_target_term(title)
 
     def is_target_role(self, role):
-        """A development title of the target stack, as an aggregator card's role."""
+        """A title of the target, as an aggregator card's role."""
         if self.include and not self.has_target_term(role):
             return False
         return self._role_words(role)

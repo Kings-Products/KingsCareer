@@ -35,25 +35,26 @@ What a posting must be, or must not be, for the plugin to act on it:
 
 Read by the Notion scripts (`skills/job-sweep/scripts/target_rule.py`) to filter cards with no model.
 A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.
-Terms are comma-separated whole words, case-insensitive.
+Terms are comma-separated whole words, case-insensitive. They fit any profession: the examples show a software one and,
+after it, another.
 
 | Script setting | Value |
 |---|---|
-| Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui` |
-| Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter` |
-| Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native` |
-| Check-the-description terms (optional: a title with one and no target, other-stack or excluded term is kept only if its description names a target term; needs Target terms) | e.g. `mobile` (a registered-nurse search aiming at intensive care would use `nurse`) |
+| Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui`; or `intensive care`, `icu` |
+| Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter`; or `pediatrics`, `oncology` |
+| Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native`; or `travel nurse` |
+| Check-the-description terms (optional: a title with one and no target, other-stack or excluded term is kept only if its description names a target term; needs Target terms) | e.g. `mobile`; or `nurse` |
 | Ambiguous terms (an upper-case term that counts only with one of these words) | e.g. `SWIFT: ios, iphone, mobile, app` |
-| Development roles only (`yes` applies the built-in role-word checks, the default once Target terms is set; `no` skips them) | e.g. `yes` |
+| Development roles only (for software development searches: `yes` also drops titles that aren't development ones, such as QA, support or sales; empty or `no` for any other profession) | e.g. `yes` |
 | Summary language (the cards' overview and restriction lines) | e.g. `English` |
 | Country aliases (spellings folded into one Country option) | e.g. `USA, US -> United States; UK -> United Kingdom` |
 
 With **Check-the-description terms**:
 
 - It costs: each marked posting is read, and one the script can't settle takes one briefer. There is no cap.
-- A profile that isn't about software development needs `Development roles only` = `no`: with `yes`, the default, a
-  marked title also needs a development word (`mobile` alone is not one) or nothing beyond level, work mode, place and
-  area ("Senior Mobile"), and the others are dropped (listed in the run's `scripts/check-dropped-titles.tsv`).
+- With `Development roles only` = `yes`, a marked title also needs a development word (`mobile` alone is not one) or
+  nothing beyond level, work mode, place and area ("Senior Mobile"), and the others are dropped (listed in the run's
+  `scripts/check-dropped-titles.tsv`).
 - The sweep searches those words after your main terms. A large board is searched by one term only.
 - Adding or changing the row calls for deleting the `not-target` rows of `rejected.md`, as a change of Target terms does.
 

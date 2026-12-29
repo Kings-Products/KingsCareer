@@ -68,7 +68,7 @@ class Titles(Base):
             self.assertFalse(target.check_title(title), title)
 
     def test_a_marked_title_passes_the_role_word_checks(self):
-        target = target_rule.Target({"include": "ios", "check": "mobile"})
+        target = target_rule.Target({"dev_only": "yes", "include": "ios", "check": "mobile"})
         self.assertTrue(target.check_title("Senior Mobile Engineer"))
         self.assertFalse(target.check_title("Mobile QA Engineer"))
         self.assertFalse(target.check_title("Mobile Sales Manager"))
@@ -277,13 +277,13 @@ class NotDevelopment(Base):
 
     def test_development_roles_only_needs_another_development_word(self):
         self.assertFalse(target_rule.load().check_title("Registered Nurse"))
-        target = target_rule.Target({"include": "ios", "check": "mobile"})
+        target = target_rule.Target({"dev_only": "yes", "include": "ios", "check": "mobile"})
         self.assertFalse(target.check_title("Mobile Crane Operator"))
         self.assertTrue(target.check_title("Mobile Developer"))
         self.assertTrue(target.check_title("Senior Mobile Engineer"))
 
     def test_a_title_that_is_only_the_check_word_and_filler_is_marked(self):
-        target = target_rule.Target({"include": "ios", "check": "mobile", "other": "android", "exclude": "flutter"})
+        target = target_rule.Target({"dev_only": "yes", "include": "ios", "check": "mobile", "other": "android", "exclude": "flutter"})
         for title in ("Senior Mobile", "Engenharia Mobile", "Mobile Pleno", "Mobile Lead", "Mobile",
                       "Desenvolvimento Mobile Sênior (Remoto)", "Senior Mobile - Remote - Brazil", "Mobile II, USA"):
             self.assertTrue(target.check_title(title), title)
@@ -292,14 +292,20 @@ class NotDevelopment(Base):
             self.assertFalse(target.check_title(title), title)
 
     def test_the_short_title_exception_also_serves_another_field(self):
-        target = target_rule.Target({"include": "icu", "check": "nurse"})
+        target = target_rule.Target({"dev_only": "yes", "include": "icu", "check": "nurse"})
         self.assertTrue(target.check_title("Senior Nurse - Remote - Brazil"))
         self.assertFalse(target.check_title("Registered Nurse Practitioner Adult Care"))
 
     def test_a_check_word_that_is_a_development_word_still_marks(self):
         for word, title in (("software engineer", "Senior Software Engineer"), ("developer", "Frontend Developer"),
                             ("engineer", "Platform Engineer")):
-            self.assertTrue(target_rule.Target({"include": "ios", "check": word}).check_title(title), title)
+            self.assertTrue(target_rule.Target({"dev_only": "yes", "include": "ios", "check": word}).check_title(title), title)
+
+    def test_without_the_row_any_profession_keeps_its_check_titles(self):
+        for include, check, title in (("intensive care", "nurse", "Registered Nurse Practitioner Adult Care"),
+                                      ("tax", "accountant", "Accountant, Night Shift"),
+                                      ("high school", "teacher", "Biology Teacher")):
+            self.assertTrue(target_rule.Target({"include": include, "check": check}).check_title(title), title)
 
 
 class MarkdownFilter(Base):

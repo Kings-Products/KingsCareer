@@ -41,8 +41,15 @@ class TargetFromProfileTest(ProfileCase):
         self.assertTrue(target.is_target_role("Kotlin Developer (Remote)"))
         self.assertTrue(target.is_target_role("Android & iOS Developer"))
         self.assertFalse(target.is_target_role("iOS Developer"))
-        self.assertFalse(target.is_target_role("Android QA Engineer"))
         self.assertFalse(target.is_target_role("Android Unity Developer"))
+        self.assertTrue(target.is_target_role("Android QA Engineer"))  # the row still holds the template's example
+
+    def test_development_roles_only_drops_the_other_roles_of_the_target(self):
+        with open(self.profile + "/rules.md", "w", encoding="utf-8") as f:
+            f.write(self.rules.replace("e.g. `yes`", "`yes`"))
+        target = target_rule.load()
+        self.assertTrue(target.is_target_role("Senior Android Engineer"))
+        self.assertFalse(target.is_target_role("Android QA Engineer"))
         self.assertFalse(target.is_target_role("Android Sales Manager"))
 
     def test_other_stack_only_drops_a_title_with_no_target_term(self):

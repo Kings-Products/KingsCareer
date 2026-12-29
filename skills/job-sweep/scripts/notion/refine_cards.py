@@ -4,9 +4,9 @@
 Usage: refine_cards.py <run dir> [--dry-run]      (only cards with "aggregator": true)
 
   1. Role: the title must be the profile's target (rules.md → Targeting, read by target_rule.py): a target
-     term plus a development word (developer, engineer, architect, lead, programmer…), none of the excluded
-     terms. QA/testing, IT support, management, sales and other-stack-only titles move to
-     <run>/cards-not-target/. A title to be decided by its description (`check_description`, target_rule.py) stays.
+     term and none of the excluded terms. With `Development roles only` = `yes` it also needs a development word
+     (developer, engineer, architect, lead, programmer…), and QA/testing, IT support, management and sales titles
+     don't pass. The others move to <run>/cards-not-target/. A title to be decided by its description (`check_description`, target_rule.py) stays.
   2. Company names: "Acme", "Acme Inc." and "Acme, Inc." are one employer; cards are folded again by the
      cleaned company + the role without place words (as fold_cards.py does). A card that names no employer is left alone.
   3. Same text: one description re-posted under other titles or company names (staffing reposts) is one
