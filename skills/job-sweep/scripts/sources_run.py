@@ -188,9 +188,15 @@ def save_index(scripts, index):
         f.write("\n")
 
 
+def own_env():
+    """This process's environment without KINGS_RESUME: a scheduler may use the same name for the whole run (`0` or
+    `1`), and a script would take it for its own resume point."""
+    return {k: v for k, v in os.environ.items() if k != "KINGS_RESUME"}
+
+
 def script_env(scratch, since, resume):
     """What a script may read: where to save its progress, the date window and where an earlier try stopped."""
-    env = dict(os.environ, KINGS_PROGRESS=os.path.join(scratch, "progress.jsonl"))
+    env = dict(own_env(), KINGS_PROGRESS=os.path.join(scratch, "progress.jsonl"))
     if since:
         env["KINGS_SINCE"] = since
     if resume is not None:
@@ -351,7 +357,7 @@ def run_code(code, scratch, env=None, terms=""):
     paused) or raises. The caller has already checked that the code may run. `incomplete` says why the list is not
     the whole board; `paused` says that LinkedIn refused or is paused today: nothing else of the source is read."""
     limit = time_limit(code)
-    env = dict(env or os.environ)
+    env = dict(env or own_env())
     if terms:
         env["KINGS_TERMS"] = terms
     else:
@@ -964,7 +970,7 @@ def check(opts):
     try:
         with tempfile.TemporaryDirectory() as scratch:
             total, jobs, incomplete, paused = run_code(
-                code, scratch, dict(os.environ, KINGS_TERMS=opts.terms),
+                code, scratch, dict(own_env(), KINGS_TERMS=opts.terms),
                 opts.terms if linkedin_reads(code) is not None or
                 (ats_boards(code) is not None and WORKDAY.search(code)) else "")
     except subprocess.TimeoutExpired:
