@@ -136,17 +136,19 @@ def ats(path, text, headings, max_pages):
         report[name] = found.group(0) if found else None
         if not found:
             report["problems"].append(f"{name} not found in the first lines")
-    default = headings == HEADINGS
+    default = headings is None
+    headings = HEADINGS if default else headings
     positions = {}
     for heading in headings:
-        titles = "|".join(map(re.escape, [heading] + (HEADING_ALIASES.get(heading, []) if default else [])))
-        # A PDF carries a CSS uppercase title in capitals, so the case is not compared.
-        found = re.search(rf"^\s*(?:{titles})\s*$", text, re.M | re.I)
+        titles = [heading] + (HEADING_ALIASES.get(heading, []) if default else [])
+        # As written, or all capitals (a PDF carries a CSS uppercase title so): a wrapped line that only says
+        # "experience" is not a heading.
+        either = "|".join(map(re.escape, titles + [t.upper() for t in titles]))
+        found = re.search(rf"^\s*(?:{either})\s*$", text, re.M)
         if found:
             positions[heading] = found.start()
     report["headings"] = [h for h in headings if h in positions]
-    # A summary is optional in a CV; a profile's own list of headings is required whole.
-    missing = [h for h in headings if h not in positions and not (default and h == "Summary")]
+    missing = [h for h in headings if h not in positions]
     if missing:
         report["problems"].append("headings not found as their own line: " + ", ".join(missing))
     order = sorted(positions, key=positions.get)
@@ -264,7 +266,7 @@ def build(posting_path, cv_path, vocabulary, master_paths=(), with_ats=False):
     master = "\n".join(read_text(p) for p in master_paths)
     report = {"ats": None, "keywords": keywords(posting, cv, master, vocabulary)}
     if with_ats and cv_path.lower().endswith(".pdf"):
-        report["ats"] = ats(cv_path, cv, vocabulary.get("headings") or HEADINGS, int(vocabulary.get("max_pages", 2)))
+        report["ats"] = ats(cv_path, cv, vocabulary.get("headings") or None, int(vocabulary.get("max_pages", 2)))
     return report
 
 

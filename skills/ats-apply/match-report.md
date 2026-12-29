@@ -13,9 +13,9 @@ The vocabulary is the candidate's: a JSON file in the profile folder (template:
 [`profile-template/cv-vocabulary.json`](../../profile-template/cv-vocabulary.json)). Each term has aliases
 (plain text, or `re:<regex>`); `related` groups terms that stand for each other; the optional
 `preferred_words`, `negation_words`, `headings` and `max_pages` extend the English defaults for another language.
-Without `headings`, `--ats` looks for Summary (optional), Skills, Experience and Education, also by the Portuguese
-titles [`scripts/cv_build.py`](scripts/cv_build.py) prints; the case is not compared, and Education may come right
-after the summary.
+A title counts as written or in all capitals. Without `headings`, `--ats` looks for Summary, Skills, Experience and
+Education, also by the Portuguese titles [`scripts/cv_build.py`](scripts/cv_build.py) prints, and Education may come
+right after the summary. A `headings` list is compared as it stands: every title, in that order.
 A PDF is read with `pdftotext` (poppler); a `.md` or `.txt` CV needs nothing.
 
 ## Sections

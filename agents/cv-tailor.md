@@ -46,7 +46,10 @@ you make must be visible and defensible.
 1. Read `RULES`, `POSTING`, `REPORT`, then `MASTER` and `FACTS`.
 2. Edit the copy at `MASTER` (it is already this posting's copy) — only the `LANG` text of the
    allowed blocks. With `FEEDBACK`, change only what it lists.
-3. Build: run `BUILD`. Check the page count it prints (or `pdfinfo`).
+3. Build: run `BUILD`. Read everything it prints: the page count, every `warning:` and the exit code. A warning about
+   your edit (a line left out, an entry without its title) → fix it and build again. Exit 1 or 5 → `ERROR` with the
+   message. Exit 3 or 4 → there is no PDF, only the HTML: run `MATCH` on the edited copy instead, and report
+   `PDF: none` with the HTML's path.
 4. Check: run `MATCH` with the new PDF, save it as `OUT/match-tailored.md`.
 5. A required term that is still *master* or *near* and has a true place → one more edit, rebuild,
    re-check. At most two passes.
@@ -55,7 +58,8 @@ you make must be visible and defensible.
 
 ```
 STATUS: OK | ERROR <why>
-PDF: <path> (<n> pages)
+PDF: <path> (<n> pages) | none, HTML at <path>
+WARNINGS: <the builder's, verbatim, or none>
 REPORT: <OUT>/match-tailored.md — required coverage <before>% → <after>%
 CHANGES:
 - <block>: "<before>" → "<after>" — <posting term it serves>; source: <MASTER | FACTS line>

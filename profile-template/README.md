@@ -90,7 +90,7 @@ means "I don't have this", and the skill takes the path the row describes for it
 ## Your CV
 
 Write your texts once, in [cv/texts.md](cv/texts.md) (the file explains its own format), and name it in **CV
-texts** above. The plugin builds the CV from it, one PDF per language:
+texts** above. Then ask Claude "build my CV": the plugin builds it from the texts, one PDF per language. By hand:
 
 ```
 python3 -I <plugin>/skills/ats-apply/scripts/cv_build.py --from cv/texts.md --out cv/out
@@ -106,11 +106,12 @@ file is never changed by it.
 
 - **A Notion page instead of the file:** set CV texts to `notion: <page id>` and build with `--page <page id>`
   (needs the Notion CLI, `ntn`). Each section is a heading 2; under it, a tab per language with the flag as
-  its icon, and in the tab the same lines as in the file (a synced block is fine). Notes, callouts and
-  toggles outside the tabs are ignored.
+  its icon or the language as its name, and in the tab the same lines as in the file (a synced block is fine).
+  Callouts and toggles are your notes and are ignored; any other text outside the tabs is reported.
 - **Another template:** copy `<plugin>/skills/ats-apply/templates/cv.html` into this folder, change it, and pass it
-  with `--template` (in **CV build options**, so tailored CVs use it too). The plugin folder is replaced on every
-  update: never edit the template there.
+  with `--template` (in **CV build options**, so tailored CVs use it too). Files it names are looked for next to it.
+  A template is a web page the browser runs, scripts included: **use only one you trust**. The plugin folder is
+  replaced on every update: never edit the template there.
 - **Your own builder:** name it in **Tailored CV build**; the plugin then uses your command and nothing above.
 
 ## What runs after a sweep

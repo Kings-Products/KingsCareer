@@ -5,8 +5,10 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -173,7 +175,7 @@ class Formats(unittest.TestCase):
         self.assertEqual(headings(render(SMALL, education_first=True))[0], "Education")
 
     def test_text_is_escaped_and_a_placeholder_typed_in_it_stays_text(self):
-        text = SMALL.replace("Excel, SAP", 'Excel <script>alert("x")</script> & {{name}} \\*not bold\\*')
+        text = SMALL.replace("Excel, SAP", 'Excel \\<script>alert("x")\\</script> & {{name}} \\*not bold\\*')
         document = render(text)
         self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; {{name}} *not bold*", document)
         self.assertNotIn("<script", document)
@@ -370,13 +372,15 @@ class Command(unittest.TestCase):
             self.assertNotIn("try --compact", self.run_build("--compact")[1])
 
     @unittest.skipIf(os.name == "nt", "the stand-in browser is a script with a shebang")
-    def test_every_browser_failing_exits_4_and_drops_a_stale_pdf(self):
+    def test_every_browser_failing_exits_4_keeps_the_old_pdf_and_names_it(self):
         (self.tmp / "out").mkdir()
         (self.tmp / "out" / "Jane_Doe_CV-en.pdf").write_bytes(b"old %%EOF")
         code, output = self.run_build("--lang", "en", browser=self.fake_browser("broken", "sys.exit(1)\n"))
         self.assertEqual(code, cv_build.PRINT_FAILED)
-        self.assertEqual(self.written(), ["Jane_Doe_CV-en.html"])
+        self.assertEqual(self.written(), ["Jane_Doe_CV-en.html", "Jane_Doe_CV-en.pdf"])
+        self.assertEqual((self.tmp / "out" / "Jane_Doe_CV-en.pdf").read_bytes(), b"old %%EOF")
         self.assertIn("Save as PDF", output)
+        self.assertIn("from an earlier run", output)
 
     @unittest.skipIf(os.name == "nt", "the stand-in browser is a script with a shebang")
     def test_a_browser_that_never_exits_is_stopped(self):
@@ -398,25 +402,316 @@ class RealPrint(unittest.TestCase):
                 self.assertEqual(cv_build.main(["--from", str(source), "--out", str(tmp), *options]), 0)
             for lang in ("en", "pt-BR"):
                 pdf = str(tmp / f"Jane_Doe_CV-{lang}.pdf")
-                report = cv_match.ats(pdf, cv_match.read_text(pdf), cv_match.HEADINGS, 1)
+                report = cv_match.ats(pdf, cv_match.read_text(pdf), None, 1)
                 self.assertEqual(report["problems"], [], (lang, options))
 
 
 class ParserCheckHeadings(unittest.TestCase):
     CONTACT = "Jane Doe\njane.doe@example.com (11) 90000-0000 linkedin.com/in/example\n"
+    LIST = ["Summary", "Skills", "Experience", "Education"]
 
     def problems(self, body, headings=None):
         with mock.patch.object(cv_match, "pages", return_value=1):
-            return cv_match.ats("x.pdf", self.CONTACT + body, headings or cv_match.HEADINGS, 2)["problems"]
+            return cv_match.ats("x.pdf", self.CONTACT + body, headings, 2)["problems"]
 
-    def test_printed_capitals_portuguese_titles_no_summary_and_early_education_pass(self):
-        self.assertEqual(self.problems("HABILIDADES\nEXPERIÊNCIA PROFISSIONAL\nEDUCAÇÃO\n"), [])
+    def test_the_default_takes_capitals_portuguese_titles_and_early_education(self):
+        self.assertEqual(self.problems("RESUMO\nHABILIDADES\nEXPERIÊNCIA PROFISSIONAL\nEDUCAÇÃO\n"), [])
         self.assertEqual(self.problems("SUMMARY\nEDUCATION\nSKILLS\nEXPERIENCE\n"), [])
 
-    def test_a_jumbled_or_missing_heading_is_still_reported(self):
-        self.assertIn("headings come out of order", self.problems("Experience\nSkills\nEducation\n"))
-        self.assertIn("Education", self.problems("Skills\nExperience\n")[0])
-        self.assertIn("Summary", self.problems("Skills\n", headings=["Summary", "Skills"])[0])
+    def test_a_wrapped_line_in_lower_case_is_not_a_heading(self):
+        self.assertEqual(self.problems("Summary\nNurse with 8 years of\nexperience\nSkills\nExperience\nEducation\n"), [])
+        self.assertIn("Skills", self.problems("Summary\nNurse with\nskills\nExperience\nEducation\n")[0])
+
+    def test_a_profile_list_and_a_missing_summary_are_reported_as_before(self):
+        for headings in (self.LIST, None):
+            self.assertIn("Summary", self.problems("Skills\nExperience\nEducation\n", headings)[0])
+        self.assertIn("headings come out of order",
+                      self.problems("Summary\nEducation\nSkills\nExperience\n", self.LIST))
+        self.assertIn("Skills", self.problems("Summary\nHabilidades\nExperience\nEducation\n", self.LIST)[0])
+
+    def test_the_template_vocabulary_leaves_the_headings_to_the_default(self):
+        self.assertNotIn("headings", cv_match.load_vocabulary(str(ROOT / "profile-template/cv-vocabulary.json")))
+
+
+def entries(body, heading="Experience"):
+    return f"## Header\n\n### en\n\n- **Name:** Jane Doe\n\n## {heading}\n\n### en\n\n{body}\n"
+
+
+def noisy(text, lang="en"):
+    """(HTML after the header, warnings) of one language."""
+    errors = io.StringIO()
+    with contextlib.redirect_stderr(errors):
+        document = cv_build.render(cv_build.parse(text), lang, TEMPLATE)[0]
+    return document.split("</header>")[1], errors.getvalue()
+
+
+def tab(body, icon=FLAGS["en"], heading="Experience", title=None):
+    named = f' title="{title}"' if title else ""
+    lines = "\n".join("\t\t" + line for line in body.split("\n"))
+    return f'## {heading}\n<tabs>\n\t<tab icon="{icon}"{named}>\n{lines}\n\t</tab>\n</tabs>\n'
+
+
+class NothingLostInSilence(unittest.TestCase):
+    """H1: what the format does not read is printed or reported."""
+
+    def test_every_part_of_a_dates_line_is_printed(self):
+        document, warnings = noisy(entries("Mar 2020 – 2022 | Porto | Full time | on-site\nNurse — Hospital A"))
+        self.assertIn("Porto (on-site) · Full time", document)
+        document, _ = noisy(entries("2020 | github.com/a/b | example.com\nLibrary", "Projects"))
+        self.assertIn(">github.com/a/b</a> · <a", document)
+        self.assertEqual(warnings, "")
+
+    def test_pipes_without_a_date_are_plain_text(self):
+        document, _ = noisy(entries("English (C1) | Spanish (B2)", "Languages"))
+        self.assertIn("<p>English (C1) | Spanish (B2)</p>", document)
+
+    def test_an_empty_label_stays_when_bullets_follow_it(self):
+        document, _ = noisy(entries("2020 | Porto\nNurse — A\n**Achievements:**\n- did A\n- **Tools:**\n  - Excel\n"
+                                    "- **Other:**"))
+        self.assertIn("<b>Achievements:</b>", document)
+        self.assertIn("<li><b>Tools:</b></li>\n<li>Excel</li>", document)
+        self.assertNotIn("Other", document)
+
+    def test_text_in_no_language_is_reported_with_its_block_and_count(self):
+        text = entries("2020 | Porto\nNurse — A") + ("\n## Certifications\n- BLS\n- ACLS\n\n## Skills\n### Notes\n- a\n"
+                                                      "\n# Experience\n### en\nNurse — B\n")
+        document, warnings = noisy(text)
+        self.assertNotIn("BLS", document)
+        self.assertIn("'Certifications': 2 lines left out", warnings)
+        self.assertIn("'Skills': 2 lines left out of the CV, under '### Notes'", warnings)
+        self.assertIn("'Experience': 2 lines left out of the CV, under a `# ` heading", warnings)
+
+    def test_a_language_name_is_a_language_and_two_parts_of_one_are_refused(self):
+        self.assertIn("Triage", noisy(entries("x").replace("### en\n\nx", "### English\n\nTriage"))[0])
+        with self.assertRaisesRegex(cv_build.CVError, "two `### en` parts"):
+            noisy(entries("a\n\n### en\n\nb"))
+
+    def test_notion_text_the_tab_does_not_read_is_reported(self):
+        page = tab("EN\n<synced_block url=\"u\">\n\t2020 \\| Porto\n\tNurse — A\n</synced_block>\n- added below")
+        page += tab("EN\n### Hospital A\n- x\n<details>\n<summary>More</summary>\n\t- hidden\n</details>", heading="Projects")
+        page += "## Skills\nA loose line\n"
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            cv_build.parse(page)
+        for message in ("'Experience': 1 line left out of the CV, written in a tab beside its synced block",
+                        "'Projects': 1 line left out of the CV, a heading inside a tab",
+                        "'Projects': 1 line left out of the CV, in a toggle or callout inside a tab",
+                        "'Skills': 1 line left out of the CV, outside a language tab"):
+            self.assertIn(message, errors.getvalue())
+
+    def test_only_a_language_name_is_skipped_as_the_tab_name(self):
+        document = render(tab("2014 – 2018\nBSc — Uni", heading="Education"))
+        self.assertIn("2014 – 2018", document)
+        self.assertIn("<p>Nurse</p>", render(tab("Nurse", heading="Summary")))
+        self.assertNotIn("English", render(tab("English\nNurse", heading="Summary")))
+
+    def test_a_line_that_does_not_reach_the_cv_is_listed_and_exits_5(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "texts.md").write_text(EXAMPLE, encoding="utf-8")
+        (tmp / "t.html").write_text("<head></head>{{heading}}{{sections}}", encoding="utf-8")  # no contact
+        errors = io.StringIO()
+        with mock.patch.dict(os.environ, {"KINGS_CAREER_BROWSER": "none"}), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(errors):
+            code = cv_build.main(["--from", str(tmp / "texts.md"), "--out", str(tmp), "--template", str(tmp / "t.html")])
+        self.assertEqual(code, cv_build.LOST_TEXT)
+        self.assertIn("jane.doe@example.com", errors.getvalue())
+        for lang in ("en", "pt-BR"):
+            blocks = cv_build.parse(EXAMPLE)
+            document = cv_build.render(blocks, lang, TEMPLATE)[0]
+            self.assertEqual(cv_build.missing_lines(blocks, lang, document), [])
+
+
+class JobsStayApart(unittest.TestCase):
+    """H2 and M8."""
+
+    def two_jobs(self, body):
+        document, warnings = noisy(entries(body))
+        self.assertEqual(document.count('<div class="job">'), 2, document)
+        self.assertIn("<b>Clinic B</b>", document)
+        self.assertEqual(warnings, "")
+
+    def test_title_before_dates(self):
+        self.two_jobs("Nurse — Hospital A\n2020 – 2022 | Porto\n- did A\n\nCarer — Clinic B\n2018 – 2020 | Braga\n- did B")
+
+    def test_dates_alone(self):
+        self.two_jobs("2020 – 2022\nNurse — Hospital A\n- did A\n\nmar/2018 – atual\nCarer — Clinic B\n- did B")
+
+    def test_an_indented_block_does_not_fold_into_the_bullet_above(self):
+        self.two_jobs("      2020 – 2022 | Porto\n      Nurse — Hospital A\n      - did A\n\n"
+                      "      2018 – 2020 | Braga\n      Carer — Clinic B\n      - did B")
+
+    def test_a_title_after_bullets_and_a_job_without_a_title_are_warned(self):
+        _, warnings = noisy(entries("2020 | Porto\nNurse — A\n- x\nCarer — Clinic B\n- y"))
+        self.assertIn("after bullets", warnings)
+        self.assertIn("Carer — Clinic B", warnings)
+        _, warnings = noisy(entries("Nurse | Hospital A | 2019 – 2022\n- x"))
+        self.assertIn("no `Role — Company` line", warnings)
+
+    def test_a_dates_line_in_a_shape_that_is_not_read_is_warned(self):
+        for body in ("Jan 2020 – Present · 2 yrs | Porto\nNurse — A", "Nurse — A\n1st semester of 2020 | Porto\n- x"):
+            _, warnings = noisy(entries(body))
+            self.assertIn("not read as a dates line", warnings, body)
+
+    def test_a_sentence_with_a_year_is_not_a_dates_line(self):
+        document, _ = noisy(entries("Built a dashboard in 2019 for the ward.\nUsed by 40 nurses every day.", "Projects"))
+        self.assertIn("<p>Built a dashboard in 2019 for the ward.</p>\n<p>Used by", document)
+        for line in ("Awards: best team 2021 | best ward 2022", "Won the 2019 prize", "Agency — 2020 | Lisbon"):
+            self.assertFalse(cv_build.is_dates_line(line), line)
+        for line in ("2020", "Present", "jun 2026 – out 2026 | X", "03/2020 - 05/2021", "since March 2020",
+                     "Setembro de 2020 — atual", "2014 – 2017 (3 years)"):
+            self.assertTrue(cv_build.is_dates_line(line), line)
+
+
+class Markup(unittest.TestCase):
+    """H4."""
+
+    def test_bold_or_a_link_around_a_title_or_dates_line_is_removed(self):
+        document, warnings = noisy(entries("**2020 – 2022 | Porto**\n[Nurse — Hospital A](https://example.com/a)"))
+        self.assertIn('<b>Hospital A</b></span><span class="right">Porto</span>', document)
+        self.assertNotIn("**", document)
+        self.assertNotIn("](", document)
+        self.assertIn("link around", warnings)
+
+    def test_marks_are_drawn_or_removed_and_comments_and_rules_dropped(self):
+        body = "- *Led* ~~x~~ `code` __b__ ***bi*** 5 * 3 * 2 **a [l](https://e.com) b**\n---\n<!-- note -->\n• dot"
+        for text in (entries(body, "Skills"), tab(body, heading="Skills")):
+            document = render(text)
+            self.assertIn('<li><i>Led</i> x code <b>b</b> <b><i>bi</i></b> 5 * 3 * 2 <b>a <a href="https://e.com">l</a> b</b></li>', document)
+            self.assertIn("<li>dot</li>", document)
+            self.assertNotIn("note", document)
+            self.assertNotIn("---", document.split("</header>")[-1])
+
+    def test_tables_and_tags_stop_the_build_with_the_block_and_line(self):
+        for body in ("| Cert | Year |\n|---|---|", "<u>u</u>", "See <page url=\"x\">Sub</page>", "#### Hospital"):
+            with self.assertRaisesRegex(cv_build.CVError, "'Certifications'"):
+                cv_build.parse(entries(body, "Certifications"))
+        for body in ('<table header-row="true">', '<mention-date start="2020-01-01"/> since', "<page url=\"x\">S</page>"):
+            with self.assertRaisesRegex(cv_build.CVError, "'Certifications'"):
+                cv_build.parse(tab(body, heading="Certifications"))
+        self.assertIn("List&lt;String&gt; and &lt;b&gt;", render(entries("List<String> and \\<b\\>", "Summary")))
+
+
+class Console(unittest.TestCase):
+    """H5."""
+
+    def test_help_and_messages_survive_a_code_page_that_lacks_the_characters(self):
+        for argv in (["--help"], ["--from", "Łukasz → —.md"]):
+            run = subprocess.run([sys.executable, str(ROOT / "skills/ats-apply/scripts/cv_build.py"), *argv],
+                                 capture_output=True, env=dict(os.environ, PYTHONIOENCODING="ascii"), timeout=60)
+            self.assertNotIn(b"Traceback", run.stderr)
+            self.assertIn("→".encode(), run.stdout + run.stderr)
+
+
+class Safety(Command):
+    """M1, M2 and the low items. Inherits the helpers of Command, not its tests."""
+
+    def test_a_print_goes_to_a_temporary_name_and_an_os_error_is_a_message(self):
+        (self.tmp / "out").mkdir()
+        (self.tmp / "out" / "Jane_Doe_CV-en.pdf").write_bytes(b"old %%EOF")
+        partial = self.fake_browser("partial", "open(target, 'wb').write(b'half')\n")
+        self.run_build("--lang", "en", browser=partial)
+        self.assertEqual(self.written(), ["Jane_Doe_CV-en.html", "Jane_Doe_CV-en.pdf"])
+        code, output = self.run_build("--out", self.file("a-file", ""))
+        self.assertEqual(code, 1)
+        self.assertIn("error:", output)
+
+    def test_an_edited_page_copy_is_backed_up_and_a_new_address_alone_is_not_an_edit(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        page = tab("EN\n<synced_block url=\"https://example.com/1\">\n\tNurse\n</synced_block>", heading="Summary")
+        cv_build.save_page(out, page)
+        cv_build.save_page(out, page.replace("example.com/1", "example.com/2"))
+        self.assertEqual(self.written(), ["cv-page.md"])
+        (out / "cv-page.md").write_text(page.replace("Nurse", "Edited"), encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()):
+            cv_build.save_page(out, page)
+        self.assertIn("Edited", (out / "cv-page.bak.md").read_text(encoding="utf-8"))
+        self.assertIn("Nurse", (out / "cv-page.md").read_text(encoding="utf-8"))
+
+    def test_a_missing_name_writes_nothing(self):
+        code, output = self.run_build(source=entries("Nurse", "Summary").replace("- **Name:** Jane Doe", "- **City:** X"))
+        self.assertEqual(code, 1)
+        self.assertIn("no name", output)
+        self.assertEqual(self.written(), [])
+
+    def test_a_custom_template_finds_its_own_files(self):
+        (self.tmp / "mine").mkdir()
+        template = self.file("mine/t.html", "<head></head>{{heading}}{{headline}}{{contact}}{{sections}}")
+        self.run_build("--lang", "en", "--template", template)
+        document = (self.tmp / "out" / "Jane_Doe_CV-en.html").read_text(encoding="utf-8")
+        self.assertIn(f'<head><base href="{(self.tmp / "mine").resolve().as_uri()}/">', document)
+        self.assertNotIn("<base", render(EXAMPLE))
+
+    def test_the_time_limits_stay_under_100_seconds(self):
+        self.assertLess(cv_build.TOTAL_TIMEOUT + 5, 100)
+        self.assertLess(cv_build.PAGE_TIMEOUT, cv_build.TOTAL_TIMEOUT)
+        with mock.patch.object(cv_build, "TOTAL_TIMEOUT", 0):
+            self.assertIn("out of time", self.run_build(browser=sys.executable)[1])
+
+    @unittest.skipIf(os.name == "nt", "signals and process groups")
+    def test_a_killed_run_stops_its_browser(self):
+        marker = self.tmp / "pid"
+        hangs = self.fake_browser("hangs", f"import os, time\nopen({str(marker)!r}, 'w').write(str(os.getpid()))\n"
+                                           "time.sleep(60)\n")
+        run = subprocess.Popen([sys.executable, "-I", str(ROOT / "skills/ats-apply/scripts/cv_build.py"), "--from",
+                                self.file("texts.md", EXAMPLE), "--out", str(self.tmp / "out"), "--browser", hangs],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 30
+        while not (marker.exists() and marker.read_text()) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        run.terminate()
+        run.wait(timeout=30)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(marker.read_text()), 0)
+
+
+for name in [n for n in vars(Command) if n.startswith("test_")]:
+    setattr(Safety, name, None)
+
+
+class TabLanguages(unittest.TestCase):
+    """M3 and M4."""
+
+    def test_two_tabs_of_one_language_are_refused(self):
+        page = tab("US\nAmerican", heading="Summary") + ""
+        page = page.replace("</tabs>", f'\t<tab icon="{FLAGS["en"]}">\n\t\tUK\n\t\tBritish\n\t</tab>\n</tabs>')
+        with self.assertRaisesRegex(cv_build.CVError, "two tabs"):
+            cv_build.parse(page)
+
+    def test_the_title_names_the_language_else_the_flag(self):
+        def flag(code):
+            return "".join(chr(0x1F1E6 + ord(c) - ord("A")) for c in code)
+
+        for icon, title, body, expected in ((flag("BR"), None, "PT\nx", "pt-BR"), (flag("US"), "Español", "x", "es"),
+                                            (flag("ES"), None, "English\nx", "en"), (flag("IN"), None, "x", "en"),
+                                            ("note", "Português (Brasil)", "x", "pt")):
+            blocks = cv_build.parse(tab(body, icon, "Summary", title))
+            self.assertEqual(list(blocks[0][1]), [expected], (icon, title, body))
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(list(cv_build.parse(tab("x", flag("XK"), "Summary"))[0][1]), ["xk"])
+        self.assertIn("not a known language", errors.getvalue())
+
+
+class TitlesAndLabels(unittest.TestCase):
+    """M5, M6 and M7."""
+
+    def test_titles_match_whole_or_before_an_arrow(self):
+        expected = {"Professional summary": "summary", "Work history": "experience", "Work experience": "experience",
+                    "Experiência Profissional": "experience", "Histórico profissional": "experience",
+                    "Resumo profissional": "summary", "Exp → Acme": "experience", "Educação → Uni": "education",
+                    "Experience as a volunteer": "extra", "Academic publications": "extra",
+                    "Formação complementar": "extra", "Expertise": "skills", "Profile links": "extra"}
+        self.assertEqual({title: cv_build.section_kind(title) for title in expected}, expected)
+
+    def test_a_header_label_is_kept_unless_the_value_speaks_for_itself(self):
+        text = ("## Header\n### en\n- **Name:** Jane\n- **City:** Porto\n- **Phone:** 123\n- **Licence:** RN 1\n"
+                "- **Portfolio:** https://example.com\n- **Page:** example.com/me\n")
+        self.assertIn('<p class="contact">Porto | 123 | Licence: RN 1 | <a href="https://example.com">example.com</a> | '
+                      '<a href="https://example.com/me">example.com/me</a></p>', render(text))
+
+    def test_long_values_wrap_and_the_right_side_has_a_limit(self):
+        self.assertIn("overflow-wrap:break-word", TEMPLATE)
+        self.assertRegex(TEMPLATE, r"\.line \.right\{[^}]*max-width:\d+%")
 
 
 if __name__ == "__main__":
