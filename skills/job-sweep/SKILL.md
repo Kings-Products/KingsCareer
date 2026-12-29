@@ -147,7 +147,10 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   one here: only the user does, after `show`.
 - A source marked `incomplete` answered but could not list the whole board (a very large Workday tenant,
   a failed page): its listed jobs are cards, and the source also goes to a sweeper, which searches it by
-  the terms (a Workday board only by the first one, or by **Terms for large boards**).
+  the terms (a Workday board only by the first one, or by **Terms for large boards**). One that carries `resume`
+  (a script of the plugin) was read up to there: the sweeper gets its `incomplete` text, `RESUME: <resume>` and
+  `MISSING: <missing>`, and reads **only the missing part, from there on, never from page 1** (a missing term the resume point no longer
+  holds is read whole).
 - A source marked `paused` is the exception to all of the above: the LinkedIn reader was refused (or the pause
   file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
   repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:

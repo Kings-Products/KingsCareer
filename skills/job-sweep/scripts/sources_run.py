@@ -45,6 +45,9 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          (the LinkedIn reader was refused, or the LinkedIn pause file holds today's date: the jobs it read
          are kept as cards, and the source is never read by an agent today; it is no failure, no repair
          entry, no health change, and not "suspect" with its total of 0).
+         A shipped `aggregator` script that asks for it, stopped on its own requests or time, is run again from there
+         (MORE_PASSES more at most, CONTINUED_TIMEOUT in all); an "incomplete" entry of one carries "resume"
+         and "missing" (the terms not read to the end) for the agent that reads the rest.
          The search terms are passed to the `ats_list` reader, which searches a Workday board by the first one (or by --board-terms),
          and to every script in KINGS_TERMS (comma-separated, as in --terms).
          A script that fails partway hands over what it read: entries with "error" may carry
@@ -130,10 +133,27 @@ from link_keys import is_tracking  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 AGGREGATORS = os.path.join(os.path.dirname(HERE), "aggregators")
+ISO_COUNTRIES = frozenset((
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ "
+    "BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM "
+    "DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS "
+    "GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN "
+    "KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ "
+    "MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM "
+    "PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV "
+    "SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI "
+    "VN VU WF WS YE YT ZA ZM ZW "
+    ).split())   # ISO 3166-1 alpha-2
+OPTION_VARIABLES = ("KINGS_COUNTRY",)
 SCRIPT_TIMEOUT = 180
 LINKEDIN_TIMEOUT = 600  # a broad term can reach 100 pages (one every ~3 s), which is more than 180 s
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
 RETRY_PAUSE = 20
+# A shipped script that asks to be gone on with ("more", "resume") is run again from where its own requests or time ran
+# out.
+MORE_PASSES = 3         # at most, after the first
+CONTINUED_TIMEOUT = 1200  # all the passes of one line together
+LEAST_PASS = 120        # seconds: less than this is not worth another pass
 # The second try runs few requests per site at a time (most first failures are a site refusing the crowd),
 # but many sites side by side.
 RETRY_WORKERS = 8
@@ -226,12 +246,14 @@ def script_env(scratch, since, resume):
     return env
 
 
-def read_progress(scratch):
-    """The jobs a script saved before it failed, and the last point it said it could resume from."""
+def read_progress(scratch, after=0):
+    """The jobs a script saved before it failed, and the last point it said it could resume from; only what was saved
+    past the byte `after`."""
     jobs, resume = {}, None
     path = os.path.join(scratch, "progress.jsonl")
     if os.path.exists(path):
         with open(path, encoding="utf-8", errors="replace") as f:
+            f.seek(after)
             for line in f:
                 try:
                     step = json.loads(line)
@@ -257,11 +279,12 @@ def aggregator_lines(code):
     return [line[len("aggregator"):].strip() for line in lines]
 
 
-def aggregators(code):
-    """The slugs of such a script, each one a script of the plugin's aggregators folder; None when it is any other
-    code. Raises UnknownAggregator for anything else on a line, so only the plugin's own files are ever run."""
-    slugs = aggregator_lines(code)
-    if slugs is None:
+def aggregator_reads(code):
+    """The (slug, settings) of each line of such a script; None when it is any other code. A slug is a script of the
+    plugin's aggregators folder, and the settings are the options that script declares, as the environment variables it
+    reads. Raises UnknownAggregator for anything else on a line, so only the plugin's own files are ever run."""
+    lines = aggregator_lines(code)
+    if lines is None:
         return None
     try:
         # A name starting with "_" is a helper of the scripts, not a source.
@@ -269,21 +292,68 @@ def aggregators(code):
     except OSError:
         raise UnknownAggregator("the plugin's aggregators folder is missing (%s): update or reinstall the plugin"
                                 % AGGREGATORS)
-    for slug in slugs:
+    reads = []
+    for line in lines:
+        slug, *words = line.split() or [""]
         if slug not in shipped:
             raise UnknownAggregator("unknown aggregator '%s': this version of the plugin ships %s; update the plugin "
                                     "or fix the line" % (slug[:80], ", ".join(shipped)))
-    return slugs
+        reads.append((slug, aggregator_settings(slug, words)))
+    return reads
+
+
+def declared_options(slug):
+    """{option: the values it accepts} from the script's "# option <name>: <values>" lines."""
+    with open(aggregator_path(slug), encoding="utf-8") as f:
+        found = re.findall(r"^# option ([a-z]+):(.+(?:\n#   .+)*)$", f.read(), re.M)
+    return {name: set(values.replace("#", " ").split()) for name, values in found}
+
+
+def aggregator_settings(slug, words):
+    """{environment variable: value} of a line's `name=value,value` words, each checked against the script's."""
+    settings = {}
+    declared = declared_options(slug) if words else {}
+    for word in words:
+        name, _, value = word.partition("=")
+        variable = "KINGS_" + name.upper()
+        if name not in declared or variable in settings:
+            raise UnknownAggregator("aggregator %s: %s '%s'; it takes %s" % (
+                slug, "repeated option" if variable in settings else "unknown option", word[:60],
+                " ".join("%s=" % n for n in sorted(declared)) or "no option"))
+        allowed = ISO_COUNTRIES if "ISO" in declared[name] else declared[name]
+        values = value.upper().split(",")
+        wrong = [v for v in values if v not in allowed]
+        if wrong:
+            raise UnknownAggregator("aggregator %s: %s does not take '%s'%s" % (
+                slug, name, wrong[0][:20], "; it takes %s" % ",".join(sorted(allowed)) if len(allowed) < 100
+                else " (two-letter country codes, comma-separated)"))
+        settings[variable] = ",".join(dict.fromkeys(values))
+    return settings
+
+
+def aggregators(code):
+    """The slugs of an `aggregator` script's lines; None when it is any other code."""
+    reads = aggregator_reads(code)
+    return None if reads is None else [slug for slug, _ in reads]
 
 
 def aggregator_path(slug):
     return os.path.join(AGGREGATORS, slug + ".py")
 
 
+def goes_on(slug):
+    """Whether the shipped script asks to be run again when its own limits cut it."""
+    with open(aggregator_path(slug), encoding="utf-8") as f:
+        return "goes_on=True" in f.read()
+
+
 def most_time(code):
     """The seconds the whole script may take: the limit is per line."""
     try:
-        return time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or aggregators(code) or [code])
+        limit = time_limit(code)
+        if any(goes_on(slug) for slug in aggregators(code) or []):
+            limit = max(limit, CONTINUED_TIMEOUT)
+        return limit * len(ats_boards(code) or linkedin_reads(code) or aggregators(code) or [code])
     except ValueError:
         return SCRIPT_TIMEOUT  # a malformed line: run_one says what is wrong with it
 
@@ -428,6 +498,52 @@ def approval_state(code, entry):
     return "trusted" if entry["sha256"] == digest(code) else "changed"
 
 
+def run_shipped(slug, env, scratch, limit):
+    """One `aggregator` line, gone on with while its script says it only ran out of its own requests or time. Returns
+    one answer: every pass's jobs once, every "capped", and the rest as the last pass left it."""
+    started = time.monotonic()
+
+    def one(env, seconds):
+        return json.loads(subprocess.run([sys.executable, "-I", aggregator_path(slug)], capture_output=True,
+                                         text=True, cwd=scratch, timeout=seconds, env=env).stdout)
+
+    def keyed(jobs):
+        # The click's tracking differs from one request to the next.
+        return {re.sub(r"[?&]utm_[^&]*", "", str(j.get("link"))): j for j in jobs}
+
+    data = one(env, limit)
+    for _ in range(MORE_PASSES):
+        remaining = CONTINUED_TIMEOUT - (time.monotonic() - started)
+        if "error" in data or not data.get("more") or remaining < LEAST_PASS:
+            break
+        again = dict(env, KINGS_RESUME=json.dumps(data["resume"]), KINGS_SECONDS=str(int(remaining - 60)))
+        saved = env.get("KINGS_PROGRESS")
+        mark = os.path.getsize(saved) if saved and os.path.exists(saved) else 0
+        try:
+            following = one(again, min(limit, remaining))
+            if not isinstance(following, dict) or not isinstance(following.get("jobs"), list):
+                why = "it printed no list" if "error" not in (following or {}) else str(following["error"])[:120]
+            else:
+                why = None
+        except subprocess.TimeoutExpired:
+            why = "it timed out"
+        except ValueError:
+            why = "its output could not be read"
+        if why:
+            # What was read stays, with what the pass saved before it failed and the last point it saved.
+            read, resume = read_progress(scratch, mark) if saved else ([], None)
+            data["jobs"] = list(keyed(list(data["jobs"]) + read).values())
+            data["resume"] = resume or data["resume"]
+            data["incomplete"] = "%s; a later pass failed: %s" % (data.get("incomplete"), why)
+            break
+        following["jobs"] = list(keyed(list(data["jobs"]) + list(following["jobs"])).values())
+        capped = "; ".join(dict.fromkeys(filter(None, [data.get("capped"), following.get("capped")])))
+        if capped:
+            following["capped"] = capped
+        data = dict(following, total=None)
+    return data
+
+
 def run_code(code, scratch, env=None, terms=""):
     """Runs one script's code (ats_list, linkedin_jobs or aggregator lines, or a Python program); returns (total, jobs,
     notes) or raises. The caller has already checked that the code may run. The notes, each only when it applies, say
@@ -440,8 +556,8 @@ def run_code(code, scratch, env=None, terms=""):
         env["KINGS_TERMS"] = terms
     else:
         env.setdefault("KINGS_TERMS", terms)
-    boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregators(code)
-    incomplete, paused, capped = [], [], []
+    boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregator_reads(code)
+    incomplete, paused, capped, resumes, missing = [], [], [], [], []
     if reads is not None:
         outputs = []
         for place, mode in reads:
@@ -458,8 +574,10 @@ def run_code(code, scratch, env=None, terms=""):
                                   capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
                    for url in boards]
     elif shipped is not None:
-        outputs = [subprocess.run([sys.executable, "-I", aggregator_path(slug)], capture_output=True, text=True,
-                                  cwd=scratch, timeout=limit, env=env).stdout for slug in shipped]
+        # A setting comes from the line only: one left in the runner's own environment is dropped.
+        plain = {k: v for k, v in env.items() if k not in OPTION_VARIABLES + ("KINGS_SECONDS",)}
+        outputs = [json.dumps(run_shipped(slug, dict(plain, **settings), scratch, limit))
+                   for slug, settings in shipped]
     else:
         path = os.path.join(scratch, "script.py")
         with open(path, "w", encoding="utf-8") as f:
@@ -478,12 +596,19 @@ def run_code(code, scratch, env=None, terms=""):
             paused.append(str(data["paused"]))
         elif data.get("incomplete"):
             incomplete.append(str(data["incomplete"]))
+            if shipped is not None and data.get("resume"):
+                resumes.append(data["resume"])
+                missing += data.get("missing") or []
         if shipped is not None and data.get("capped"):
             capped.append(str(data["capped"]))
     # Fewer jobs than the total is not enough to call an own script's list incomplete: an aggregator may
     # count the whole site and list only what it searched. `check` warns about it; here the script says it.
     notes = {"incomplete": "; ".join(incomplete), "paused": "; ".join(dict.fromkeys(paused)),
              "capped": "; ".join(dict.fromkeys(capped))}
+    # Where the unread part of a shipped script starts, for the agent that reads it: only when every incomplete line
+    # says so, or the agent would skip what another one never read.
+    if resumes and len(resumes) == len(incomplete):
+        notes.update(resume=resumes[0] if len(resumes) == 1 else resumes, missing=list(dict.fromkeys(missing)))
     return total, jobs, {key: why for key, why in notes.items() if why}
 
 
@@ -1140,7 +1265,9 @@ def run(opts):
         print("  PENDING APPROVAL: %s — script %s, not run (an agent reads the source)%s"
               % (r["name"], r["pending-approval"], why))
     for r in incomplete:
-        print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)" % (r["name"], r["incomplete"]))
+        print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)%s"
+              % (r["name"], r["incomplete"], "; missing: %s; resume at %s" % (", ".join(r.get("missing", [])) or
+                 "the rest of the list", json.dumps(r["resume"])) if "resume" in r else ""))
     for r in capped:
         print("  CAPPED: %s — %s (the API gives no more: the jobs listed are kept, no agent reads it for this)"
               % (r["name"], r["capped"]))

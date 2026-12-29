@@ -36,8 +36,8 @@ MAX_HOPS = 6
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
 # Hiring systems: a posting there is where the application happens.
 HIRING = re.compile(
-    r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|workable\.com|"
-    r"bamboohr\.com|breezy\.hr|icims\.com|gupy\.io|teamtailor\.com|recruitee\.com|personio\.(com|de)|jobvite\.com|"
+    r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|(?<!^jobs\.)workable\.com|"
+    r"bamboohr\.com|jobs\.nhs\.uk|vagas\.solides\.com\.br|breezy\.hr|icims\.com|gupy\.io|teamtailor\.com|recruitee\.com|personio\.(com|de)|jobvite\.com|"
     r"applytojob\.com|rippling\.com|kula\.ai|inhire\.app|oraclecloud\.com|successfactors\.(com|eu)|taleo\.net|"
     r"workforcenow\.adp\.com|careers-page\.com|zohorecruit\.(com|eu|in)|comeet\.com|homerun\.co|hibob\.com|keka\.com|"
     r"careerplug\.com|pinpointhq\.com|dover\.com|gem\.com|polymer\.co|freshteam\.com|csod\.com|eightfold\.ai|quickin\.io|"
@@ -50,7 +50,8 @@ BOARDS = re.compile(
     r"arbeitnow\.(com|co\.uk)|4dayweek\.io|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
     r"ziprecruiter\.com|dice\.com|simplyhired\.com|whatjobs\.com|jobleads\.com|echojobs\.io|dailyremote\.com|"
     r"welcometothejungle\.com|wellfound\.com|cord\.com|getonbrd\.com|justjoin\.it|jobsrmine\.com|quickhire\.me|"
-    r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|lnkd\.in)$")
+    r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|jobs\.workable\.com|"
+    r"mcp\.solides\.com\.br|jobtechdev\.se|arbetsformedlingen\.se|neobankbeat\.com|lnkd\.in)$|^europa\.eu$")
 APPLY = re.compile(r"\bappl(y|ication)\b|candidat|inscrev|quero me|bewerb|postul|solicit|aplicar|sollicit|company site|employer site", re.I)
 NOT_APPLY = re.compile(r"auto-?apply|how to apply|sign ?in|log ?in|entrar|terms|privacy|save|share|alert", re.I)
 FORM = re.compile(r"jobapply|JobApplication", re.I)
@@ -77,7 +78,9 @@ def posting_url(url):
             return "https://job-boards.greenhouse.io/%s/jobs/%s" % (q["for"], q["token"])
     path = re.sub(r"/(application|apply|login|c/new|apply/email|apply/form)/?$", "", parts.path)
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not is_tracking(k)])
-    return urlunsplit((parts.scheme, parts.netloc, path or "/", query, "" if NO_JOB.search(parts.fragment) else parts.fragment))
+    # One posting, two names of the same site: it must not be recorded twice.
+    netloc = "www.jobs.nhs.uk" if parts.netloc.lower() == "beta.jobs.nhs.uk" else parts.netloc
+    return urlunsplit((parts.scheme, netloc, path or "/", query, "" if NO_JOB.search(parts.fragment) else parts.fragment))
 
 
 class Elsewhere(Exception):
@@ -192,6 +195,9 @@ def find(url, title="", aggregator=False, paused=(), get=fetch):
             return result("found" if hops else "direct", "posting on a hiring system", posting_url(current))
         if step == MAX_HOPS:
             break
+        # WhatJobs' robots.txt disallows /pub_api*, where its job links live.
+        if (site == "whatjobs.com" or site.endswith(".whatjobs.com")) and urlsplit(current).path.startswith("/pub_api"):
+            return result("agent", "%s asks programs not to open this link" % site)
         status, landed, markup = get(current)
         if status in (404, 410):
             return result("gone", "HTTP %d at %s" % (status, current))
