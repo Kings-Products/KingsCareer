@@ -68,7 +68,7 @@ class EveryScript(unittest.TestCase):
                 self.assertEqual(generic_check.report(path.read_text(), TERMS), [])
 
     def test_parses_as_python_3_9_and_imports_only_the_standard_library(self):
-        allowed = {"_common", "datetime", "http", "json", "os", "re", "sys", "time", "urllib"}
+        allowed = {"_common", "datetime", "email", "http", "json", "os", "re", "sys", "time", "urllib"}
         for path in SCRIPTS + [DIR / "_common.py"]:
             with self.subTest(path.stem):
                 tree = ast.parse(path.read_text(), feature_version=(3, 9))
@@ -228,6 +228,55 @@ class SharedRead(unittest.TestCase):
         self.assertEqual(len(found["jobs"]), 1)
         self.assertIn("page 2 failed", found["incomplete"])
 
+    def test_a_later_failure_raises_on_a_first_try_that_saves_progress_and_not_on_the_second(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = {"KINGS_PROGRESS": os.path.join(folder, "p")}
+            with self.assertRaises(OSError):
+                self.read([[(20, 1)], OSError("reset")], env=env)
+            resume = {"script": "x", "page": 2, "queue": ["nurse"], "later": [], "old": {}, "worked": True,
+                      "notes": [], "dropped": []}
+            found, _ = self.read([[], OSError("reset")], env=dict(env, KINGS_RESUME=json.dumps(resume)))
+            self.assertIn("page 2 failed", found["incomplete"])
+
+    def test_a_term_the_site_refuses_is_dropped_and_named_and_all_of_them_is_an_error(self):
+        def page_of(query, page, deadline):
+            if query != "nurse":
+                raise refusal(400)
+            return [(20, 1)], False
+        with mock.patch.dict(os.environ, {"KINGS_PROGRESS": "", "KINGS_RESUME": ""}):
+            found = common.read("x", ["c#", "nurse"], "", page_of, job, 9, gap=0)
+            self.assertEqual(len(found["jobs"]), 1)
+            self.assertIn("c# (HTTP 400 on page 1)", found["incomplete"])
+            with self.assertRaises(urllib.error.HTTPError):
+                common.read("x", ["c#", "f#"], "", page_of, job, 9, gap=0)
+        for code in (401, 403, 429):
+            with self.subTest(code), self.assertRaises(urllib.error.HTTPError):
+                self.read([refusal(code)], queries=("nurse", "welder"))
+
+    def test_a_date_is_iso_or_rfc_822_and_nothing_else(self):
+        for value in ("2026-12-28", "2026-12-28T23:00:00Z", "Mon, 28 Dec 2026 23:00:00 +0000", 1798495200):
+            with self.subTest(value):
+                self.assertEqual(common.day(value), "2026-12-28")
+        self.assertIsNone(common.day(""))
+        for value in ("Mon, 28 De", "28/12/2026", "2026-12-281", "soon", ["2026-12-28"]):
+            with self.subTest(str(value)), self.assertRaises(ValueError):
+                common.day(value)
+
+    def test_a_page_of_mostly_unreadable_rows_is_incomplete(self):
+        with mock.patch.dict(os.environ, {"KINGS_PROGRESS": "", "KINGS_RESUME": ""}):
+            found = common.read("x", ["nurse"], "", lambda q, p, d: ([(20, 1), None, None], False), job, 9, gap=0)
+        self.assertEqual(len(found["jobs"]), 1)
+        self.assertIn("most rows of page 1", found["incomplete"])
+
+    def test_one_old_page_at_the_page_limit_is_the_end(self):
+        found, _ = self.read([[(20, 1)], [(2, 2)]], max_pages=2)
+        self.assertEqual(sorted(found), ["jobs", "whole"])
+
+    def test_an_empty_page_with_more_announced_is_not_the_whole_board(self):
+        found, _ = self.read([[(20, 1)], []], since="", queries=[None])
+        self.assertFalse(found["whole"])
+        self.assertIn("came empty", found["incomplete"])
+
     def test_the_first_request_failing_is_an_error(self):
         with self.assertRaises(OSError):
             self.read([OSError("reset")])
@@ -255,7 +304,8 @@ class SharedRead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "progress.jsonl")
             pages = [[(20, 1)], [(20, 2)], [(20, 3)]]
-            self.read(pages[:2] + [OSError("reset")], env={"KINGS_PROGRESS": path})
+            with self.assertRaises(OSError):
+                self.read(pages[:2] + [OSError("reset")], env={"KINGS_PROGRESS": path})
             with open(path) as f:
                 steps = [json.loads(line) for line in f]
             self.assertEqual([len(s["jobs"]) for s in steps], [1, 1])
@@ -426,6 +476,11 @@ class AggregatorLine(unittest.TestCase):
         self.assertEqual(results["counted"]["capped"], "500 a search")
         self.assertNotIn("incomplete", results["counted"])
         self.assertIn("CAPPED: counted", text)
+
+    def test_capped_from_a_script_of_the_users_own_is_ignored(self):
+        code = "import json\nprint(json.dumps({'total': None, 'jobs': [], 'capped': 'no more'}))\n"
+        with tempfile.TemporaryDirectory() as scratch:
+            self.assertEqual(sr.run_code(code, scratch)[2], {})
 
     def test_a_suspect_one_is_marked_and_not_queued(self):
         self.store("counted", "aggregator counted")

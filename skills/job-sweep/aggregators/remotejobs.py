@@ -14,7 +14,7 @@ import _common as common  # noqa: E402
 API = "https://remotejobs.org/api/v1/jobs"
 GAP = 2.0
 MAX_PAGES = 20        # 50 jobs a page
-MAX_REQUESTS = 90     # 200 an hour, and a failed run is tried again
+MAX_REQUESTS = 90     # pages; the limit is 200 requests an hour, and retries come on top
 DELAY_DAYS = 4        # a job reaches the API at least 72 hours after it goes live on the site
 
 

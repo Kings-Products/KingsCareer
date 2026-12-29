@@ -83,7 +83,8 @@ read the site instead.
   once per term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. Jobs reach the API 72
   hours or more after they appear on the site; one that only now shows up keeps the day it was posted.
-- **Limits:** 200 requests an hour; a run uses 90 at most, and up to 1,000 recent jobs per term. 27 s for one day, 56 s
+- **Limits:** 200 requests an hour; a run reads 90 pages at most (a request that fails is tried again, which also counts)
+  and up to 1,000 recent jobs per term. 27 s for one day, 56 s
   for eight.
 - **Rules:** [terms](https://remotejobs.org/terms) and the API page's attribution. Show a visible link to
   RemoteJobs.org and keep the job's link as it comes.
@@ -109,7 +110,8 @@ read the site instead.
 - **Terms and dates:** the API has no search, so the script lists every job back to the date of your last sweep, and
   the sweep picks the ones with your terms in the title.
 - **Limits:** no published limit; the script waits 3 seconds between pages of 300. The site has a bot check that can
-  refuse a run; the script then stops with an error. 44 s for one day, 60 s for eight.
+  refuse a run: nothing read means an error; refused partway, the sweep tries once more from that page, keeps what was
+  read and says it is incomplete. 44 s for one day, 60 s for eight.
 - **Rules:** [terms](https://www.arbeitnow.com/terms), "API". Link back to Arbeitnow.com. The site licenses its
   material for personal, non-commercial use: a job search of your own fits. A commercial use of the API needs their
   agreement, as its [API page](https://www.arbeitnow.com/blog/job-board-api) says.

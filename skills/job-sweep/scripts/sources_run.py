@@ -86,7 +86,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off] [--terms "..."]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
          approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
-  check  <file> [--terms "ios,swift"] [--url U]
+  check  <file> [--terms "ios,swift"] [--url U] [--since YYYY-MM-DD]
          Runs one script file alone, as `run` would (terms included), and prints what the contract asks to compare:
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
          against the page before it is stored. It RUNS the code once without approval (and says so).
@@ -102,8 +102,6 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          Records the current content of those scripts as approved (--all: every active script, the baseline
          for scripts that existed before approvals; prints how many). Only the user decides this, after
          reading the code (`show`); an unattended run never does.
-  check  FILE [--terms "..."] [--url URL] [--since YYYY-MM-DD]
-         Runs one script once and says what it read; it needs no approval, so show the code first.
   list   --scripts DIR
          Prints the index, one line per source.
 

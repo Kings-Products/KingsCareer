@@ -8,9 +8,11 @@ off the import path:
     import _common as common
 """
 import datetime
+import email.utils
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -77,10 +79,22 @@ def fetch(url, deadline, headers=None, data=None):
 
 
 def day(value):
-    """YYYY-MM-DD from unix seconds or from an ISO date or time; None when there is none."""
-    if isinstance(value, (int, float)) and value:
+    """YYYY-MM-DD from unix seconds, from an ISO date or time, or from the RFC 822 date of a feed; None when there is
+    none. Raises ValueError for anything else: a text cut short must not pass as a date."""
+    if not value:
+        return None
+    if isinstance(value, (int, float)):
         return datetime.datetime.fromtimestamp(value, datetime.timezone.utc).date().isoformat()
-    return value[:10] if isinstance(value, str) and value else None
+    if isinstance(value, str):
+        if re.match(r"\d{4}-\d\d-\d\d(?!\d)", value):
+            return datetime.date.fromisoformat(value[:10]).isoformat()
+        try:
+            stamp = email.utils.parsedate_to_datetime(value)
+        except (TypeError, IndexError, ValueError):  # which one depends on the Python version
+            stamp = None
+        if stamp:
+            return (stamp.astimezone(datetime.timezone.utc) if stamp.tzinfo else stamp).date().isoformat()
+    raise ValueError("not a date: %r" % str(value)[:40])
 
 
 def join(values, separator=", "):
@@ -128,15 +142,20 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
     than `since`. A job the API shows `delay_days` late keeps its real day in `posted`, with no `date`, so the runner
     doesn't drop it for being older than the last sweep. `ceiling` says `max_pages` is all the API gives, not a choice.
 
-    Returns {"jobs", "whole": every page was read on this try} and, when something was left, "incomplete" (the script
-    stopped: someone should read the rest) or "capped" (the API's ceiling: nobody can). The first request of a run
-    failing raises; a later one keeps what was read."""
+    Returns {"jobs", "whole": every page was read on this try} and, when something was left, "incomplete" (someone
+    should read the rest) or "capped" (the API's ceiling: nobody can).
+
+    A query the site refuses with a 4xx (not 401, 403 or 429, which refuse the reader) is dropped and named; it raises
+    only when no request worked. Any other failure raises on the first request, and also later on a first try that
+    saves its progress: the runner keeps those jobs and tries once more, resuming. Otherwise what was read is kept."""
     deadline = deadline or deadline_in()
     cutoff = since and (datetime.date.fromisoformat(since) - datetime.timedelta(delay_days)).isoformat()
     state = resumed(script)
     fresh = state is None
-    state = state or {"script": script, "page": 1, "queue": list(queries), "later": [], "old": {}}
-    jobs, calls, why, old_end = {}, 0, None, False
+    # A resume point saved without one of these keys (by an earlier version of the plugin) still resumes.
+    state = dict({"script": script, "page": 1, "queue": list(queries), "later": [], "old": {}, "worked": False,
+                  "notes": [], "dropped": []}, **(state or {}))
+    jobs, calls, why, old_end, refusal = {}, 0, None, False, None
     while state["queue"] or state["later"]:
         if not state["queue"]:
             state.update(page=state["page"] + 1, queue=state["later"], later=[])
@@ -154,12 +173,28 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
             found = converted(rows, convert)
             if fresh and calls == 1 and query is None and not rows:
                 raise ValueError("the first page is empty")
+        except OutOfTime:
+            if fresh and not state["worked"]:
+                raise
+            why = "time limit"
+            break
         except Exception as error:  # whatever it is, the pages already read are worth keeping
-            if fresh and calls == 1:
+            code = error.code if isinstance(error, urllib.error.HTTPError) else 0
+            if 400 <= code < 500 and code not in (401, 403, 429):
+                state["queue"].pop(0)
+                state["dropped"].append("%s (HTTP %d on page %d)" % (query or "the board", code, page))
+                refusal = error
+                continue
+            if fresh and (not state["worked"] or os.environ.get("KINGS_PROGRESS")):
                 raise
             why = "page %d failed (%s: %s)" % (page, type(error).__name__, str(error)[:120])
             break
         state["queue"].pop(0)
+        state["worked"] = True
+        if len(found) * 2 < len(rows):
+            state["notes"].append("most rows of page %d could not be read" % page)
+        if more and not rows:
+            state["notes"].append("page %d came empty with more announced" % page)
         kept = []
         for job in found:
             if cutoff and job["date"] and job["date"] < cutoff:
@@ -172,23 +207,34 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         all_old = bool(cutoff and found) and all(j["date"] and j["date"] < cutoff for j in found)
         streak = state["old"].get(str(query), 0) + 1 if all_old else 0
         state["old"][str(query)] = streak
-        # One page of old postings can be an unsorted answer: two in a row end the query.
-        if streak >= 2:
+        # One page of old postings can be an unsorted answer: two in a row end the query. At the page limit there is no
+        # second one to ask for, and one is enough.
+        if streak >= 2 or (streak and page >= max_pages):
             old_end = True
         elif more and rows:
             state["later"].append(query)
         progress(kept, state)
+    if refusal and not state["worked"] and not state["queue"] and not state["later"]:
+        raise refusal
     result = {"jobs": list(jobs.values()), "whole": False}
+    notes = list(state["notes"])
+    if state["dropped"]:
+        notes.append("refused by the site: %s" % ", ".join(state["dropped"]))
     unread = len(state["queue"]) + len(state["later"])
-    if not unread:
-        result["whole"] = fresh and not old_end
-        return result
-    what = "the board not read to the end" if list(queries) == [None] else \
-        "%d of %d searches not read to the end" % (unread, len(queries))
-    if why:
-        result["incomplete"] = "%s: %s" % (why, what)
-    else:
-        result["capped" if ceiling else "incomplete"] = "more than %d pages: %s" % (max_pages, what)
+    if unread:
+        what = "the board not read to the end" if list(queries) == [None] else \
+            "%d of %d searches not read to the end" % (unread, len(queries))
+        if why:
+            notes.append("%s: %s" % (why, what))
+        else:
+            left_over = "more than %d pages: %s" % (max_pages, what)
+            if ceiling:
+                result["capped"] = left_over
+            else:
+                notes.append(left_over)
+    if notes:
+        result["incomplete"] = "; ".join(dict.fromkeys(notes))
+    result["whole"] = fresh and not old_end and not unread and not notes
     return result
 
 
