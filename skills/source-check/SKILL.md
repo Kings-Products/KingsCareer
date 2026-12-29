@@ -76,6 +76,10 @@ recorded many sources as browser-only after the first 403, and a second look fou
 them; the platform traps are in the `source-validator` agent. What stays browser-only or off is a real barrier, as the access policy in the `source-validator` agent
 defines it (not `robots.txt` alone, not a check the page passes by itself): recorded, never worked around.
 
+This holds when the user, or an earlier validator's note, asks to just mark it browser-only: test the list call
+that was seen first (one request, then headless) and write its script when it answers. Say so in one line. Only
+when the call was tested and doesn't replay is the source recorded browser-only.
+
 **The browser pass is part of the check, never optional.** A lead that comes back `needs-browser`,
 or that a batch couldn't read with `curl` (a Cloudflare page, a 403), is validated again on its
 own, as a `SOURCE`, with the browser — a real browser often opens what `curl` can't, and its rung 4
