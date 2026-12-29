@@ -309,6 +309,24 @@ class Expiry(Case):
             days += self.started()
         self.assertEqual(days, ["job-apply", "source-check", "job-apply", "source-check"])
 
+    def test_a_source_check_that_never_reports_does_not_starve_the_applications(self):
+        self.fill(repair=False)
+        self.sweep()
+        self.finish("job-apply")
+        self.assertEqual(self.started(), ["job-apply", "source-check"])
+        self.sweep()
+        self.age(24)
+        self.sweep()
+        self.assertEqual(self.started(), ["job-apply"])
+
+    def test_a_source_check_that_stood_down_starts_after_the_applications(self):
+        self.fill(repair=False)
+        self.put(after_sweep.STATE, {"job": "apply", "started": time.time(), "apply": False, "sources": False})
+        self.run_event("sources")
+        self.assertEqual(self.started(), [])
+        self.run_event("apply")
+        self.assertIn("source-check", self.started())
+
     def test_a_late_report_from_the_job_itself_is_not_a_missing_one(self):
         self.fill()
         self.sweep()

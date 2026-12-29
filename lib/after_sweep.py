@@ -229,7 +229,8 @@ class Chain:
         if job and job != ending and time.time() - self.state["started"] >= SLOT_HOURS * 3600:
             self.said.append(f"the previous {self.jobs[job]} never reported its end: its slot is freed "
                              "(check its finish hook)")
-            self.overdue = self.state["sources"]  # it waited a whole expiry: it goes before new applications
+            # What waited for that job goes first: the source check goes before new applications.
+            self.overdue = job == "apply" and self.state["sources"]
             self.state["job"] = None
 
     def count_roles(self):
@@ -291,6 +292,8 @@ class Chain:
                 self.state["job"] = None
             elif kind == "apply" and self.state["job"] == "sources":
                 self.state["apply"] = True  # an application run that found the source check running stood down
+            elif kind == "sources" and self.state["job"] == "apply":
+                self.state["sources"] = True  # and the other way round
             self.fill()
 
     def line(self):

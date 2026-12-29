@@ -50,7 +50,7 @@ kings schedule add job-sweep --at 09:00 --ai @<prompts>/job-sweep.md --claude-ar
   --on-finish "$CHAIN"' sweep --job "$KINGS_JOB_NAME" --status "$KINGS_JOB_STATUS"'
 kings schedule add job-apply --on-demand --no-retry --ai @<prompts>/job-apply.md --claude-args "--chrome" \
   --on-finish "$CHAIN"' apply --status "$KINGS_JOB_STATUS"'
-kings schedule add source-check --on-demand --ai @<prompts>/source-queue.md --claude-args "--chrome" \\
+kings schedule add source-check --on-demand --ai @<prompts>/source-queue.md --claude-args "--chrome" \
   --on-finish "$CHAIN"' sources --status "$KINGS_JOB_STATUS"'
 kings schedule add source-repair --on-demand --ai @<prompts>/source-repair.md
 ```
