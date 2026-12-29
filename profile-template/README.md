@@ -87,6 +87,11 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Notion text pages (only when your texts and rules live in Notion: their ids in `notion.json` → `pages` → `texts`, `rules`; the plugin's hook copies them to `.cache/` before each flow; without them the flows read this folder's markdown files) | `none` |
 | Sweep resume command (continues a scheduled sweep the usage limit paused, from where it stopped; `none` → a stopped sweep can only run again) | `none` (e.g. `kings schedule resume job-sweep`) |
 
+## What each automation needs
+
+An automation with something missing doesn't start: it says what and where to write it. Check all of them with
+`python3 -I <plugin>/lib/requirements.py`, or some with their names after it (`--json` for the same data).
+
 ## Your CV
 
 Write your texts once, in [cv/texts.md](cv/texts.md) (the file explains its own format), and name it in **CV

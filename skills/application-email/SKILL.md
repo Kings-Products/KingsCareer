@@ -10,6 +10,12 @@ This skill is the **order** between the two.
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py application-email`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (send command, CV paths, languages), `rules.md`, `facts.md`
 (only for the facts the template needs), and the `email` text from where `templates/README.md`
@@ -40,11 +46,14 @@ also what an automated approval step is most likely to block as a real-world tra
 
 - Fill the placeholders: `{first_name}` (the recruiter's, capitalized; "Hi," with no name when
   the posting gives only an address), `{relocation}` (only when the posting is in another
-  country and the rule is `conditional`), `{role}` in the subject.
+  country and the rule is `conditional`; a `relocation` text still `<…>` is not written and never sent:
+  with the person present, ask for it; unattended, drop the line and say so), `{role}` in the subject.
 - **Mentioning the post** ("I saw your post…") follows `rules.md` → Outreach → "Mention the posting
   in the note or email?"; empty → no: the role goes in the subject and the body is the presentation.
 - When the posting asks for specifics (location, visa status, rate, availability), add **one
-  short block** with those answers, taken from `answers.md`. A requirement the candidate lacks
+  short block** with those answers, taken from `answers.md`. An answer `requirements.py` lists as
+  `prefilled` is not the person's (`ats-apply` §3, *Voluntary and personal questions*): with the person present,
+  confirm it once; unattended, don't send: the role is left `waiting`. A requirement the candidate lacks
   and the posting marks as mandatory: name it honestly in one sentence, or leave it out — never
   claim it.
 - A line the template notes mark as **dynamic** (e.g. the skills line): keep its default and add

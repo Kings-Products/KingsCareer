@@ -33,14 +33,19 @@ say so; a reader that reports a LinkedIn warning later in the run → this skill
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py source-discovery`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. A `no` on reading profiles is an answer, not a gap: say it is off and stop. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (Sources page, Sources command when there is one, **Discovery
 log**), `rules.md` (the exclusion list: companies whose people the user never contacts and that are
-never recorded). No Discovery log setting → ask the user for a folder and save it in the index before
-starting. This skill needs `python3` (3.9+) for its log script; without it, stop and say so — the
+never recorded). This skill needs `python3` (3.9+) for its log script; without it, stop and say so — the
 dedupe is never done by hand.
 
-`LOG` = that folder; `run stats` shows what earlier rounds left:
+`LOG` = the Discovery log folder; `run stats` shows what earlier rounds left:
 
 ```bash
 python3 -I scripts/discovery_log.py stats "$LOG"
@@ -58,7 +63,7 @@ https://www.linkedin.com/search/results/people/?keywords=<terms>&network=%5B%22F
 Terms: `recruiter`, `talent acquisition`, `sourcer` and the interface language's word for recruiter, then
 `<field> recruiter` for the field of the index's `Target roles` (`tech recruiter`, `healthcare recruiter`,
 `finance recruiter`…) and, for a field that hires through HR or its own coordinators (schools, clinics), those
-titles. Add the profile's location terms. `Target roles` empty → ask, never assume a field. Up to ~10 pages per term while results keep coming.
+titles. Add the profile's location terms. Never assume a field. Up to ~10 pages per term while results keep coming.
 A list the user already keeps (names or slugs of recruiter connections) can seed or replace the
 search — ask for it when the profile points to one.
 

@@ -11,11 +11,16 @@ a single posting would (`ats-apply`, `application-email`, `linkedin-outreach`, `
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py job-apply`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (the **Application queue** command or folder, the pipeline
 format, CV paths), `rules.md` (Targeting exclusions, Red flags, Applications, Outreach, Autonomy — and the
-companies the user wants to **approve before applying**), `facts.md`, `answers.md`. Neither an
-Application queue command nor a folder in the index → stop and say so.
+companies the user wants to **approve before applying**), `facts.md`, `answers.md`.
 
 **Pre-setup.** When the profile keeps its texts and rules in Notion (`notion.json` → `pages`), the plugin's hook copies them to `<profile>/.cache/` (`texts.md`, `application-rules.md`) before any skill starts: read the copy (`grep` the question's title in it). No such pages → read the profile's own markdown files, as always. A page in `notion.json` but no copy → run `python3 -I <plugin>/hooks/pre_setup.py` once. The copy serves the whole batch.
 
@@ -122,6 +127,8 @@ message relayed to the agent. The role is left **filled, unsubmitted, with its t
   the bank already answers, in other words or not, doesn't stop the role;
 - an optional item the profile wants done needs the user (a video, an audio);
 - a salary question has no answer in the profile;
+- a work authorization, sponsorship, non-compete or conflict of interest question has no answer the person gave
+  (`ats-apply` §3, *Voluntary and personal questions*);
 - a red flag from `rules.md`.
 
 Something only the user can unblock — a login, an account to create, a CAPTCHA, a document

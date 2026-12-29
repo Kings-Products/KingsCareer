@@ -14,8 +14,9 @@ never has to decide.
 "Build my CV", "monta meu currículo", "update my CV": no posting, no form and no tailoring, so skip the rest of this skill except where a step
 here names it.
 
-1. Read the profile index (`CAREER_PROFILE`, as in §2). A **Tailored CV build** command of its own → that builder.
-2. **No CV texts** (the setting is `none`, or the file has only empty fields) → say what is needed: name, contacts,
+1. Read the profile index (`CAREER_PROFILE`, as in §2) and run `python3 -I <plugin>/lib/requirements.py cv-build`
+   (exit 1 → step 2; "could not check" or a script that cannot run → as in §2). A **Tailored CV build** command of its own → that builder.
+2. **No CV texts** → say what is needed: name, contacts,
    each job with its dates, place, role, company and what was done, education, skills, and the languages wanted. The
    texts go in `cv/texts.md` (copy the plugin's `profile-template/cv/texts.md`, which explains the format; set CV
    texts in the index). Offer to fill it from a CV or LinkedIn text they give you, with only what it says, and show
@@ -63,6 +64,15 @@ profile's site notes for that specific site.
 
 ## 2. Resolve the answers — before the agent opens anything
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py ats-apply`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
+Optional items about personal questions (employment and restrictions, voluntary) → with the person present, ask them
+once; unattended → list them in the report and go on. Old pre-filled answers: *Voluntary and personal questions*, §3.
+
 1. `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said
    in one line; else ask) → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
    `rules.md`.
@@ -101,7 +111,8 @@ profile's site notes for that specific site.
 ## 2b. Tailored CV — when the profile asks for one
 
 Only when `rules.md` → Applications says an application sends a CV tailored to the posting, and its index
-names the **CV match command** and either the **tailored CV build** or the **CV texts**. Save the posting's text to a
+names the **CV match command** and either the **tailored CV build** or the **CV texts**
+(`python3 -I <plugin>/lib/requirements.py tailored-cv` says what is missing). Save the posting's text to a
 file first (`OUT/posting.txt`).
 
 **Which builder.** A build command named in the index is used as it is, with its own source. No command but **CV
@@ -150,7 +161,7 @@ email, country, phone) unless `rules.md` → Autonomy says to ask first; the pas
 privacy checkboxes, the create-account click and the e-mail confirmation stay with the user — tell
 them exactly those steps. The agent never logs in; called too early it only returns `pending: login`.
 
-Call `form-filler` with `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS` (path + the resolved answers for
+Call `form-filler` with `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS` (path, the `prefilled` list, whether the person is present, and the resolved answers for
 this form), `FILES`, and `SUBMIT: no`: the agent fills and verifies everything and stops with the
 submit button visible. **The final click is made here, in the main session**, after reading the
 agent's report — so the user's approval (the profile's autonomy, or a per-click permission
@@ -165,7 +176,15 @@ it should. `SUBMIT: yes` stays available for runs the user explicitly delegates 
 - **Unmatched questions don't need a separate map run.** With `SUBMIT: no` the agent fills
   everything the profile covers and lists the unmatched questions. Take those through §2, step 3, show only
   the ones its table says to show, type the answers here in the same tab, then submit.
-- **Diversity / EEO questions** follow the profile's rule; with no rule, "prefer not to answer".
+- **Voluntary and personal questions** (gender, ethnicity, veteran status, disability; work authorization,
+  sponsorship, non-compete, conflict of interest): an answer in the bank is used. An empty voluntary field → the
+  form's "prefer not to answer" choice; with no such choice, pending. Empty work authorization, sponsorship,
+  non-compete or conflict of interest → never guessed: pending for the person. A diversity rule of the profile wins
+  over this for the voluntary ones. `requirements.py` lists as `prefilled` the questions still holding an answer an
+  older template shipped, which the person never gave (the caller hands that list over with `ANSWERS`): with the
+  person present, confirm them once and write the confirmed answer with the date (`no (confirmed 2026-01-10)`);
+  unattended, authorization, sponsorship, non-compete and conflict of interest stay pending, the voluntary ones get
+  "prefer not to answer" and any other counts as empty. A cell with a date or any other wording is the person's own.
 - **When the profile wants the form shown first**, a comment on the draft ("looks good") approves the
   text, not the submit: ask whether to send and wait for an explicit yes; after any change, show the
   whole form draft again, never only the changed answer.

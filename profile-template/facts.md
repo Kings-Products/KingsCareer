@@ -31,10 +31,12 @@
 
 One block per role, newest first. Dates as `MM/YYYY`. The "Current" flag is what forms get.
 
+<!-- Current?, e.g. yes for the job you have now, no for the others. -->
+
 | # | Company (as it should appear) | Title | From | To | Current? | Location / mode |
 |---|---|---|---|---|---|---|
-| 1 | | | | | yes | |
-| 2 | | | | | no | |
+| 1 | | | | | | |
+| 2 | | | | | | |
 
 ### Role descriptions
 
@@ -46,9 +48,11 @@ Per role, the description a form or profile may use (the same one that is on you
 
 ## Education
 
+<!-- Degree, e.g. Bachelor's, Master's, a technical diploma. -->
+
 | Degree | Institution | Field | From | To |
 |---|---|---|---|---|
-| Bachelor's | | | | |
+| | | | | |
 
 ## Licences and certifications
 
@@ -71,7 +75,7 @@ Things worth a line in a form ("exceptional performance", "notable projects"):
 |---|---|
 | Primary | |
 | (your own groups: tools, methods, equipment, subjects…) | |
-| Languages spoken | `de: native · en: C1` |
+| Languages spoken | e.g. `de: native · en: C1` |
 
 ## Stories (for interviews, screenings and "tell me about…" questions)
 
