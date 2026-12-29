@@ -47,6 +47,18 @@ class NewestFirst(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
 
 
+class NewestFirstTotal(unittest.TestCase):
+    def test_the_total_is_the_boards_own_count_or_null_never_the_number_read(self):
+        t = load("newest_first_since")
+
+        def fetch(url):
+            return {"jobs": [{"applyUrl": "https://x.test/1", "createdAt": "2026-12-20"}], "count": 9000,
+                    "totalPages": 1}
+        self.assertIsNone(t.read("2026-12-01", fetch, gap=0)[1])
+        with mock.patch.object(t, "TOTAL", "count"):
+            self.assertEqual(t.read("2026-12-01", fetch, gap=0)[1], 9000)
+
+
 class SharedBoard(unittest.TestCase):
     def setUp(self):
         self.t = load("shared_board_by_client")

@@ -69,10 +69,11 @@ content, keyed by the source id, so `show` can print what changed.
 
 | Subcommand | What |
 |---|---|
-| `pending --scripts DIR` | The active scripts waiting for approval: id, name, `new` or `changed` |
+| `pending --scripts DIR --terms "<terms>"` | The active scripts waiting for approval: id, name, `new` or `changed` |
 | `show --scripts DIR <id>` | The code, and a diff against the approved content when it changed |
-| `approve --scripts DIR <id>...` | Approves the current content of those scripts |
-| `approve --scripts DIR --all` | Approves every active script as it is now: the baseline for scripts that existed before approvals; prints how many |
+| `approve --scripts DIR <id>... --terms "<terms>"` | Approves the current content of those scripts |
+| `approve --scripts DIR --all --terms "<terms>"` | Approves every active script as it is now: the baseline for scripts that existed before approvals; prints how many |
+| `lint --scripts DIR --terms "<terms>"` | Says which scripts of the folder are not generic (see The generic check); approves nothing |
 
 - **Only the user approves**, after reading `show`: script by script, or once for all in `rules.md` → Discovery →
   *Approve new and changed source scripts* = `automatic`. With `automatic`, whoever stores a script that passed
@@ -111,14 +112,35 @@ sweep.
 
 ## Rules
 
-- `total` is every open job on the board (only `ats_list` may print null, for a board it searched and did not count); `jobs` lists **every** open job — the runner filters the
+- **A script is generic.** It holds nothing about who runs it: no search term, stack, job title, seniority,
+  place, work mode, contract type or category, neither in the request nor in a filter over the results. This also
+  covers a tag or category page (`/jobs/java`, `?category=nursing`), a "remote" or one-country version of a larger
+  board, a title regex, and a default used when a variable is missing.
+  1. The board can be listed whole: list it whole. The runner filters.
+  2. It cannot (too big, or the site only answers a search): query by `KINGS_TERMS`, one search per term, each
+     term URL-encoded, and print `"total": null`.
+  3. `KINGS_TERMS` is empty: list the whole board, or print `{"error": "this board needs search terms"}`. Never
+     fall back to a list of your own.
+  4. The date window comes from `KINGS_SINCE`, never a fixed number of days. The one exception is a newest-first
+     script (below), which may keep a default window for a run that sets none.
+  5. A detail page opened only for some jobs is chosen by `KINGS_TERMS`, and `jobs` still has every job.
+  6. Too big to read whole but listed newest first: read back to `KINGS_SINCE` and stop at the first older
+     posting ([`script-templates/newest_first_since.py`](script-templates/newest_first_since.py)). No terms are
+     needed, `jobs` has everything since that date, and `total` is the board's own count or `null`, as below.
+- **A fixed filter is allowed only when it says what the board is**, not what someone wants: the company or brand
+  inside a shared portal, the country of a national site, the site's own locale. Declare a place in a comment at
+  the top, naming its key: `# scope: country=IN, the site is the Indian entity's` (one key per comment line). Any
+  other such filter the check flags takes `# generic-ok: <why>` (see The generic check).
+- **The source URL is the unfiltered listing.** No `?q=`, no category, no location.
+- `total` is every open job on the board. A script that searched prints the board's own whole count when the site
+  shows it, else `null` (a `null` is never compared with an earlier count). Never the number of results found. `jobs` lists **every** open job (a searched board: every job its searches returned; newest first: every job since `KINGS_SINCE`) — the runner filters the
   search terms and the date itself, the same way for every source. (The runner hands the terms to the
   `ats_list` reader too, so a board too big to list, like a large Workday tenant, is searched by the first term;
   its own filter afterwards is unchanged.) A script that knows it did not reach the whole
   list may add `"incomplete": "<why>"` to its JSON; the plugin's LinkedIn reader adds `"paused": "<why>"` when LinkedIn refused it. `location`, `remote` and `date`
   may be `null`; `date` is ISO (`YYYY-MM-DD`). `link` is the posting's own page (the ATS link when the
   source is an aggregator and the data carries it).
-- **Paginate to the end** — a page parameter, an offset, a "load more" endpoint, a sitemap; stop when
+- **Paginate to the end** (a newest-first script: to `KINGS_SINCE`) — a page parameter, an offset, a "load more" endpoint, a sitemap; stop when
   a page comes back empty or the total is reached; cap at 100 pages (a board that needs more says so
   in the script's top comment). The first page alone is not a list.
 - Send a browser User-Agent; time out each request at 25 s; retry a 429 or a 5xx twice with a short
@@ -133,9 +155,9 @@ sweep.
   |---|---|
   | `KINGS_PROGRESS` | A file to append one JSON line to after each unit of work (a page, a search term): `{"jobs": [<the jobs of that unit>], "resume": <where to go on from: any JSON, e.g. {"term": "Swift", "page": 4}>}` |
   | `KINGS_RESUME` | Set on the second try of a script that failed partway: the last `resume` it saved. Start there; the runner already holds the jobs read before |
-  | `KINGS_TERMS` | The search terms of the run, comma-separated (the same value as `--terms`). A script for a search site may query by them instead of hard-coding terms; it still prints every job it read, and the runner still filters by the terms |
+  | `KINGS_TERMS` | The search terms of the run, comma-separated (the same value as `--terms`). The **only** place a script takes terms from. A board that can't be listed whole **must** be searched by them; any other script ignores them. May be empty. The script prints every job it read, and the runner still filters by the terms. A script that lists the whole board uses them only to choose which detail pages to open (rule 5) |
   | `KINGS_BOARD_TERMS` | Only with `--board-terms`: what `ats_list` searches a Workday board by, instead of the first term |
-  | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates). A board of thousands that lists newest first is read this way, never to the end: [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
+  | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates). A board of thousands that lists newest first is read this way, never to the end (rule 6): [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 
   When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs
   become cards, and the agent that sweeps the source this run is told to **continue from `resume`**,
@@ -164,25 +186,43 @@ sweep.
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.
 
+## The generic check
+
+`check`, `set`, `approve` (`--all` too) and `pending` read the text of an own script
+([`scripts/generic_check.py`](scripts/generic_check.py)) and print one line per finding:
+`NOT GENERIC line N: <what>` (`NOT GENERIC source URL: <what>` for a filtered URL; `check` reads the URL given
+with `--url`). Pass the profile's terms with `--terms` to each of them. **Today it only warns**: nothing is
+refused and no exit code changes. **Later it will refuse**: `check` and `approve` will fail, `set` will not store
+the script, `pending` will list it as `not generic` and `run` will say why it is still waiting (a script already
+approved keeps running). `lint --scripts DIR --terms "<terms>"` reads the whole folder, with no network and
+without running anything, and exits 1 when it finds any: fix your scripts with it before then. The readers'
+lines (`ats_list`, `linkedin_jobs`) are settings and are not checked.
+
+It knows the terms given with `--terms` (not ordinary words such as `data` or `product`, outside a request key)
+and a few common job words, so a pass is no proof: a numeric category id or a word outside them goes through. For a false alarm, say why in a comment on the flagged line or the line
+above: `# generic-ok: the list holds every department` (on the script's first line it also covers the source URL).
+
 ## Checking and storing a script
 
 Before a script is stored, run it and compare with the page:
 
 ```bash
-python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py check <script file> --terms "<the profile's terms>"
+python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py check <script file> --terms "<the profile's terms>" --url <source url>
 ```
 
 Valid JSON, a total within a few of what the page shows, one distinct link per posting, the last page
-reached. `check` runs the script's code (see Approval above). Then store it where the profile keeps scripts:
+reached. `check` runs the script's code (see Approval above). It warns *did the script reach the last page?*
+when fewer jobs are listed than `total`, which is expected of a searched or newest-first script that prints the
+board's count. Then store it where the profile keeps scripts:
 
 - **The plugin's store** (a scripts folder in the profile — the default for a markdown sources page):
-  `sources_run.py set --scripts <folder> <source id> <file> --name "<source>" --url <url> --type board|aggregator|list --category <ATS or feed>`.
+  `sources_run.py set --scripts <folder> <source id> <file> --terms "<terms>" --name "<source>" --url <url> --type board|aggregator|list --category <ATS or feed>`.
   The source's row on the sources page gets the id in its `Script` column.
 - **The profile's own store** (a database, a page per source): the command the profile's **Sources
   command** or **Scripted sources** setting names; its pull writes the same folder shape
   (`index.json` + `<id>.txt`), which is all the runner reads.
 
-A stored script is pending until the user approves it (`show`, then `approve`).
+A stored script is pending until the user approves it (`show`, then `approve <id> --terms "<terms>"`).
 
 A source behind a real barrier has no script and is recorded accordingly.
 
@@ -194,12 +234,27 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 |---|---|---|---|
 | `error` | Failed twice: every failure runs once more after the rest, one source per site at a time (most are a board refusing the crowd), resuming where it stopped | An agent reads the source — from `partial.resume` when there is one, keeping the jobs already read | Repair queue |
 | `error` with `not_tried` | Workday answered none of 8 boards in a row, so the rest were not read, and its failures were not tried again | The last agent group of the sweep, one board at a time: the block is on this IP. Still refused → the report names it as not read today | None: nobody saw the script fail |
-| `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it): a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
+| `suspect` | It answered, but with 0 openings or under 30% of its last good total (`--health` keeps it), or an own script listed no job without saying the board is empty and its probes (below) found none either: a changed answer looks exactly like an empty board | An agent reads the source | Repair queue |
 | `skipped` | Playwright script, no Playwright here | The browser agent reads the source | Nothing to repair |
 | `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |
 | `paused` | The LinkedIn reader was refused, or the LinkedIn pause file holds today's date. Never `suspect`, even with a total of 0 | Its jobs read before the refusal are kept as cards; **no agent reads the source today**, the report lists it as *LinkedIn paused* | Nothing: no repair entry, and the health total is not touched |
 | `unconfirmed` | It answered 0 openings and nobody has checked that on the site yet; named in `empty.tsv` | Nothing: the board counts as read | After 3 days, the repair queue (kind `empty`, 5 new ones per run), to be confirmed once; the proof holds for 60 days |
 | `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest | Nothing to repair unless it keeps happening |
+
+**An own script that lists no job** while `total` is `null` or above 0 may be broken, or the search may match
+nothing there for weeks. The runner counts it, once a day, and names the number in the summary. On the 3rd day in a
+row (at once when the source is in the repair queue) it runs the script once more with broad terms
+(`manager,assistant,engineer`) and a `KINGS_SINCE` 30 days back, at most 20 such probes a run: queued repairs
+first, then the longest unprobed, then the longest empty. The probe's jobs are never cards.
+
+| Probe | Then |
+|---|---|
+| Listed a job (printed, or saved in `KINGS_PROGRESS`) | It works: the count starts again, a queued repair leaves, no new probe for 7 days |
+| Failed, timed out, was refused or said `incomplete` | Nothing is concluded: the next run tries again |
+| Ran well and listed none | A second one on another day makes it `suspect`; a queued repair stays |
+
+`--accept` on such a source holds for 60 days. The plugin's readers (`ats_list`, `linkedin_jobs`) filter titles
+themselves and report their own errors: they are never counted or probed.
 
 With `--repair <folder>`, each `error`, `suspect` and due `unconfirmed` leaves `<folder>/<id>.json` (the problem, since
 when, the last good total, the attempts). `source-check` → **Repair the scripts** works through that

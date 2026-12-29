@@ -30,7 +30,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          [--board-terms "ios"]
          Runs every active script in parallel and writes OUT/script-results.json, one entry per source:
          {"id", "name", "url", "type", "total", "jobs": [...], "known": <n>, "seconds"} or {..., "error"}.
-         `total` is the board's whole count (absent when the board was only searched, a Workday one); `jobs` only the ones whose title matches a term (whole words,
+         `total` is the board's whole count (absent when the board was searched and not counted); `jobs` only the ones whose title matches a term (whole words,
          any case) and whose date is on or after --since (a job without a date is kept). --known FILE: a
          text file whose links are already in the pipeline (the markdown pipeline page, for instance) —
          a job whose link is there is counted in "known" and left out of "jobs".
@@ -70,23 +70,34 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          A board that reads 0 openings with no such proof is "unconfirmed": after EMPTY_DAYS days it enters the
          repair queue (kind "empty", at most EMPTY_PER_RUN new ones per run) to be looked at once. Every such board
          is named in <out>/empty.tsv. A proof holds for PROOF_DAYS days, or until the board lists a job.
+         An own script that lists no job while not saying the board is empty (total null or above 0) is only counted,
+         once a day. On the BLANK_RUNS-th day in a row (or at once, when the source is in the repair queue) it runs once
+         more with PROBE_TERMS and a KINGS_SINCE of PROBE_DAYS, at most MAX_PROBES a run (queued repairs first, then
+         the longest unprobed). Any job listed means it works
+         (not probed again for PROBE_HOLD_DAYS); a probe that fails or times out says nothing; "suspect" only after
+         empty probes on FAILED_PROBES days. The probe's jobs are never returned. --accept holds for PROOF_DAYS.
+         `ats_list` and `linkedin_jobs` lines are never counted or probed.
   wait   --out DIR [--stalled MINUTES] [--at-most MINUTES]
          Waits for a detached run. Exit 0: finished (prints the end of its log). 3: it stopped before the end, or
          no source finished for --stalled minutes (default 15, or more when a source
          being read may take longer); prints what is being read, and the same `run`
          command goes on from there. 4: still working after --at-most minutes (default 50): call `wait` again.
-  set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off]
+  set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off] [--terms "..."]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
          approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
-  check  <file> [--terms "ios,swift"]
+  check  <file> [--terms "ios,swift"] [--url U]
          Runs one script file alone, as `run` would (terms included), and prints what the contract asks to compare:
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
          against the page before it is stored. It RUNS the code once without approval (and says so).
-  pending  --scripts DIR [--approvals FILE]
+  lint   --scripts DIR [--terms "..."]
+         Reads every script of the folder, with no network and without running any, and says what is not generic
+         (generic_check.py). Exit 1 when it finds any. `check`, `set`, `approve` and `pending` print the same
+         "NOT GENERIC line N: <what>" lines; today they only warn (REFUSE_NOT_GENERIC).
+  pending  --scripts DIR [--approvals FILE] [--terms "..."]
          Lists the active scripts waiting for approval: id, name, "new" or "changed".
   show   --scripts DIR [--approvals FILE] <id>
          Prints the script, and a diff against the last approved content when it changed.
-  approve --scripts DIR [--approvals FILE] <id> ... | --all
+  approve --scripts DIR [--approvals FILE] <id> ... | --all [--terms "..."]
          Records the current content of those scripts as approved (--all: every active script, the baseline
          for scripts that existed before approvals; prints how many). Only the user decides this, after
          reading the code (`show`); an unattended run never does.
@@ -113,6 +124,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import generic_check  # noqa: E402
 from link_keys import is_tracking  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
@@ -141,8 +153,16 @@ USES_PLAYWRIGHT = re.compile(r"^\s*(?:from|import)\s+playwright\b", re.M)
 # An empty board is normal for a small company; these say when fewer openings look like a changed page.
 EMPTY_AFTER = 5
 DROP_AFTER, DROP_TO = 20, 0.3
+# True: `check` fails, `set` and `approve` refuse and `pending` leaves out a script that is not generic. False: they
+# only warn, while the scripts users already have are being fixed.
+REFUSE_NOT_GENERIC = False
 # A board that never read an opening looks healthy forever: it is confirmed once by hand, a few per run.
 EMPTY_DAYS, EMPTY_PER_RUN, PROOF_DAYS = 3, 5, 60
+# A narrow search can find nothing for weeks, so an own script with no job this many days in a row is only probed: a
+# search broad enough that a working script lists something. It is suspect after FAILED_PROBES days of empty probes.
+BLANK_RUNS, FAILED_PROBES, MAX_PROBES, PROBE_HOLD_DAYS = 3, 2, 20, 7
+PROBE_TERMS, PROBE_DAYS = "manager,assistant,engineer", 30
+BLANK_KEYS = ("blank", "blank_on", "failed", "failed_on", "probed_on", "passed_on", "accepted_on")
 
 
 def normalize(link):
@@ -288,6 +308,16 @@ def own_reader(code):
     return ats_boards(code) is not None or linkedin_reads(code) is not None
 
 
+def not_generic(code, terms="", url=""):
+    """The "NOT GENERIC" lines of an own script. None for the plugin's readers: their lines are settings."""
+    try:
+        if own_reader(code):
+            return []
+    except ValueError:
+        return []
+    return generic_check.report(code, terms, url)
+
+
 def digest(code):
     return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
@@ -390,9 +420,7 @@ def run_code(code, scratch, env=None, terms=""):
         data = json.loads(out)
         if "error" in data:
             raise ValueError(data["error"])
-        # Null: ats_list searched the board and did not count it. From an own script it is a broken answer.
-        if data["total"] is None and boards is None:
-            raise ValueError("no total")
+        # Null: the board was searched, not counted.
         total = None if total is None or data["total"] is None else total + int(data["total"])
         jobs += list(data["jobs"])
         if data.get("paused"):
@@ -440,6 +468,7 @@ def run_one(source, code, terms, since, known, earlier=None):
             total, jobs = None, read
         else:
             jobs = list({j.get("link"): j for j in before + jobs}.values())
+            result["raw"] = len(jobs)  # before any filter: what tells a quiet search from a broken one
     jobs = [j for j in jobs if matches(j.get("title"))]
     if since:
         jobs = [j for j in jobs if not j.get("date") or j["date"] >= since]
@@ -495,6 +524,13 @@ class Progress:
     def retry(self, total):
         with self.lock:
             self.state["retry"] = {"read": 0, "total": total}
+            self.state["moved"] = time.time()
+            self.save()
+
+    def probed(self, name):
+        """A second look at a source already counted as read."""
+        with self.lock:
+            self.state["reading"].remove(name)
             self.state["moved"] = time.time()
             self.save()
 
@@ -700,7 +736,87 @@ def zero_entry(last, proof, today):
     return kept
 
 
-def update_health(results, opts):
+def own_script(code):
+    """True for code of its own. The plugin's readers filter the titles themselves and report their own errors, so
+    an empty list of theirs says nothing."""
+    try:
+        return not own_reader(code)
+    except ValueError:
+        return False
+
+
+def blank(result):
+    """An own script that listed no job without saying the board is empty: a quiet search, or a broken script."""
+    return "error" not in result and result.get("raw") == 0 and result.get("total") != 0
+
+
+def blank_count(last, today):
+    """The days in a row with no job, today's included."""
+    return last.get("blank", 0) + (last.get("blank_on") != today)
+
+
+def held(last, key, days):
+    return bool(last.get(key)) and days_since(last[key]) < days
+
+
+def queued_files(repair, source_id):
+    """Where the repair queue holds a source: waiting, or given up on."""
+    return [os.path.join(repair, source_id + ".json"), os.path.join(repair, "failed", source_id + ".json")]
+
+
+def queued(repair, source_id):
+    return bool(repair) and any(map(os.path.exists, queued_files(repair, source_id)))
+
+
+def probe(code):
+    """"listed", "none" (it ran well and listed nothing) or "unknown" (it failed, timed out or was cut short)."""
+    since = (datetime.date.today() - datetime.timedelta(days=PROBE_DAYS)).isoformat()
+    with tempfile.TemporaryDirectory() as scratch:
+        env = script_env(scratch, since, None)
+        env.pop("KINGS_BOARD_TERMS", None)  # the run's own narrow choice
+        try:
+            _, jobs, incomplete, _ = run_code(code, scratch, env, PROBE_TERMS)
+            outcome = "unknown" if incomplete else "none"
+        except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+            jobs, outcome = [], "unknown"
+        return "listed" if jobs or read_progress(scratch)[0] else outcome
+
+
+def blank_entry(result, last, opts, today):
+    """For an own script that listed no job: (what the health file keeps, whether the source is cleared)."""
+    entry = dict(last, name=result["name"])
+    # The count is what the next run compares with; a drop already flagged keeps the old one.
+    if result.get("total") is not None and (opts.accept or "suspect" not in result):
+        entry["total"] = result["total"]
+    outcome = result.get("probe")
+    if opts.accept or outcome == "listed":
+        for key in BLANK_KEYS:
+            entry.pop(key, None)
+        if opts.accept:
+            entry["accepted_on"] = today
+        else:
+            entry.update(passed_on=today, ok=today)
+        return entry, True
+    if held(last, "accepted_on", PROOF_DAYS):
+        return entry, True
+    # A queued repair is decided by a probe, never by an earlier pass.
+    if outcome is None and held(last, "passed_on", PROBE_HOLD_DAYS) and not queued(opts.repair, result["id"]):
+        return entry, True
+    entry.update(blank=blank_count(last, today), blank_on=today)
+    if outcome:
+        entry["probed_on"] = today
+    if outcome == "none":
+        entry.pop("passed_on", None)
+        if last.get("failed_on") != today:
+            entry.update(failed=last.get("failed", 0) + 1, failed_on=today)
+    result["blank_runs"] = entry["blank"]
+    if entry.get("failed", 0) >= FAILED_PROBES:
+        result.setdefault("suspect", "no job listed, and probes on %d days (%s, %d days back) listed none either"
+                          % (entry["failed"], PROBE_TERMS, PROBE_DAYS))
+    return entry, False
+
+
+def update_health(results, opts, own=()):
     """Marks the suspects, keeps each source's last good total, and fills the repair queue."""
     today = datetime.date.today().isoformat()
     health = load_json(opts.health, {})
@@ -714,8 +830,13 @@ def update_health(results, opts):
             why = None if accepted else suspicion(r["total"], last.get("total", 0))
             if why:
                 r["suspect"] = why
+        empty_read, cleared = r["id"] in own and blank(r), True
+        if empty_read:
+            health[r["id"]], cleared = blank_entry(r, last, opts, today)
         problem = r.get("error") or r.get("suspect")
-        if not problem and r.get("total") is not None:
+        if not problem and not empty_read and r.get("total") is None and r["id"] in own:
+            health[r["id"]] = dict({k: v for k, v in last.items() if k in ("total", "ok")}, name=r["name"], ok=today)
+        elif not problem and not empty_read and r.get("total") is not None:
             entry = {"name": r["name"], "total": r["total"], "ok": today}
             if not r["total"]:
                 entry.update(zero_entry(last, opts.proof, today))
@@ -734,6 +855,8 @@ def update_health(results, opts):
             # A source given up on waits in failed/ for the user, not in the queue again.
             if not os.path.exists(os.path.join(opts.repair, "failed", r["id"] + ".json")):
                 save_json(path, entry)
+        elif not cleared:
+            pass  # listing nothing repairs nothing: what is queued stays
         elif r.get("unconfirmed"):
             # Stays queued until someone looks at the site: reading 0 again proves nothing.
             waiting = os.path.exists(path) or os.path.exists(os.path.join(opts.repair, "failed", r["id"] + ".json"))
@@ -743,7 +866,7 @@ def update_health(results, opts):
                                  "problem": "0 openings since %s, never confirmed on the site" % r["zero_since"],
                                  "kind": "empty", "seen": today})
         else:
-            for done in (path, os.path.join(opts.repair, "failed", r["id"] + ".json")):
+            for done in queued_files(opts.repair, r["id"]):
                 if os.path.exists(done):
                     os.remove(done)
     if opts.health:
@@ -783,6 +906,11 @@ def run(opts):
     waiting = [{"id": s["id"], "name": s.get("name", s["id"]), "url": s.get("url", ""), "type": s.get("type", ""),
                 "pending-approval": states[s["id"]]} for s in index if states[s["id"]] != "trusted"]
     index = [s for s in index if states[s["id"]] == "trusted"]
+    if REFUSE_NOT_GENERIC:
+        for w in waiting:
+            problems = not_generic(codes[w["id"]], opts.terms, w["url"])
+            if problems:
+                w["not-generic"] = problems
     finished = Finished(os.path.join(opts.out, "finished.jsonl"), {s["id"]: codes[s["id"]] for s in index}, opts)
     everyone, index = index, [s for s in index if s["id"] not in finished.results]
     if finished.results:
@@ -880,7 +1008,34 @@ def run(opts):
         results = [dict(retried[r["id"]], retried=True, first_error=first_error[r["id"]]) if r["id"] in retried
                    else r for r in results]
     results += list(finished.results.values()) + skipped + waiting
-    update_health(results, opts)
+
+    def look_again(source):
+        name, code = source.get("name", source["id"]), codes[source["id"]]
+        progress.start(name, most_time(code))
+        try:
+            by_id[source["id"]]["probe"] = probe(code)
+        finally:
+            progress.probed(name)
+
+    before, by_id = load_json(opts.health, {}), {r["id"]: r for r in results}
+    own = {s["id"] for s in everyone if s["id"] in by_id and own_script(codes[s["id"]])}
+    today, due = datetime.date.today().isoformat(), []
+    for s in everyone:
+        if s["id"] not in own or opts.accept or not blank(by_id[s["id"]]):
+            continue
+        last = before.get(s["id"], {})
+        runs = blank_count(last, today)
+        repairing = queued(opts.repair, s["id"])
+        if repairing or (runs >= BLANK_RUNS and not held(last, "accepted_on", PROOF_DAYS)
+                         and not held(last, "passed_on", PROBE_HOLD_DAYS)):
+            # The longest unprobed goes first, so probes that conclude nothing never keep the others from a turn.
+            due.append(((not repairing, last.get("probed_on", ""), -runs), s))
+    due = [s for _, s in sorted(due, key=lambda d: d[0])[:MAX_PROBES]]
+    for rendering, workers in ((False, RETRY_WORKERS), (True, PLAYWRIGHT_WORKERS)):
+        group = [s for s in due if bool(USES_PLAYWRIGHT.search(codes[s["id"]])) == rendering]
+        if group:
+            by_site(group, host, workers, look_again)
+    update_health(results, opts, own)
     save_json(os.path.join(opts.out, "script-results.json"), results)
     finished.remove()
 
@@ -892,6 +1047,7 @@ def run(opts):
     paused = [r for r in results if "paused" in r]
     recovered = [r for r in results if r.get("retried") and "error" not in r]
     empty = [r for r in results if r.get("total") == 0 and "suspect" not in r and "paused" not in r]
+    quiet = [r for r in results if "blank_runs" in r and "suspect" not in r]
     unconfirmed = [r for r in empty if r.get("unconfirmed")]
     with open(os.path.join(opts.out, "empty.tsv"), "w", encoding="utf-8") as f:
         f.writelines("%s\t%s\t%s\t%s\n" % (r["name"], r["url"], r.get("zero_since", ""),
@@ -906,6 +1062,8 @@ def run(opts):
     if unconfirmed:
         print("%d empty boards nobody confirmed on the site yet, named in empty.tsv: %s%s"
               % (len(unconfirmed), ", ".join(r["name"] for r in unconfirmed[:15]), "…" if len(unconfirmed) > 15 else ""))
+    if quiet:
+        print("%d scripts listed no job (checked with broad terms after %d days in a row)" % (len(quiet), BLANK_RUNS))
     for f in progress.state["fronts"]:
         print("  FRONT: %s — %d of %d sources in %s min, %d failed"
               % (f["name"], f["read"], f["total"], f.get("minutes", 0), f["failed"]))
@@ -915,7 +1073,9 @@ def run(opts):
     for r in recovered:
         print("  RECOVERED: %s — first try failed: %s" % (r["name"], r["first_error"]))
     for r in pending:
-        print("  PENDING APPROVAL: %s — script %s, not run (an agent reads the source)" % (r["name"], r["pending-approval"]))
+        why = "; it can't be approved until fixed, %s" % r["not-generic"][0] if "not-generic" in r else ""
+        print("  PENDING APPROVAL: %s — script %s, not run (an agent reads the source)%s"
+              % (r["name"], r["pending-approval"], why))
     for r in incomplete:
         print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)" % (r["name"], r["incomplete"]))
     for r in paused:
@@ -932,9 +1092,18 @@ def run(opts):
 
 def set_script(opts):
     index = load_index(opts.scripts)
+    entry = next((s for s in index if s["id"] == opts.id), None)
+    with open(opts.file, "rb") as f:
+        code = f.read().decode("utf-8", "replace")
+    url = opts.url if opts.url is not None else (entry or {}).get("url", "")
+    problems = not_generic(code, opts.terms, url)
+    for line in problems:
+        print("%s: %s" % (opts.id, line))
+    if problems and REFUSE_NOT_GENERIC:
+        print("%s: not stored, the script is not generic" % opts.id, file=sys.stderr)
+        sys.exit(1)
     os.makedirs(opts.scripts, exist_ok=True)
     shutil.copyfile(opts.file, os.path.join(opts.scripts, opts.id + ".txt"))
-    entry = next((s for s in index if s["id"] == opts.id), None)
     if entry is None:
         entry = {"id": opts.id, "name": opts.id, "url": "", "type": "", "category": "", "active": True}
         index.append(entry)
@@ -965,6 +1134,10 @@ def check(opts):
     if own_code:
         print("NOTE: this runs the script's code now, with your access, and nobody approved it yet. "
               "Run it only after the user has seen it; `run` will not execute it until `approve`.", file=sys.stderr)
+    problems = not_generic(code, opts.terms, opts.url)
+    for line in problems:
+        print(line)
+    sys.stdout.flush()
     matches = term_filter(opts.terms)
     started = time.time()
     try:
@@ -992,8 +1165,13 @@ def check(opts):
         print("WARNING: incomplete list — %s" % incomplete)
     if paused:
         print("WARNING: LinkedIn paused — %s" % paused)
+    elif own_code and not jobs and total != 0:
+        print("WARNING: no job listed, and the board is not said to be empty: a broken script looks like this; "
+              "try terms that have openings")
     for j in (matched or jobs)[:5]:
         print("  - %s | %s | %s | %s" % (j.get("title"), j.get("location"), j.get("date"), j.get("link")))
+    if problems and REFUSE_NOT_GENERIC:
+        sys.exit(1)
 
 
 def active_sources(opts):
@@ -1012,10 +1190,16 @@ def pending(opts):
     approved = load_or_exit(opts)
     found = 0
     for s in active_sources(opts):
-        state = approval_state(read_script(opts.scripts, s["id"]), approved.get(s["id"]))
+        code = read_script(opts.scripts, s["id"])
+        state = approval_state(code, approved.get(s["id"]))
         if state != "trusted":
+            problems = not_generic(code, opts.terms, s.get("url", ""))
             found += 1
-            print("%s\t%s\t%s" % (s["id"], s.get("name", ""), state))
+            print("%s\t%s\t%s" % (s["id"], s.get("name", ""),
+                                  "not generic" if problems and REFUSE_NOT_GENERIC else state))
+            sys.stdout.flush()
+            for line in problems:
+                print("%s: %s" % (s["id"], line), file=sys.stderr)
     if not found:
         print("no script waiting for approval")
 
@@ -1049,7 +1233,7 @@ def approve(opts):
         print("not in the index: %s" % ", ".join(unknown), file=sys.stderr)
         sys.exit(1)
     today = datetime.date.today().isoformat()
-    count = 0
+    count = refused = 0
     for source_id in wanted:
         code = read_script(opts.scripts, source_id)
         try:
@@ -1060,10 +1244,45 @@ def approve(opts):
             continue
         if source_id in approved and approved[source_id]["sha256"] == digest(code):
             continue
+        problems = not_generic(code, opts.terms, index[source_id].get("url", ""))
+        for line in problems:
+            print("%s: %s" % (source_id, line))
+        if problems and REFUSE_NOT_GENERIC:
+            print("%s: not approved, the script is not generic" % source_id, file=sys.stderr)
+            refused += 1
+            continue
         approved[source_id] = {"sha256": digest(code), "date": today, "code": code}
         count += 1
     save_approvals(approvals_path(opts), approved)
     print("approved %d script%s" % (count, "" if count == 1 else "s"))
+    if refused:
+        sys.exit(1)
+
+
+def lint(opts):
+    if not os.path.isdir(opts.scripts):
+        print("ERROR: no scripts folder at %s" % opts.scripts, file=sys.stderr)
+        sys.exit(2)
+    if not opts.terms:
+        print("NOTE: no --terms given, so only common job words are known: pass the profile's search terms")
+    index = {s["id"]: s for s in load_index(opts.scripts)}
+    ids = sorted(f[:-4] for f in os.listdir(opts.scripts) if f.endswith(".txt"))
+    bad = unread = 0
+    for source_id in ids:
+        entry = index.get(source_id, {})
+        try:
+            code = read_script(opts.scripts, source_id)
+        except (OSError, UnicodeDecodeError) as e:
+            print("%s (%s): not read, %s" % (source_id, entry.get("name", source_id), e))
+            unread += 1
+            continue
+        problems = not_generic(code, opts.terms, entry.get("url", ""))
+        bad += bool(problems)
+        for line in problems:
+            print("%s (%s): %s" % (source_id, entry.get("name", source_id), line))
+    print("%d scripts read, %d not generic%s" % (len(ids) - unread, bad, ", %d not read" % unread if unread else ""))
+    if bad or unread:
+        sys.exit(1)
 
 
 def list_scripts(opts):
@@ -1104,21 +1323,29 @@ def main():
     for key in ("name", "url", "type", "category"):
         s.add_argument("--" + key)
     s.add_argument("--off", action="store_true")
+    s.add_argument("--terms", default="")
     s.set_defaults(go=set_script)
     c = sub.add_parser("check")
     c.add_argument("file")
     c.add_argument("--terms", default="")
+    c.add_argument("--url", default="")
     c.set_defaults(go=check)
     for name, go in (("pending", pending), ("show", show), ("approve", approve)):
         a = sub.add_parser(name)
         a.add_argument("--scripts", required=True)
         a.add_argument("--approvals")
+        if name != "show":
+            a.add_argument("--terms", default="")
         if name == "show":
             a.add_argument("id")
         if name == "approve":
             a.add_argument("ids", nargs="*")
             a.add_argument("--all", action="store_true")
         a.set_defaults(go=go)
+    check_all = sub.add_parser("lint")
+    check_all.add_argument("--scripts", required=True)
+    check_all.add_argument("--terms", default="")
+    check_all.set_defaults(go=lint)
     parser = sub.add_parser("list")
     parser.add_argument("--scripts", required=True)
     parser.set_defaults(go=list_scripts)

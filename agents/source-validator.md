@@ -14,7 +14,8 @@ results files below), as soon as each source or lead ends: the caller reads the 
 - `SOURCE` — name, URL, and whatever the caller already knows about it (notes, a posting link
   that came from it); **or** `LEADS` — a list of companies with only their website (and LinkedIn
   industry and size), up to ~20 per call, each audited the same way, one after the other
-- `TERMS` — the search terms (to try a search parameter and to report matches seen today)
+- `TERMS` — the search terms, only to test a search parameter and to report matches seen today. They never appear
+  in `how` or in the `url` you return
 - `OUT` — the JSON file to write. In a queue run it is a **results folder** instead (`<queue>/results/`) with
   each lead's file name: write one file per lead there, as soon as that lead ends, the entry of the Output
   section plus `wants_script` (true when the source goes on through an API, a feed or a page)
@@ -246,11 +247,12 @@ names when it records the source.
 
 ## Output
 
-Write `OUT`:
+Write `OUT`. The `url` is the unfiltered listing: when the lead is a filtered link (a search, a category, a place),
+go up to the whole board and count it.
 
 ```json
 {"name": "...", "url": "...", "verdict": "api", "access": "api",
- "how": "<ready to paste: method, URL, body, which fields hold title / location / link / date, the pagination sentence, how to filter the terms>",
+ "how": "<ready to paste: method, URL, body, which fields hold title / location / link / date, the pagination sentence, whether the board can be listed whole (requests needed) or must be searched, and the parameter that takes a term, written as <term>>",
  "evidence": "<N from the endpoint vs N on the page>",
  "type": "<aggregator | company board | curated list | talent network | …, when clear>",
  "region": ["<regions the openings cover>"],
