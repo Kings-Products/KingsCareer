@@ -130,13 +130,18 @@ class Readers(unittest.TestCase):
         self.assertEqual([j["location"] for j in jobs], ["Lisbon, Portugal", "Brazil"])
         self.assertEqual([j["date"] for j in jobs], ["2026-04-01", "2026-04-02"])
 
+    def test_an_inhire_link_always_ends_in_a_segment_after_the_id(self):
+        titles = {"Engenheiro(a) iOS | Sênior": "engenheiro-a-ios-senior", "株式会社": "job", None: "job"}
+        for title, slug in titles.items():
+            self.assertEqual(ats.title_slug(title), slug)
+
     def test_inhire_sends_the_tenant_header_and_builds_the_link(self):
         net = Net({"inhire": {"jobsPage": [{"displayName": "Mobile Dev", "jobId": "abc-1", "location": "Remoto",
                                             "workplaceType": "Remote"}]}})
         with mock.patch.object(ats, "get", net), mock.patch.object(ats.time, "sleep"):
             jobs = ats.inhire("acme")
         self.assertEqual(net.calls[0][1], ("-H", "X-Tenant: acme"))
-        self.assertEqual(jobs[0]["link"], "https://acme.inhire.app/vagas/abc-1")
+        self.assertEqual(jobs[0]["link"], "https://acme.inhire.app/vagas/abc-1/mobile-dev")
         self.assertTrue(jobs[0]["remote"])
         self.assertIsNone(jobs[0]["date"])
 

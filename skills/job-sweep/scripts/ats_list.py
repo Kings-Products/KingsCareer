@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 # Why the list read so far is not the whole board; filled by the readers, printed by main().
 INCOMPLETE = []
@@ -147,11 +148,18 @@ def workable(slug):
                 j.get("telecommuting"), j.get("published_on") or j.get("created_at")) for j in d["jobs"]]
 
 
+def title_slug(title):
+    plain = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "job"
+
+
 def inhire(tenant):
     d = get_json("https://api.inhire.app/job-posts/public/pages", "-H", f"X-Tenant: {tenant}")
     if not d or "jobsPage" not in d:
         return None
-    return [job(j["displayName"], f"https://{tenant}.inhire.app/vagas/{j['jobId']}", j.get("location"),
+    # Without a last segment after the id the page answers "the link isn't valid"; any text there opens the job.
+    board = f"https://{tenant}.inhire.app/vagas"
+    return [job(j["displayName"], f"{board}/{j['jobId']}/{title_slug(j['displayName'])}", j.get("location"),
                 j.get("workplaceType") == "Remote") for j in d["jobsPage"]]
 
 

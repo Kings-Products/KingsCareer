@@ -274,5 +274,7 @@ Reply with one line per source or lead: `<name>: <verdict> — <method in a few 
 ## Never
 
 - Log in, create an account, apply, or message anyone
+- Call an endpoint that creates, changes or deletes anything on the site, not even with an empty body: only the ones
+  that read or search. A POST is fine when it is the page's own list or search call
 - Get around a real barrier (access policy above) — report it instead
 - Report a method you didn't run, or a count you didn't compare
