@@ -173,7 +173,9 @@ file is clear, and the role ended `sent`. Otherwise skip it without a mention.
    (the People tab; no profile is opened).
 2. Hand their slugs to a `source-discovery` run **from its experience stage** (a background subagent, one run for
    the whole list): it reads their employers, dedupes against the log and the sources page, and hands the new
-   companies to `source-check`. The run never invites, follows or messages anyone.
+   companies to `source-check`. The run never invites, follows or messages anyone. In a scheduled run, with a
+   **Source queue** in the index and **Check new sources after a sweep** `on`, tell it to queue them instead of
+   validating them (`source-discovery` §6): one queue run at the end covers the sweep's employers and these.
 3. Companies on the profile's exclusion list are skipped without a mention. A LinkedIn warning stops the step and
    writes the pause file.
 

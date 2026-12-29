@@ -11,15 +11,63 @@ own: these files are read by nothing until you schedule them.
 |---|---|---|---|
 | [`job-sweep.md`](job-sweep.md) | `job-sweep` over every active source, then hands the roles that fit to the application queue | The sources page; Chrome for browser sources | Daily, morning |
 | [`job-sweep-linkedin.md`](job-sweep-linkedin.md) | The same sweep over the LinkedIn sources only (guest API, logged-in search, feed) | Chrome logged in to LinkedIn | Daily, evening |
-| [`job-apply.md`](job-apply.md) | `job-apply` over the application queue | An Application queue (folder or command) in the index; Chrome (the active tab is the form-filler's) | Right after the sweep — never beside another browser job |
-| [`source-repair.md`](source-repair.md) | `source-check` over the scripts that stopped reading | Scripted sources, Script health and Repair queue in the index | After the sweep |
-| [`source-queue.md`](source-queue.md) | `source-check` in queue mode over the leads waiting for the browser | A Source queue in the index; Chrome | Daily, when no other job uses Chrome |
+| [`job-apply.md`](job-apply.md) | `job-apply` over the application queue | An Application queue (folder or command) in the index; Chrome (the active tab is the form-filler's) | After a sweep that left roles (the chain below) — never beside another browser job |
+| [`source-repair.md`](source-repair.md) | `source-check` over the scripts that stopped reading | Scripted sources, Script health and Repair queue in the index | After a sweep that left broken scripts (the chain below) |
+| [`source-queue.md`](source-queue.md) | `source-check` in queue mode over the leads waiting for the browser | A Source queue in the index; Chrome | After the day's last sweep and its applications (the chain below), or daily when no other job uses Chrome |
 | [`opportunity-status.md`](opportunity-status.md) | `status_check.py` over the open opportunities: closes what is closed, with evidence | Opportunities in Notion (or `pipeline.md`); no browser needed for the script, optional for the pass over what it could not settle | Weekly, on a day with no sweep |
 | [`morning-brief.md`](morning-brief.md) | `inbox-triage`, then a short brief: today's events, emails that need an answer, processes, follow-ups, the latest sweep | A read-only mail tool (or nothing: the brief is built from the pipeline alone) | Daily, early; optionally again mid-afternoon |
 
 The sweep and the application are separate runs on purpose: each has its own report, a sweep that found
 nothing to apply to ends there, and the application run is **never retried automatically** — a retry
 could send twice.
+
+## The chain after a sweep
+
+Three things may follow a sweep: the repair of broken source scripts, the applications and the check of new
+sources. Each has a setting in the profile's index (*What runs after a sweep* in the template), `off` until you
+turn it on; a profile made before these rows has all three off.
+
+| Setting | Starts | When |
+|---|---|---|
+| Repair the source scripts after a sweep | `source-repair` | The Repair queue has files; beside the others, it never uses your browser |
+| Apply to the roles that fit after a sweep | `job-apply` | The Application queue (command or folder) has roles |
+| Check new sources after a sweep | `source-check` | The Source queue has leads, after the last sweep; never beside the applications. It also has the sweep queue its employers (`job-sweep` §7) |
+| Job start command | | How a job is started, e.g. `kings schedule trigger {job}`; `none` → the chain only says what would start |
+| Last sweep of the day | | Job names; `none` → every sweep |
+| Repair scripts after these sweeps | | Job names; `none` → every sweep |
+
+[`lib/after_sweep.py`](../lib/after_sweep.py) decides and starts; no model is involved. Call it when a job ends,
+from your scheduler's finish hook.
+
+**The browser slot.** `job-apply` and `source-check` both work in your browser, so only one of them runs at a
+time. While one does, the chain starts neither: what a sweep asks for waits, and when the running job ends the
+chain starts what waits, applications first. Each of the three jobs reports its end with a finish hook. With
+`kings schedule`:
+
+```bash
+CHAIN='CAREER_PROFILE="$HOME/.kings-ai/career" python3 -I <plugin>/lib/after_sweep.py'
+kings schedule add job-sweep --at 09:00 --ai @<prompts>/job-sweep.md --claude-args "--chrome" \
+  --on-finish "$CHAIN"' sweep --job "$KINGS_JOB_NAME" --status "$KINGS_JOB_STATUS"'
+kings schedule add job-apply --on-demand --no-retry --ai @<prompts>/job-apply.md --claude-args "--chrome" \
+  --on-finish "$CHAIN"' apply --status "$KINGS_JOB_STATUS"'
+kings schedule add source-check --on-demand --ai @<prompts>/source-queue.md --claude-args "--chrome" \
+  --on-finish "$CHAIN"' sources --status "$KINGS_JOB_STATUS"'
+kings schedule add source-repair --on-demand --ai @<prompts>/source-repair.md
+```
+
+- `<plugin>` is the plugin's folder, which changes with each update: point at it through a path you keep current.
+- A paused sweep (`--status paused`) starts nothing; the resumed run's end does.
+- **The `apply` and `sources` hooks are needed**, not only the sweep's. A job that reports no end holds the
+  slot for 12 hours; after that the next event frees it, says that the job never reported, starts what waited
+  (a source check that waited that long goes before new applications).
+- A paused application run or source check keeps the slot until its resumed run ends.
+- The start command must return once the job is started. An answer that says `disabled` or `not started` counts
+  as a failure, even with exit code 0.
+- Don't also schedule `job-apply` or `source-check` by the clock: a run the chain didn't start is not in the slot.
+- Other job names: `--apply-job`, `--repair-job`, `--sources-job`.
+- `--dry-run` says what would start. The exit code is 1 when a job could not be started; the others still are.
+- A source queue you already schedule by the clock needs no chain: leave the setting `off`, unless you also want
+  the sweep's employers as leads.
 
 ## Ways to run them
 
@@ -41,8 +89,8 @@ human present needs the [permissions](../docs/permissions.md) settled first, or 
 
 **[KingsScript](https://github.com/Kings-Platform/KingsScript)'s `kings schedule`.** A scheduler built
 for these runs: `kings schedule add <name> --at 09:00 --ai @<file> --claude-args "--chrome"` for a timed job,
-`--on-demand --no-retry` for the application job the sweep starts when it ends (`kings schedule
-trigger job-apply` from the sweep's `--on-finish` hook), `kings schedule resume <job>` for a run the
+`--on-demand --no-retry` for the application job [the chain](#the-chain-after-a-sweep) starts when a sweep ends,
+`kings schedule resume <job>` for a run the
 usage limit paused (the index's **Sweep resume command**), `kings schedule list` / `logs` for status.
 [Its page](https://github.com/Kings-Platform/KingsScript/tree/main/Scripts/Kings/Schedule) has the details; `kings schedule check` is a real run, not a status check.
 

@@ -301,7 +301,8 @@ the report: exit 1 lists the rows that failed, and the same file run again sends
 failing) right there — the next run depends on it. A source a sweeper couldn't read (empty without
 a browser, blocked, moved) goes to `source-check`, which finds the cheapest way to read it and
 records it before the next run. A script to repair goes to `source-check` → **Repair the scripts**
-(§4c): right after the sweep when the profile schedules it, otherwise offer it in the report. The report's first line comes from the page once the last runs are written (after the pull, when the
+(§4c): after the sweep when the profile's **Repair the source scripts after a sweep** is `on` or it is scheduled
+otherwise, else offer it in the report. The report's first line comes from the page once the last runs are written (after the pull, when the
 profile has one): `python3 -I scripts/sources_read.py <run date> <sources page>`, with `--active-col` and
 `--last-run-col` when the page names those columns in another language. A profile with a **Sweep reports folder** gets the report written
 there too, `<folder>/<date>.md`; the run folder (`<folder>/run-<date>/`, cards and script results)
@@ -324,7 +325,9 @@ The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `opportunity-log` as opportunity-only (`notion`) or stay as their Opportunities row (markdown).
 
 When the profile keeps an **Application queue**, the roles that fit go there instead, and
-`job-apply` takes them in a run of its own — the sweep never applies. The index names the queue as
+`job-apply` takes them in a run of its own — the sweep never applies, and it starts no other job: what runs
+after it is the scheduler's, by the profile's **What runs after a sweep** settings
+([`schedules/README.md`](../../schedules/README.md)). The index names the queue as
 one of two kinds:
 
 | The index names | The sweep |
@@ -354,6 +357,23 @@ With the command, one role per call, plus its status:
 `channel` is the route `job-intake` §5 would take. `page` and `url` point to the role's opportunity
 page, recorded before the role is queued — **only with a `notion` pipeline**; in a markdown one they
 are left out and the role's record is its Opportunities row, found by `link`.
+
+## 7. Employers become source leads
+
+The last step, after the report and the hand-off, and only when the profile's index has a **Source
+queue** and **Check new sources after a sweep** is `on`:
+
+```bash
+python3 -I <plugin>/skills/source-check/scripts/company_leads.py <run>/cards \
+  --queue <Source queue> --sources <sources page> \
+  --discovery <Discovery log> --exclude "<excluded companies, comma-separated>"
+```
+
+`--discovery` when the index names a **Discovery log**; `--exclude` with the companies `rules.md` keeps out of
+everything (the ones never recorded). Each employer of the run's cards that is new gets one lead file in the
+queue ([`source-check`](../source-check/SKILL.md) §3b); the script decides which, never by hand. Add the line it
+prints to the report. It validates nothing: the queue run does, later. A failure is said in the report and
+never fails the sweep.
 
 ## Resume a stopped sweep
 

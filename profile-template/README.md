@@ -84,6 +84,21 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Notion text pages (only when your texts and rules live in Notion: their ids in `notion.json` → `pages` → `texts`, `rules`; the plugin's hook copies them to `.cache/` before each flow; without them the flows read this folder's markdown files) | `none` |
 | Sweep resume command (continues a scheduled sweep the usage limit paused, from where it stopped; `none` → a stopped sweep can only run again) | `none` (e.g. `kings schedule resume job-sweep`) |
 
+## What runs after a sweep
+
+Each part is `off` until you turn it `on`. Your scheduler runs
+the plugin's `lib/after_sweep.py` when a job ends, and it starts the next ones: the setup is in the
+plugin's `schedules/README.md` → *The chain after a sweep*.
+
+| Setting | Value |
+|---|---|
+| Repair the source scripts after a sweep (`source-check`, when the Repair queue has files) | `off` |
+| Apply to the roles that fit after a sweep (`job-apply`, when the Application queue has roles) | `off` |
+| Check new sources after a sweep (the employers of the postings found go to the Source queue as leads, and `source-check` validates them after the last sweep; needs a Source queue) | `off` |
+| Job start command (starts a scheduled job by name, `{job}` replaced, run without a shell; `none` → the chain only says what would start) | `none` (e.g. `kings schedule trigger {job}`) |
+| Last sweep of the day (the job after which new sources are checked; `none` → every sweep) | `none` (e.g. `job-sweep-linkedin`) |
+| Repair scripts after these sweeps (job names, comma separated; `none` → every sweep) | `none` (e.g. `job-sweep`) |
+
 ## How the plugin uses this profile
 
 ```
