@@ -408,7 +408,7 @@ def read_ledger(queue):
         if len(cells) > 1 and cells[0] and cells[0] == key(cells[1]):  # a whole row
             rows[cells[0]] = dict(zip(LEDGER_COLS, cells + [""] * len(LEDGER_COLS)))
         else:  # a name alone, or a row edited by hand
-            names = [c for c in cells if key(c) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", c)
+            names = [c for c in cells[:2] if key(c) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", c)
                      and c not in LEDGER_COLS]
             if names:
                 rows[key(names[-1])] = ledger_row(names[-1])

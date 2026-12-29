@@ -245,7 +245,7 @@ class Queue(Case):
 
     def test_rows_edited_by_hand_survive_a_lost_header(self):
         self.queue.mkdir()
-        (self.queue / "checked.tsv").write_text("Zorvanta\t2026-01-01\nQuillomar\tQuillomar\t2026-01-01\n")
+        (self.queue / "checked.tsv").write_text("Zorvanta\t2026-01-01\nQuillomar\tQuillomar\t\t2026-01-01\tno-listing\tno page\n")
         company_leads.checked(self.queue, name="Fennivar", verdict="login")
         self.card("Zorvanta")
         self.card("Quillomar")
