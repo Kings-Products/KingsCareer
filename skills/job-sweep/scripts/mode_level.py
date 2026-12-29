@@ -12,7 +12,10 @@ Mode — hybrid wording wins (hybrid / híbrido / "N days a week in the office")
 `on-site`, remote wording alone is `remote`. Both, or none → left empty, with the snippets in
 `hint.mode` for the agent that reads the card.
 Level — from the title first (a range that reaches senior, "mid/senior", counts as `senior`), then from
-the years asked (5+ `senior`, 3–4 `mid`, up to 2 `junior`); "Engineer I / II / III" → junior / mid / senior.
+the years asked (5+ `senior`, 3–4 `mid`, up to 2 `junior`); "Engineer I / II / III", and a roman numeral closing
+any title ("Nurse II"), → junior / mid / senior. "staff", "principal", "lead" and "regular" are a level only in a
+developer ladder title ("Staff Engineer", "Tech Lead"); elsewhere ("Staff Nurse", "Lead Teacher") the level is
+left empty, with the snippet in `hint.level`.
 
 A job that already has `mode` or `level` keeps it. Writes in place; --dry-run only prints the counts.
 Python 3.9+, standard library only.
@@ -34,15 +37,36 @@ REMOTE = re.compile(r"\bremote\b|\bremot[oa]\b|\bwork from home\b|\bwfh\b|\btele
                     r"\bhome ?office\b|\bfully distributed\b", re.I)
 
 SENIOR_RANGE = re.compile(r"\b(?:mid|pleno|semi[- ]?senior|regular)\s*[/&-]\s*(?:senior|s[êe]nior|sr)\b", re.I)
+# Words that are a rung of a developer ladder and part of the job's name elsewhere.
+AMBIGUOUS = re.compile(r"\b(?:staff|principal|lead|regular)\b", re.I)
+DEVELOPER = re.compile(r"\b(?:engineer|developer|architect|programmer|sde|sre|devops|dev|engenheir[oa]|desenvolvedora?|"
+                       r"desarrolladora?|ingenier[oa]|arquitet[oa])\b|"
+                       r"\b(?:tech|technical|team|squad|chapter|engineering|software|ios|android|mobile|back[- ]?end|"
+                       r"front[- ]?end|full[- ]?stack)\s+lead\b", re.I)
+LADDER = [
+    ("staff-lead", re.compile(r"\b(?:staff|principal|lead)\b", re.I)),
+    ("mid", re.compile(r"\bregular\b", re.I)),
+]
+# Upper case only, at the end of the title or of its first part. "Title I" or "Class II" name something else.
+NUMERAL = re.compile(r"(?<!\w)(?<![Gg]rade )(?<![Cc]lass )(?<![Tt]itle )(?<![Tt]ype )(?<![Pp]art )(?<![Pp]hase )"
+                     r"(III|II|I)(?=\s*(?:$|[(,|]|[-–—]\s))")
+NUMERALS = {"I": "junior", "II": "mid", "III": "senior"}
 LEVELS = [
-    ("staff-lead", re.compile(r"\b(?:staff|principal|lead|l[íi]der|architect|arquitet[oa])\b", re.I)),
-    ("senior", re.compile(r"\b(?:senior|s[êe]nior|sr\.?|(?:engineer|developer|sde)\s*(?:iii|3))\b", re.I)),
-    ("mid", re.compile(r"\b(?:mid(?:[- ]level)?|pleno|semi[- ]?senior|ssr|regular|intermediate|"
+    ("staff-lead", re.compile(r"\b(?:l[íi]der|architect|arquitet[oa])\b", re.I)),
+    ("senior", re.compile(r"\b(?:(?:senior|s[êe]nior|sr\.?)(?![- ]+(?:high school|care|living)\b)|"
+                          r"(?:engineer|developer|sde)\s*(?:iii|3))\b", re.I)),
+    ("mid", re.compile(r"\b(?:mid(?:[- ]level)?|pleno|semi[- ]?senior|ssr|intermediate|"
                        r"(?:engineer|developer|sde)\s*(?:ii|2))\b", re.I)),
     ("junior", re.compile(r"\b(?:junior|j[úu]nior|jr\.?|intern|internship|est[áa]gi[oa]|trainee|entry[- ]level|"
                           r"(?:engineer|developer|sde)\s*(?:i|1))\b", re.I)),
 ]
 YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years?|yrs|anos|años|ans|jahre)", re.I)
+EXPERIENCE = re.compile(r"experi[eê]n|expérien|erfahrung|esperienz|doświadcz|ervaring|\bexp\b", re.I)
+# What marks a number of years as a requirement when the sentence doesn't say "experience".
+REQUIRED_BEFORE = re.compile(r"(?:\bat least|\bminimum(?: of)?|\bm[íi]nimo(?: de)?|\brequires?)\W*$", re.I)
+REQUIRED_NUMBER = re.compile(r"\+|\d\s*[-–]\s*\d")
+AGE_BEFORE = re.compile(r"\b(?:age[ds]?(?!\s+care)|idade|edad)\b.{0,15}$", re.I)
+AGE_AFTER = re.compile(r"^\W*(?:of age|old\b|de idade|de edad|alt\b)", re.I)
 
 
 def snippets(rx, text, limit=3):
@@ -85,15 +109,35 @@ def mode(job, fmt=None):
     return None, None
 
 
+def years_asked(text):
+    """The numbers of years a text asks as experience; an age or a company's history is not one."""
+    found = []
+    for sentence in re.split(r"[.!?;•]\s|\n", text):
+        for m in YEARS.finditer(sentence):
+            before, after = sentence[:m.start()], sentence[m.end():]
+            if int(m.group(1)) > 20 or AGE_BEFORE.search(before) or AGE_AFTER.search(after):
+                continue
+            if REQUIRED_NUMBER.search(m.group(0)) or REQUIRED_BEFORE.search(before) \
+                    or EXPERIENCE.search(before[-60:] + " " + after[:60]):
+                found.append(int(m.group(1)))
+    return found
+
+
 def level(job):
-    """Canonical level: from the title, else from the years asked."""
+    """Canonical level: from the title, else from the years asked. None when the title's level word is ambiguous."""
     title = str(job.get("title") or "")
     if SENIOR_RANGE.search(title):
         return "senior"
-    for name, rx in LEVELS:
+    developer = DEVELOPER.search(title)
+    for name, rx in (LADDER[:1] if developer else []) + LEVELS + (LADDER[1:] if developer else []):
         if rx.search(title):
             return name
-    years = [int(y) for y in YEARS.findall(str(job.get("description") or "")) if int(y) <= 20]
+    numeral = NUMERAL.search(title)
+    if numeral:
+        return NUMERALS[numeral.group(1)]
+    if AMBIGUOUS.search(title):
+        return None
+    years = years_asked(str(job.get("description") or ""))
     if years:
         top = max(years)
         return "senior" if top >= 5 else "mid" if top >= 3 else "junior"
@@ -122,6 +166,13 @@ def enrich(job, counts, fmt=None):
         if found:
             job[fmt.level_key], changed = fmt.levels[found], True
             counts[fmt.level_key] += 1
+        else:
+            # Only an ambiguous word leaves a title that has one without a level.
+            hint = snippets(AMBIGUOUS, str(job.get("title") or ""))
+            if hint:
+                job.setdefault("hint", {})[fmt.level_key] = hint
+                changed = True
+                counts["level_hint"] = counts.get("level_hint", 0) + 1
     return changed
 
 
@@ -135,6 +186,11 @@ def enrich_folder(folder, dry, fmt, counts, prepare=None):
         if enrich(card, counts, fmt) and not dry:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(card, f, ensure_ascii=False, indent=1)
+
+
+def level_hints(counts):
+    found = counts.get("level_hint")
+    return ", %d with an ambiguous level word" % found if found else ""
 
 
 def main():
@@ -157,7 +213,7 @@ def main():
             with open(target, "w", encoding="utf-8") as f:
                 json.dump(results, f, ensure_ascii=False, indent=1)
     print("%(jobs)d jobs: mode set on %(mode)d, level on %(level)d, %(hint)d with mixed mode wording left to the "
-          "agent" % counts + (" (dry run)" if dry else ""))
+          "agent" % counts + level_hints(counts) + (" (dry run)" if dry else ""))
 
 
 if __name__ == "__main__":

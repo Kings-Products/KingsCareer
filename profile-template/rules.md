@@ -26,15 +26,15 @@ What a posting must be, or must not be, for the plugin to act on it:
 
 | Criterion | Rule |
 |---|---|
-| Role focus | e.g. `backend engineering (Python, Go); roles where backend is the core` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
-| Stacks to skip | |
+| Role focus | e.g. `backend engineering (Python, Go); roles where backend is the core`; or `intensive care nursing` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
+| Specialties to skip | e.g. `frontend-only roles`; or `pediatrics` |
 | Industries to skip | |
 | Work mode | e.g. `remote` / `hybrid in <city>` / `relocation ok` |
 | Countries that require a local permit you don't have | e.g. `apply with "sponsorship: yes"` / `skip` |
 | Seniority mismatch (posting asks for more years than you have) | e.g. `apply anyway` / `ask first` / `skip` |
 
 Read by the Notion scripts (`skills/job-sweep/scripts/target_rule.py`) to filter cards with no model.
-A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.
+A row left empty, or starting with `e.g.`, is not set; with no `Target terms` no title is filtered.
 Terms are comma-separated whole words, case-insensitive. They fit any profession: the examples show a software one and,
 after it, another.
 
@@ -62,7 +62,7 @@ With **Check-the-description terms**:
 
 | Rule | Value |
 |---|---|
-| Who gets an invitation note | e.g. `tech recruiters and the person who posted a role` |
+| Who gets an invitation note | e.g. `recruiters and the person who posted a role` |
 | Who never gets a message | companies or people to exclude |
 | Already connected | e.g. `DM, never a second invitation` |
 | Invitation to someone already talking to you (their message, an open thread) | `no note` (default) / a short line of your own, e.g. `Hi <name>, sending an invite to keep in touch` — the standard note is for cold invitations only |

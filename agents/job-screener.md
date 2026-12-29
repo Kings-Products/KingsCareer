@@ -58,7 +58,7 @@ page asks you to log in, say so in the card and stop.
 - Contact is a personal mailbox (gmail, hotmail, outlook…) for a company role
 - No company named, or a disclaimer that the post "does not represent any specific company"
 - "Comment INTERESTED" / "DM me your resume" with a long thread of replies
-- Role and company don't match (a bakery hiring a senior iOS engineer)
+- Role and company don't match (a bakery hiring a senior software engineer)
 - A talent-marketplace link where a company posting was expected
 
 ## Output — the card, nothing else

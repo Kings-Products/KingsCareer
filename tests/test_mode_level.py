@@ -67,6 +67,59 @@ class ModeLevel(unittest.TestCase):
             with self.subTest(title=title):
                 self.assertEqual(self.one(title=title).get("level"), level)
 
+    def test_an_ambiguous_level_word_is_left_to_the_agent(self):
+        for title in ("Staff Nurse", "School Principal", "Lead Teacher", "Lead Generation Specialist", "Regular Teacher",
+                      "Principal, Oakwood Tech High"):
+            with self.subTest(title=title):
+                job = self.one(title=title, description="5+ years of experience")
+                self.assertNotIn("level", job)
+                self.assertTrue(job["hint"]["level"])
+
+    def test_a_developer_ladder_title_keeps_its_level(self):
+        titles = {"Principal Engineer": "staff-lead", "Team Lead": "staff-lead", "Staff iOS Engineer": "staff-lead",
+                  "Lead iOS Developer": "staff-lead", "iOS Lead": "staff-lead", "Regular Java Developer": "mid",
+                  "Lead Software Engineer II": "staff-lead"}
+        for title, level in titles.items():
+            with self.subTest(title=title):
+                job = self.one(title=title)
+                self.assertEqual(job.get("level"), level)
+                self.assertNotIn("hint", job)
+
+    def test_another_level_word_in_the_title_decides_over_an_ambiguous_one(self):
+        self.assertEqual(self.one(title="Senior Staff Nurse")["level"], "senior")
+        self.assertEqual(self.one(title="Staff Nurse II")["level"], "mid")
+
+    def test_a_roman_numeral_closing_any_title_is_a_level(self):
+        titles = {"Accountant III": "senior", "Nurse II": "mid", "Teller I (Remote)": "junior",
+                  "Nurse II - Night Shift": "mid"}
+        for title, level in titles.items():
+            with self.subTest(title=title):
+                self.assertEqual(self.one(title=title).get("level"), level)
+        for title in ("Teacher - Title I", "Driver Class II", "World War II Historian", "Teacher Grade 3"):
+            with self.subTest(title=title):
+                self.assertNotIn("level", self.one(title=title))
+
+    def test_senior_as_the_people_served_is_not_a_level(self):
+        for title in ("Senior High School Teacher", "Senior Care Assistant", "Senior Living Director"):
+            with self.subTest(title=title):
+                self.assertNotIn("level", self.one(title=title))
+
+    def test_years_of_age_or_of_history_are_not_experience(self):
+        for text in ("Applicants must be at least 18 years of age.", "Care for children aged 3 to 5 years.",
+                     "She served the city for 20 years.", "Idade mínima: 18 anos de idade.",
+                     "Residents are 65 years old. Experience welcome."):
+            with self.subTest(text=text):
+                self.assertNotIn("level", self.one(title="Teacher", description=text))
+
+    def test_years_asked_of_any_profession(self):
+        texts = {"5+ years of experience": "senior", "3 years' experience": "mid",
+                 "Mínimo 5 anos de experiência": "senior", "Experience: 4+ years": "mid",
+                 "5+ years working with Swift": "senior", "5+ years in accounting": "senior",
+                 "At least 2 years in a classroom": "junior", "6 years experience in aged care": "senior"}
+        for text, level in texts.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.one(title="Accountant", description=text).get("level"), level)
+
     def test_level_from_the_years_asked_when_the_title_says_nothing(self):
         self.assertEqual(self.one(title="Engineer", description="5+ years of Swift")["level"], "senior")
         self.assertEqual(self.one(title="Engineer", description="3-4 years of Swift")["level"], "mid")
@@ -87,6 +140,11 @@ class ModeLevel(unittest.TestCase):
             {"title": "Dev"}]}]))
         result = cli(path)
         self.assertEqual(result.stdout.strip(), "3 jobs: mode set on 1, level on 1, 1 with mixed mode wording left to the agent")
+
+    def test_the_summary_line_counts_the_ambiguous_level_words(self):
+        path = self.dir / "r.json"
+        path.write_text(json.dumps([{"jobs": [{"title": "Lead Teacher"}]}]))
+        self.assertTrue(cli(path).stdout.strip().endswith("left to the agent, 1 with an ambiguous level word"))
 
     def test_dry_run_prints_the_counts_and_writes_nothing(self):
         path = self.dir / "r.json"

@@ -60,8 +60,8 @@ Build one value list, section by section, from the map:
 | Section | Source |
 |---|---|
 | Personal, contact, location, links | `facts.md` |
-| Experiences (title, company, dates, location, contract, description, stack) | `facts.md` → experience; the description is the CV's text for that role, cut to the field's limit |
-| Education, certificates | `facts.md` |
+| Experiences (title, company, dates, location, contract, description, skills used) | `facts.md` → experience; the description is the CV's text for that role, cut to the field's limit |
+| Education, licences, certificates | `facts.md` |
 | Skills | `facts.md` → skills, written with the **platform's own labels** (the option text, not a synonym); respect the platform's limit, most relevant to the target role first |
 | Languages and levels | `facts.md`; map the levels to the platform's scale and say the mapping |
 | Rate, salary, availability, notice, work authorization | `answers.md`, converted to the field's currency and unit (hourly vs monthly vs yearly) |

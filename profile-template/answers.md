@@ -51,8 +51,8 @@
 
 | Question | Answer |
 |---|---|
-| <Technology> (1–10) | |
-| Years of <stack> | |
+| <skill or tool> (1–10) | |
+| Years of <skill or tool> | |
 
 ## Voluntary disclosures (EEO, disability, veteran)
 

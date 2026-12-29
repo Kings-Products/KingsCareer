@@ -75,7 +75,7 @@ OPTIONS = {
         "type": {"board": "Board", "aggregator": "Aggregator", "list": "List", "platform": "Platform"},
         "access": {"api": "Public API", "page": "Page", "browser": "Browser", "browser-login": "Browser (login)"},
         "frequency": {"daily": "Daily", "weekly": "Weekly", "biweekly": "Every two weeks"},
-        "reason": {"not-tech": "Not tech", "browser-only": "Browser only", "captcha": "CAPTCHA", "login": "Login",
+        "reason": {"other-field": "Other field", "not-tech": "Not tech", "browser-only": "Browser only", "captcha": "CAPTCHA", "login": "Login",
                    "robots": "Robots forbid", "down": "Down", "no-listing": "No listing", "split": "Split",
                    "duplicate": "Duplicate", "paid": "Paid", "not-jobs": "Not jobs",
                    "to-investigate": "To investigate"},

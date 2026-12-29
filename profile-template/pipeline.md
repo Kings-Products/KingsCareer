@@ -12,7 +12,7 @@ doesn't come back as new on every run; a role you apply to also gets an Applicat
 | Found | Company | Role | Link | Source | Location / mode | Status | Note |
 |---|---|---|---|---|---|---|---|
 
-Status values: `open` · `applied` · `closed` · `skipped: <why>` (another stack, country, level, red
+Status values: `open` · `applied` · `closed` · `skipped: <why>` (another specialty, country, level, red
 flag…).
 
 ## Applications

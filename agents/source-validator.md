@@ -25,6 +25,7 @@ results files below), as soon as each source or lead ends: the caller reads the 
 - `PLAYWRIGHT` — `off` when the profile turns it off: rung 5 is then skipped. Missing → `auto`
 - `REVERSE_API` — optional: the path of the reverse API engineering guide and the cost limit (`none` or USD).
   Missing → rung 6 is skipped
+- `FIELD` (company leads) — the user's target roles, in a few words
 - `LANG` — the language of `how` and `notes` (URLs and field names stay as they are)
 
 ## Rung 0 — a company lead: find its listing
@@ -36,12 +37,10 @@ requests per company:
    (or a guessed domain), accepted only when the homepage loads and names the same company (country
    and industry consistent). Never open linkedin.com for it. Nothing confirmed → `no-site`, with what
    was tried.
-1. **Is it a tech employer?** Software, IT services, staffing or nearshore that places engineers,
-   product companies with an engineering team, banks and retailers with a tech arm — all yes. A
-   hospital, a supermarket, an airline with no tech hiring in sight → `"tech": false` — and keep
-   going: the listing is still worth recording (the search terms may change), so find it and climb
-   the ladder like any other. The verdict is the access one (`api`, `page-ok`…); `not-tech` only
-   when there is no listing at all.
+1. **Does it hire in the user's field?** `FIELD` says what the user works with. Yes when the company is of that
+   field, has a department of it, or shows an opening of it; unsure counts as yes. No → `"field": false`, and keep
+   going: the listing is still worth recording (the search may change), so find it and climb the ladder like any
+   other. No company is left out for what it does.
 2. **Where are the openings?** The homepage's links ("careers", "jobs", "join us", "work with us",
    "vagas", "trabalhe conosco", "carreiras", "empleos"), `/careers`, `/jobs`, the sitemap — and the
    ATS boards named in rung 1, trying the company's obvious slugs (`<name>`, `<name>-<country>`,
@@ -200,7 +199,7 @@ look like a person, timing a request to land before a block) to pass a real barr
 
 ## A second look before the last verdict
 
-Before `browser-only`, `no-listing`, `dead` or `not-tech` is written, once more, cheaply:
+Before `browser-only`, `no-listing` or `dead` is written, once more, cheaply:
 
 - The headless page's own list call (rung 4): a 403 or an empty shell to `curl` is not the verdict.
 - The **real domain**: a parked or look-alike domain, a brand that differs from the legal name (drop `Ltd`, `GmbH`,
@@ -241,7 +240,6 @@ names when it records the source.
 | `login` | A login or paid plan stands between you and the list | `browser-login` |
 | `dead` | Domain parked, board gone, 404 everywhere | — |
 | `no-listing` | A lead whose site shows no openings and no ATS board answers for it | — |
-| `not-tech` | A lead that doesn't hire for tech and shows no listing | — |
 | `needs-browser` | A lead whose listing needs rung 4 (batch only) | — |
 | `pending` | The headless probe could not run (denied, or Playwright missing): left for a later run, never recorded | — |
 
@@ -268,7 +266,7 @@ A source recorded off (a bot check that refuses it, `login`, `dead`) has `notes`
 `Off: <reason>; alternative: <which, or none>`, so it isn't mistaken for a source an agent opens in the browser.
 
 With `LEADS`, write a JSON list with one such object per lead, plus `"website"` (as given),
-`"careers_url"`, `"ats"`, `"tech"` (true / false) and `"openings"` / `"tech_openings"` (counts seen today); save it after
+`"careers_url"`, `"ats"`, `"field"` (true / false, rung 0) and `"openings"` (count seen today); save it after
 every few leads, so a stop loses little.
 
 Reply with one line per source or lead: `<name>: <verdict> — <method in a few words> (<evidence>)`.

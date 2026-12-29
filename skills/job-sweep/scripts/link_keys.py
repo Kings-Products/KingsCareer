@@ -52,13 +52,14 @@ def link_key(url):
 
 def company_key(title, empresa=""):
     """The company without suffixes: 'Grupo Acme → …' -> 'acme', 'Beta Security → …' -> 'beta'.
-    A title with no '→' (script cards) falls back to the card's own company name; no name at all gives ''."""
+    A title with no '→' (script cards) falls back to the card's own company name; no name at all gives ''.
+    A name made only of suffixes ('Digital Security Group') is kept whole."""
     company = title.split("→", 1)[0] if "→" in title else empresa
-    company = re.sub(r"\(.*?\)", "", company.lower())
+    company = name = re.sub(r"\(.*?\)", "", company.lower())
     for noise in ("grupo", "group", "inc", "ltda", "llc", "ltd", "com", "security", "tecnologia", "tech", "connect", "digital"):
         company = re.sub(rf"\b{noise}\b", "", company)
     # \w keeps non-latin letters: stripping them would turn every such name into the same empty key.
-    return re.sub(r"[\W_]+", " ", company).strip()
+    return re.sub(r"[\W_]+", " ", company).strip() or re.sub(r"[\W_]+", " ", name).strip()
 
 
 LIST = re.compile(r"^(/[a-z]{2}(-[a-z]{2})?)?(/(careers?|jobs?|vagas|carreiras?|vacancies|join-us|open-positions))*/?$", re.I)

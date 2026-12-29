@@ -17,10 +17,10 @@ their own words.
 
 | Kind | What to find out first |
 |---|---|
-| Timed technical test (Coodesh, HackerRank, Codility…) | Duration, sections, question formats, monitoring (camera, screen), pause policy, attempts, deadline — from the platform's candidate help page, not from guesses |
+| Test or practical exercise (a coding platform, a case, a demo lesson, a clinical scenario, a writing task…) | Duration, sections, question formats, monitoring (camera, screen), pause policy, attempts, deadline — from the platform's or the company's own instructions, not from guesses |
 | AI screening by chat or audio (DigAÍ, HireVue…) | Number of questions, time per question, attempts, whether it's typed or spoken |
 | Recorded intro (audio/video, "2 minutes in English") | Time cap, language, what they assess |
-| Human interview | Format (technical, behavioral, system design), who, length |
+| Human interview | Format (knowledge of the field, behavioral, case or practice), who, length |
 
 Read the platform's own help page when there is one, and quote the limits with the link.
 
@@ -45,11 +45,11 @@ Add pronunciation notes only for names and terms the candidate flagged. Suggest 
 twice before recording.
 
 For a live AI screening: a **structure** per expected question (one opening sentence, two
-technical points, one concrete example), so the candidate talks, not reads.
+points from the field, one concrete example), so the candidate talks, not reads.
 
 ## 5. Honesty notes
 
-When the posting asks for something the candidate lacks (a stack, years), prepare the honest
+When the posting asks for something the candidate lacks (a skill, a licence, years), prepare the honest
 sentence for it — how to say "limited, but here's the adjacent experience" — instead of
 coaching around it.
 

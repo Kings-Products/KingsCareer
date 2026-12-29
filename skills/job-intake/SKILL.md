@@ -30,7 +30,7 @@ From the index take `Target roles` (for the screener), the pipeline format (`not
 markdown) and the opportunities, outreach and queue tables (a file, or the pipeline command that
 keeps them) — each `pipeline-keeper` call gets the one for its event. **`Target roles` empty and
 `rules.md` → Targeting → Role focus empty** → ask the user what roles count and what to drop (another
-stack, QA, management…), write the answer in both places, then go on — as `job-sweep` does. Never
+specialty, a level, management…), write the answer in both places, then go on — as `job-sweep` does. Never
 screen against a rule of the plugin's own.
 
 ## 2. Screen
@@ -72,7 +72,7 @@ there, so the next posting doesn't ask again:
 | Role focus matches, mode and country allowed | Proceed |
 | Mode or country rule says `skip` | Discard, say which rule |
 | Seniority above the candidate's, rule says `ask first` | Show the gap in one line and wait |
-| Stack or industry on the skip list | Discard, say which |
+| Specialty or industry on the skip list | Discard, say which |
 | A red flag in the card's `signals` or in `rules.md` → Red flags | **Stop and show** the card; nothing is sent until the user answers |
 
 Say the fit in **one line**, with the gaps named ("asks 8+ years; BLE mandatory"). Don't write

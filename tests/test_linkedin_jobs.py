@@ -113,8 +113,25 @@ class Relevance(unittest.TestCase):
     def test_level_words_alone_do_not_make_a_title_relevant(self):
         self.assertFalse(lj.relevance(["Senior Nurse"])("Senior Chef"))
 
+    def test_a_term_of_only_level_words_matches_them(self):
+        self.assertTrue(lj.relevance(["Principal"])("Principal, Oakwood High"))
+        self.assertFalse(lj.relevance(["Principal"])("Barista"))
+        self.assertTrue(lj.relevance(["Team Lead", "Senior"])("Senior Chef"))
+        self.assertFalse(lj.relevance(["Senior"])("Anything"))
+
+    def test_a_level_word_that_ends_the_term_is_the_jobs_name(self):
+        ok = lj.relevance(["School principal"])
+        self.assertTrue(ok("Principal, Oakwood High"))
+        self.assertTrue(ok("School Counselor"))
+        self.assertFalse(lj.relevance(["Principal engineer"])("Principal, Oakwood High"))
+
+    def test_any_significant_word_keeps_a_developers_title(self):
+        ok = lj.relevance(["iOS engineer", "Swift developer"])
+        for title in ("Data Engineer", "Developer Advocate", "Lead iOS", "Swift Instructor"):
+            self.assertTrue(ok(title), title)
+
     def test_no_usable_word_accepts_everything(self):
-        self.assertTrue(lj.relevance(["Senior"])("Anything"))
+        self.assertTrue(lj.relevance(["of"])("Anything"))
 
 
 class Pagination(Tmp):

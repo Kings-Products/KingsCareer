@@ -183,18 +183,21 @@ the cheaper method. Different postings → both are read: one row with both meth
 board when they belong to different units — each named after its unit, and two rows may even share
 the company's name when their links differ.
 
-**Not a tech employer is still a source.** The search terms change (another stack, another area,
-another person), so a company whose listing exists but holds no tech roles is still recorded, with
-its method tested like any other. Through a public API it stays **on** (in a batched sweep it costs
-almost nothing); through a page or the browser it is recorded **off** (the profile's "off"
-activation), ready to switch on. A tech employer stays on even when it has no opening for the
-user's target today.
+**An employer of another field is still a source.** People change what they look for, so a company with a
+listing is recorded whatever it hires for, with its method tested like any other. The user's field is the index's
+`Target roles`, passed to the validator as `FIELD`:
+
+- Through a public API, a feed or a page with a script it is **on**: reading it costs almost nothing.
+- Read by an agent (a browser, no script) it is on when the company hires in the user's field, even with no opening today. A company
+  of another field is recorded **off**, reason `other-field`, ready to switch on.
+- When the user's target changes, the rows off for `other-field` (or `not-tech`, its name in older versions) are
+  looked at again: the ones of the new field go on.
 
 **Every source recorded off says why.** Fill the off reason on every switch-off (the `reason` key of
-the command, the `Off reason` column of the page) — `not-tech`, `browser-only`, `captcha`, `login`,
+the command, the `Off reason` column of the page) — `other-field`, `browser-only`, `captcha`, `login`,
 `robots`, `down`, `no-listing`, `split`, `duplicate`, `paid`, `not-jobs`, or `to-investigate` when
 nothing says — in the profile's own names when it has them (its Names table or the command's help
-map them), with the detail in `notes`. A later search for another stack or another person switches
+map them), with the detail in `notes`. A later search for another field switches
 sources back on by that reason, so an off row without one is lost to it; a command that refuses an
 off switch without a reason is right to.
 
@@ -205,8 +208,8 @@ Merge the agents' files into one list — for the sources command, or the rows t
 | `api`, `page-ok`, `browser-only` | `access`, `how` (the method, verbatim), `notes`; a new source also `create`, `name`, `url`, `type`, `region`, `category` (the batching category), plus every other key the sources command documents ([`sources-command.md`](sources-command.md)) — a key left out is a column left empty |
 | `login` | the profile's logged-in-browser access; the user decides whether it stays enabled |
 | `dead` | An existing row: status off (the profile's "down" status) with the note. A new one: not created — report it |
-| `not-tech` with a listing | Created with its tested method — on through a public API, off through a page or the browser |
-| `no-listing`, `not-tech` without a listing | Not created — reported back to the caller with what was tried |
+| `"field": false` with a listing | Created with its tested method, on or off as *An employer of another field* says |
+| `no-listing` | Not created — reported back to the caller with what was tried |
 
 A `how` without its pagination sentence (no pages, with the proof; or the parameter, total, stop
 condition and parallel cap) is not recorded: send the source back to the validator for it.

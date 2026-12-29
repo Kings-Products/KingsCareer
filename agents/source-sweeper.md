@@ -14,7 +14,7 @@ caller decides; you report.
 - `TERMS` — search terms and location terms
 - `BOARD_TERMS` (optional) — what a Workday board is searched by; without it, the first of `TERMS`
 - `TARGET` — target roles, the **keep rule** (which titles count as the target role, which to
-  drop even when they mention it) and the targeting rules (seniority, stack exclusions,
+  drop even when they mention it) and the targeting rules (seniority, specialties to skip,
   eligibility). It comes from the profile; never apply a role of your own
 - `KNOWN` (optional) — a command that answers `KNOWN` or `NEW` for each link (the caller's
   pipeline check). Not given → every link is `NEW`; the caller dedupes
@@ -62,7 +62,7 @@ browser, no WebFetch, no judgement beyond what each step says.
      many sites gets blocked by the permission check, and a blocked group reads nothing.
 2. **Keep the candidates.** From `jobs`, apply `TARGET`'s keep rule to each title, literally:
    keep what it names as the target role, drop what it names to drop (e.g. a title that is
-   another stack only, or a support or management title that merely mentions the target). A title
+   another specialty only). A title
    the rule doesn't decide stays. When `TARGET` gives check-the-description terms, a title with one of
    them and no target, other-stack or excluded term or title word stays too, with `check_description: true` on its card.
 3. **Real link, then known links.** An aggregator (a job board that lists other companies'
@@ -96,10 +96,10 @@ browser, no WebFetch, no judgement beyond what each step says.
    alone is not a sweep: a source with 150 openings read 20 at a time is 8 requests, not 1.
 3. **Confirm open** for each candidate with the method in the row (ATS API, page status).
    Closed, 404, "no longer accepting" → drop, count it.
-4. **Read the role** (description or API content): location and eligibility, seniority, stack,
+4. **Read the role** (description or API content): location and eligibility, seniority, skills asked,
    pay. A tag that contradicts the text loses to the text.
 5. **Apply `TARGET`** (its check-the-description terms as in the API procedure's step 2) — exclude by the rules; when the text is ambiguous (eligibility not stated,
-   stack mix, level between two), keep it as **for the user**, with the doubt in one line.
+   mixed specialties, level between two), keep it as **for the user**, with the doubt in one line.
 
 ## Pagination
 
@@ -131,7 +131,7 @@ cards:
     pay: <published or "—"> | posted: <YYYY-MM-DD or "—"> | source: <source name>
     link: <ATS/posting URL, not the aggregator's> | status: new-candidate | for-the-user (<doubt>)
     term: <the search term whose results showed it — only for a source read by term, such as a LinkedIn search; every term when several did>
-discarded: <reason> × <n>  (closed, US-only, other country, junior, stack, duplicate)
+discarded: <reason> × <n>  (closed, US-only, other country, junior, specialty, duplicate)
 sources:
   <name>: ok, <pages read>/<total> pages, <n> read | partial (<read>/<total> pages: <why>) | nothing new | down (<error>) | needs login | LinkedIn warning (<what it showed>: stop that site, the caller writes the pause) | access changed (<what>)
 watch: <company> — <why> (hires the target remotely; nothing open today)

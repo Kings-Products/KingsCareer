@@ -1016,7 +1016,7 @@ class BlankReadTests(Base):
                 self.approve_add("own", self.script(total))
                 result, _ = self.read()
                 self.assertEqual((result["jobs"], "suspect" in result), ([], False))
-                self.assertEqual(self.probes(), ["manager,assistant,engineer|" + ago(30)])
+                self.assertEqual(self.probes(), [sr.PROBE_TERMS + ",ios|" + ago(30)])
                 self.assertEqual((self.kept()["passed_on"], self.kept()["ok"]), (ago(0), ago(0)))
                 self.assertNotIn("blank", self.kept())
                 self.before(passed_on=ago(6), ok=ago(6))
