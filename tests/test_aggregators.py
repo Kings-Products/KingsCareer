@@ -442,6 +442,14 @@ class NewBoards(unittest.TestCase):
         self.assertEqual(module.convert(row)["title"], "Nurse | Nights")
         self.assertIn("no result count", self.run_script(module, b"<html>")["error"])
 
+    def test_nhsjobs_says_capped_when_a_search_passes_the_cap(self):
+        module = load("nhsjobs")
+        module.MAX_PAGES = 1
+        answer = xml_page([ROWS["nhsjobs"](5, 1)]).replace(b"<totalPages>1<", b"<totalPages>2<")
+        result = self.run_script(module, answer)
+        self.assertIn("capped", result)
+        self.assertNotIn("incomplete", result)
+
     def test_whatjobs_searches_each_country_and_says_when_an_answer_is_full(self):
         module = load("whatjobs")
         module.MARKETS = ["us", "br"]

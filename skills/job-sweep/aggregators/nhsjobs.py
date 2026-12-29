@@ -2,7 +2,7 @@
 # through its search XML, which NHSBSA documents for developers ("NHS Jobs Self-Serve Job Adverts API").
 # Terms (https://www.jobs.nhs.uk/candidate/acceptable-use): extracts for personal non-commercial use; a commercial use
 # needs a written agreement.
-# One search per term of KINGS_TERMS, newest first, back to KINGS_SINCE. The search matches any word of a term.
+# One search per term of KINGS_TERMS, newest first, back to KINGS_SINCE. The search matches any word of a term, so a common one runs to many pages.
 # timeout: 600
 import os
 import sys
@@ -15,8 +15,8 @@ import _common as common  # noqa: E402
 API = "https://www.jobs.nhs.uk/api/v1/search_xml"
 HEADERS = {"Accept": "application/xml"}
 GAP = 2.0
-MAX_PAGES = 10        # 100 jobs a page
-MAX_REQUESTS = 100
+MAX_PAGES = 40        # 100 jobs a page; a week of "nurse" took 22 on 2026-12-29
+MAX_REQUESTS = 80     # under 4 minutes at this pace
 
 
 def build(term, page):
@@ -48,7 +48,8 @@ def page_of(term, page, deadline):
 
 
 def main():
-    return common.search("nhsjobs", page_of, convert, gap=GAP, max_pages=MAX_PAGES, max_requests=MAX_REQUESTS)
+    return common.search("nhsjobs", page_of, convert, gap=GAP, max_pages=MAX_PAGES, max_requests=MAX_REQUESTS,
+                         ceiling=True)
 
 
 if __name__ == "__main__":

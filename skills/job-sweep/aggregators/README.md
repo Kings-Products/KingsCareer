@@ -250,7 +250,8 @@ read the site instead.
   term.
 - **Terms and dates:** one search per term, newest first, back to the date of your last sweep. It matches any word of
   a term, so `java developer` brings every developer.
-- **Limits:** no published limit; 2 seconds between pages of 100, up to 1,000 recent jobs per term. 29 s for one day.
+- **Limits:** no published limit; 2 seconds between pages of 100, up to 4,000 recent jobs per term and 80 requests a
+  run; past that the report says `capped`. 29 s for one day; for eight days, 2,911 jobs in 139 s.
 - **Rules:** [acceptable use](https://www.jobs.nhs.uk/candidate/acceptable-use): extracts for personal, non-commercial
   use. A commercial use needs a written agreement.
 
