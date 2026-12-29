@@ -43,6 +43,11 @@ SECTIONS = {
 PREFERRED_WORDS = ["advantage", "nice[- ]to[- ]have", "(?:is|a|as a|be a) plus", "bonus", "desirable", "preferred"]
 NEGATION_WORDS = ["no", "not", "never", "without"]
 HEADINGS = ["Summary", "Skills", "Experience", "Education"]
+# The other titles each default heading is accepted as, the ones `cv_build.py` prints in Portuguese included.
+HEADING_ALIASES = {"Summary": ["Resumo"], "Skills": ["Habilidades"],
+                   "Experience": ["Professional experience", "Work experience", "Experiência profissional",
+                                  "Experiência"],
+                   "Education": ["Educação", "Formação", "Formação acadêmica"]}
 # Words the posting capitalises that are plain English, not tools: kept out of the "unknown terms" list.
 COMMON = set("""a an and the of for to in on with or as by at from our you your we will is are be this that
 our role team experience knowledge strong solid good working commercial level ability understanding
@@ -131,13 +136,29 @@ def ats(path, text, headings, max_pages):
         report[name] = found.group(0) if found else None
         if not found:
             report["problems"].append(f"{name} not found in the first lines")
-    positions = [(h, m.start()) for h in headings for m in [re.search(rf"^\s*{re.escape(h)}\s*$", text, re.M)] if m]
-    report["headings"] = [h for h, _ in positions]
-    missing = [h for h in headings if h not in report["headings"]]
+    default = headings == HEADINGS
+    positions = {}
+    for heading in headings:
+        titles = "|".join(map(re.escape, [heading] + (HEADING_ALIASES.get(heading, []) if default else [])))
+        # A PDF carries a CSS uppercase title in capitals, so the case is not compared.
+        found = re.search(rf"^\s*(?:{titles})\s*$", text, re.M | re.I)
+        if found:
+            positions[heading] = found.start()
+    report["headings"] = [h for h in headings if h in positions]
+    # A summary is optional in a CV; a profile's own list of headings is required whole.
+    missing = [h for h in headings if h not in positions and not (default and h == "Summary")]
     if missing:
         report["problems"].append("headings not found as their own line: " + ", ".join(missing))
-    if [p for _, p in positions] != sorted(p for _, p in positions):
+    order = sorted(positions, key=positions.get)
+    accepted = [report["headings"]]
+    if default and "Education" in positions:
+        # Someone starting out puts education before the skills.
+        early = [h for h in report["headings"] if h != "Education"]
+        early.insert(1 if "Summary" in early else 0, "Education")
+        accepted.append(early)
+    if order not in accepted:
         report["problems"].append("headings come out of order")
+    report["headings"] = order
     broken = len(re.findall(r"[�]|\(cid:\d+\)", text))
     if broken:
         report["problems"].append(f"{broken} unreadable glyphs (font without a text map)")

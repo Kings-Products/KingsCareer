@@ -86,19 +86,35 @@ profile's site notes for that specific site.
 ## 2b. Tailored CV — when the profile asks for one
 
 Only when `rules.md` → Applications says an application sends a CV tailored to the posting, and its index
-names the **CV match command** and the **tailored CV build**. Save the posting's text to a file
-first (`OUT/posting.txt`).
+names the **CV match command** and either the **tailored CV build** or the **CV texts**. Save the posting's text to a
+file first (`OUT/posting.txt`).
+
+**Which builder.** A build command named in the index is used as it is, with its own source. No command but **CV
+texts** → the plugin's [`scripts/cv_build.py`](scripts/cv_build.py):
+
+- `BUILD` = `python3 -I <plugin>/skills/ats-apply/scripts/cv_build.py --from <md> --lang <lang> --out <out>`, plus
+  the index's **CV build options** (a relative path in them is read from the profile folder: pass it absolute).
+- The master CV source is the texts file. Texts in Notion (`notion: <page id>`): build the base CV with
+  `--page <page id> --out OUT/base` in place of `--from`; it saves the page as `OUT/base/cv-page.md`, the source.
+- The base CV is the one built from the unedited texts into `OUT/base` with the same options, so the two reports
+  compare the same template.
+- Exit code 3 or 4 → no PDF, only the HTML: hand it to the user to save as PDF, and don't attach anything else
+  in its place.
+
+Only the copy in `OUT` is ever edited; the texts themselves never change.
 
 1. **Base report.** Run the match command on the base CV in the posting's language →
    `OUT/match-base.md`. This is the guide, not a verdict.
 2. **Tailor.** `cv-tailor` (Sonnet) with `POSTING`, `MASTER` (a fresh copy of the master CV source
-   in `OUT`), `FACTS`, `RULES` (the profile's tailored-CV rule, verbatim), `REPORT`, `BUILD`,
+   or CV texts in `OUT`), `FACTS`, `RULES` (the profile's tailored-CV rule, verbatim), `REPORT`, `BUILD`,
    `MATCH`, `OUT`, `LANG`. It builds the PDF and runs the match again.
 3. **Review.** `cv-match-reviewer` (Haiku) with `POSTING`, `FACTS`, `CV` (the edited copy),
    `BEFORE`, `AFTER`, `OUT/review.json`. Verdict `another-round` → `cv-tailor` once more with
    `FEEDBACK` = its `add` items, then the match again; never a third round.
 4. The reviewer's `gap` terms go to the application's gaps (honest-gap sentence, the record's
    gaps field) — never into the CV.
+5. **Parser check.** A CV the plugin built is also matched with `--ats` on its PDF; a problem listed under
+   `## ATS` is shown to the user with the report.
 
 Build the tailored PDF inside a folder shared with the session (see the generic playbook, "Files"): the
 browser's `file_upload` refuses any other path.
