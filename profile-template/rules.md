@@ -43,6 +43,15 @@ Terms are comma-separated whole words, case-insensitive.
 | Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter` |
 | Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native` |
 | Check-the-description terms (optional: a title with one and no target, other-stack or excluded term is kept only if its description names a target term; needs Target terms) | e.g. `mobile` (a registered-nurse search aiming at intensive care would use `nurse`) |
+| Check-the-description limit (optional: marked postings the scripts read per run, the rest wait for the next; empty → all) | e.g. `200` |
+
+With **Check-the-description terms**:
+
+- A profile that isn't about software development needs `Development roles only` = `no`: with `yes`, the default, a
+  marked title also needs a development word besides the check word, and the others are dropped (listed in the run's
+  `scripts/check-dropped-titles.tsv`).
+- The sweep searches those words after your main terms. A large board is searched by one term only.
+- Adding or changing the row calls for deleting the `not-target` rows of `rejected.md`, as a change of Target terms does.
 | Ambiguous terms (an upper-case term that counts only with one of these words) | e.g. `SWIFT: ios, iphone, mobile, app` |
 | Development roles only (`yes` applies the built-in role-word checks, the default once Target terms is set; `no` skips them) | e.g. `yes` |
 | Summary language (the cards' overview and restriction lines) | e.g. `English` |

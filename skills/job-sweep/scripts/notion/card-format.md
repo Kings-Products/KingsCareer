@@ -87,7 +87,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   grouped by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
   `previous`; a `merge` into an earlier page is turned into that by the create script.
 - `check_description`: `true` on a card kept only by a "Check-the-description term", until its text is judged
-  (`target_rule.py check`, the `posting-briefer` agent); `false` once judged.
+  (`target_rule.py check`, the `posting-briefer` agent); `false` once judged. A card still `true` is never recorded.
+  `origin_read` and `unread_link` are the check's own notes: the link whose text it read, or failed to read.
 - `to_decide`: one line with the doubt the scripts leave to the user.
 - `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
   "Republished from: <mention of that page>". `fold_cards.py` fills it for an aggregator card whose role

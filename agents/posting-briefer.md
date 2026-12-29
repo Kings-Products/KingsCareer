@@ -142,9 +142,9 @@ Close the tabs you opened, the ones your clicks opened included (compare with th
 
 The card has `check_description`: `true` and you wrote `apply` = `"ok"` in step 7 → the title alone does not say this
 role is wanted. Run `python3 -I CHECK check "<CARD_FILE>"`; it edits the card itself. Only when it prints `both:`
-(the text names a wanted term and an excluded one) you decide from the text: the wanted one is a real requirement of
-the job → set `check_description` = `false`; it is only mentioned in passing → also set `verdict` = `"skip"` and
-`reason` = `"not-target"`; you cannot tell → leave the card as it is.
+or `unsure:` you decide from the text: a wanted term is a real requirement of the job → set `check_description` =
+`false`; the job doesn't ask for it, or only mentions it in passing → also set `verdict` = `"skip"` and `reason` =
+`"not-target"`; you cannot tell → leave the card as it is.
 
 Answer only:
 

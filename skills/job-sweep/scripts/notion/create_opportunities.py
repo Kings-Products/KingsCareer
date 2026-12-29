@@ -23,7 +23,8 @@ For each card in <run dir>/cards/*.json (format: card-format.md):
                     "Republished from: <mention of that page>".
 Cards already carrying `created` are skipped, so a second run never duplicates. A "new" card with no company is held
 back (`held: "no company"`: back to the `sweep-verifier` agent, which names it), printed as HOLD and listed in
-<run>/held.tsv. One whose link, which a later step may have swapped for the original posting, is already a page is
+<run>/held.tsv; so is one still marked `check_description` (`held: "description not checked"`: `target_rule.py
+check <run> --final` first). One whose link, which a later step may have swapped for the original posting, is already a page is
 handled as "same-origin". Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.
 """
@@ -345,6 +346,8 @@ def main():
             refused_log.write(f"{os.path.basename(path)}\t{card['title']}\t{card.get('link') or ''}\t{why}\n")
             continue
         reason = "no company" if card["verdict"] == "new" and not (card.get("empresa") or "").strip() else None
+        if not item and card.get("check_description") is True:
+            reason = "description not checked"
         if reason:
             held += 1
             card["held"] = reason

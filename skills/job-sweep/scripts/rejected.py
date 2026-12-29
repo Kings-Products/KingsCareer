@@ -149,6 +149,8 @@ def skipped_cards(run):
         else:
             continue
         links = [u for u in [card.get("link") or "", *(card.get("via") or [])] if u]
+        if by_rule is False and "check_description" in card:
+            links += [c["link"] for c in card.get("copies") or [] if c.get("link")]
         yield file, [(reason, link, card.get("title"), card.get("source")) for link in links or [""]]
 
 

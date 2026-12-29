@@ -32,16 +32,17 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 | 1 | Index of the pipeline | `scripts/notion/vagas_index.py` | `notion` pipeline | `vagas-index.tsv` in the profile folder |
 | 2 | Scripted sources | `scripts/sources_run.py run` (a Notion sources database: `scripts/notion/sources.py run`), then `scripts/notion/script_cards.py <run>` | the index's **Scripted sources** | `scripts/script-results.json`, cards, `known-by-link.tsv`, `scripts/no-text.tsv` |
 | 3 | Sweep | `source-sweeper` agents, in parallel (groups and waves: SKILL §3) | | cards; per group `.sources.json`, then `.done` |
-| 4 | Re-route | one more browser sweeper | | cards for the sources and links a sweeper without the browser could not read |
+| 4 | Re-route | one more browser sweeper | | cards for the sources and links a sweeper without the browser could not read, the check-the-description links of `scripts/no-text.tsv` included |
 | 4a | Held roles | `scripts/notion/carry_held.py <run>` | `notion` pipeline | cards the previous run held or failed to record, back in `cards/`; `carried.done` |
 | 4b | Origin | `scripts/origin.py run <run> --cache <profile>/origin-cache.json --paused <sites the profile paused>` | | each card's `origin`; `link` = the page where one applies, `via` = the aggregator's link |
 | 5 | Candidates | `scripts/notion/sweep_candidates.py <run>` | `notion` pipeline | each card's `candidates`; same-link cards deleted and listed in `known-by-link.tsv`, or kept as `same-origin` when the page has something to learn from them |
 | 6 | Mode and level | `scripts/notion/mode_level.py <run>` | | `modelo`, `senioridade` when the text states them; the rest in `hint` |
 | 7 | Fold and refine | `scripts/notion/fold_cards.py <run>`, then `refine_cards.py <run>` | cards with `"aggregator": true` | folded copies, `cards-known/`, `cards-not-target/`, `cards-suspect/` |
+| 7b | Titles decided by their description, first pass | `scripts/target_rule.py check <run>`, in the background (only with **Check-the-description terms**) | cards still `check_description: true` | the certain ones resolved: kept, or `verdict: "skip"` (`not-target`); `scripts/check-dropped-titles.tsv` |
 | 8 | Verify by text | [`sweep-verifier`](../../agents/sweep-verifier.md) | every card that has `candidates` | `verdict`, `merge_into`, `reason`, `previous`, the employer named; `verify/<list>.done` |
 | 9 | Origin and briefing | [`posting-briefer`](../../agents/posting-briefer.md), one card each: cards with `origin.status` = `agent` open the browser (up to 4 at a time, each in its own tab), the others don't (many at once) | every `new` card | `apply`; `link` and `via` when it found the origin; the "enriched" fields. `verdict` = `same-origin` when that origin is already recorded |
-| 9b | Titles decided by their description | `scripts/target_rule.py check <run> --final` (only with **Check-the-description terms**) | cards still `check_description: true` | the mark resolved: kept, `verdict: "skip"` (`not-target`) or `to_decide`; the count for the report |
-| 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; `created` in each card; `held.tsv`, `not-recorded.tsv` |
+| 9b | Titles decided by their description, last pass | `scripts/target_rule.py check <run> --final` (only with **Check-the-description terms**) | cards still `check_description: true` | the mark resolved: kept, `verdict: "skip"` (`not-target`) or `to_decide`; the count for the report |
+| 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; `created` in each card; `held.tsv` (a card still `check_description: true` included), `not-recorded.tsv` |
 | 10b | File the rejected | `scripts/rejected.py collect <run>` | any pipeline | rows in the profile's `rejected.md`; `cards-rejected/` |
 | 11 | Report, record, hand off | the session | | SKILL §5 and §6 |
 | 12 | Source leads | `skills/source-check/scripts/company_leads.py <run>/cards` | a **Source queue** and **Check new sources after a sweep** `on` | a lead per new employer in the queue (SKILL §7) |
@@ -53,12 +54,13 @@ pipeline the same order holds with what the format has:
 |---|---|
 | 1 | None: `pipeline.md` is read directly |
 | 2 | The runner's `--known <pipeline file>` leaves out links already in the pipeline; `scripts/mode_level.py` and `scripts/target_rule.py filter` run on `script-results.json` (SKILL §2b). The session writes the matches as cards in the same shape, `check_description` included |
-| 5 | `scripts/known_links.py` per link; the session looks up each remaining card's company and role in the Opportunities and Applications tables and writes the matches in `candidates`. With marked cards, then `scripts/target_rule.py check <run>`: the ones with no target term are dropped before any agent |
+| 5 | `scripts/known_links.py` per link; the session looks up each remaining card's company and role in the Opportunities and Applications tables and writes the matches in `candidates` |
 | 6, 7 | `mode_level.py` and `fold_cards.py` are Notion scripts: the verifier and the analyst fill the mode and level, and merge copies |
+| 7b | The same `target_rule.py check <run>` |
 | 8 | Same agent, same rules, compared with the pipeline's rows |
 | 9 | Same agent, with `scripts/known_links.py` as its `KNOWN`; there is no page to write. A `same-origin` card updates its row's status when the job had closed |
 | 9b | The same `target_rule.py check <run> --final` |
-| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5); the session then sets `created` on the card |
+| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5), never for a card still `check_description: true`; the session then sets `created` on the card |
 | 10b | The same `rejected.py collect <run>` |
 
 ## Duplicates
@@ -85,7 +87,8 @@ page, a board's list) is never filed.
 
 It is markdown with every pipeline format, Notion included: it is the sweep's memory, not a list anyone works
 through. Who wants it in a database copies it there; the scripts read the file. Deleting a row has its posting
-judged again, and a change of **Target terms** calls for deleting the `not-target` rows.
+judged again, and a change of **Target terms**, or adding or changing **Check-the-description terms**, calls for deleting
+the `not-target` rows.
 
 ## Checkpoints and resume
 
@@ -109,8 +112,8 @@ A resumed run:
 1. Reads `since.txt`; every date it writes (report, triage, last run) is the **run's** date, not today's.
 2. Finds the earliest step whose marks are missing and goes on from there, keeping what is on disk:
    steps 0 to 2, 4a, 4b and 5 to 7 are cheap and safe to run again; 3 launches sweepers only for groups with no
-   `.done`; 8 verifiers only for lists with no `.done`; 9 briefers only for `new` cards without
-   `apply`; 10 and 10b run again.
+   `.done`; 7b runs again; 8 verifiers only for lists with no `.done`; 9 briefers only for `new` cards without
+   `apply`; 9b, 10 and 10b run again.
 3. Builds the sources' last-run update from **every** `groups/*.sources.json` of both parts: a source
    whose group left no such file was not read and gets no date.
 
