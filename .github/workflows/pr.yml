@@ -23,6 +23,8 @@ jobs:
       pull-requests: read
     uses: Kings-Platform/KingsActions/.github/workflows/plugin-pipeline.yml@v2
     with:
+      # Only a merge into these branches makes a version: a PR into any other needs no type.
+      pr-title-version-branches: main
       audit-min-severity: low
       python-lint: true
       eval: true
