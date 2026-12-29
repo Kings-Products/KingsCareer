@@ -37,6 +37,12 @@ Read by the Notion scripts (`skills/job-sweep/scripts/target_rule.py`) to filter
 A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.
 Terms are comma-separated whole words, case-insensitive. They fit any profession: the examples show a software one and,
 after it, another.
+After a change of the terms, of Role focus, the specialties to skip, the industries to skip, the work mode, the
+countries that require a permit or seniority above, of the Target rule, the search terms or the text of Search
+(`sources.md`) or of the Target roles (the index), the next sweep looks back the Freshness window and
+the postings dropped as `not-target` are judged again (not for the search terms alone); there is nothing to delete.
+Except when you change it while updating the plugin, before the new version's first sweep: then delete the
+`not-target` rows of `rejected.md` and ask for a sweep of the last 60 days (or your Freshness).
 
 | Script setting | Value |
 |---|---|
@@ -58,7 +64,6 @@ With **Check-the-description terms**:
 - A word used in other jobs too (`mobile`: "Mobile Crane Operator") brings them in to be read. Put what tells them
   apart in **Excluded title words** (`crane`, `mechanic`); the run keeps a list of what that drops.
 - The sweep searches those words after your main terms. A large board is searched by one term only.
-- Adding or changing the row calls for deleting the `not-target` rows of `rejected.md`, as a change of Target terms does.
 
 ## Outreach
 

@@ -1,7 +1,7 @@
 Daily job sweep — a scheduled run with no human present. Invoke the `kings-career:job-sweep` skill and follow it, with these settings:
 
 - PROFILE: the career profile at `CAREER_PROFILE` (default `~/.kings-ai/career/`). Read its index, `rules.md` and the sources page first; every rule comes from there.
-- SINCE: the end of the previous run (the newest report in the profile's sweep reports folder, when it has one) minus 2 hours; 24 hours before now when there is none. The goal is postings that appeared since the previous run.
+- SINCE: the end of the previous run (the newest report in the profile's sweep reports folder, when it has one) minus 2 hours; 24 hours before now when there is none. The goal is postings that appeared since the previous run. Then make the RUN folder, pass it through `target_rule.py since <run> <that>` (step 2 of the skill) and use what it prints; after the report, `target_rule.py swept <run>` as step 5 says.
 - LINKEDIN PAUSE: first `python3 -I <plugin>/lib/linkedin_pause.py status`. `paused` → no LinkedIn source runs in this run, by script or agent, and the report lists them as paused (a script source the runner marks `paused` counts too). A LinkedIn warning during the run writes the pause (`linkedin_pause.py write "<what LinkedIn showed>"`) and stops the LinkedIn sources.
 - EXTRA LINKS: when the index names an Extra links file, the links above its `# done` line are postings the user wants in this run: the skill's step 2a.
 - SOURCES: every source the sources page marks active (or, without an activation column, every source due today). Skip the inactive ones without mentioning them. A profile with a Sources pull runs it first.

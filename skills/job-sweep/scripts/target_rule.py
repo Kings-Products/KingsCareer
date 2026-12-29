@@ -31,10 +31,25 @@ excluded or other-stack one, an ambiguous term without its companion, a snippet,
 origin's, no text. With `--final` (before the card is recorded) such a card gets `to_decide`, the doubt in one
 line, for the user. What it drops is listed in `<run>/scripts/check-dropped-titles.tsv`. Python 3.9+, standard
 library only.
+
+A new search has to look back, and forget what the old one dropped:
+
+  target_rule.py since <run dir> <date of the last run> [linkedin]   the window of a run that starts now
+  target_rule.py swept <run dir> [linkedin]                          that run read every source due
+
+The search is the targeting: the rows above, `rules.md` → Role focus, Specialties (or Stacks) to skip and Seniority
+mismatch, the Target rule of `sources.md` and the Target roles of the index; for the window, the search terms
+(`sources.md`) too. Work mode, Industries to skip, the countries that require a permit and the prose of `sources.md`
+→ Search count as targeting. `since` saves it in `<run dir>/search.json`: a run finishes for that search, and files
+no `not-target` posting once the targeting was edited meanwhile. `since` prints the date it got; after a change of the search, and until `swept`
+is told a run finished with it, today minus the Freshness (one line on stderr says so). The evening LinkedIn sweep
+passes `linkedin`: each sweep looks back once. The state is `search-state.json` in the profile folder;
+`rejected.py` reads it too.
 """
 import concurrent.futures
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -43,7 +58,8 @@ import sys
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "notion"))
-from career_profile import profile_dir  # noqa: E402
+from career_profile import profile_dir, schema  # noqa: E402
+from career_profile_path import profile_index  # noqa: E402
 from origin import HIRING  # noqa: E402
 import rejected  # noqa: E402
 
@@ -61,7 +77,13 @@ DEFAULT_ALIASES = {"USA": "United States", "US": "United States", "U.S.": "Unite
                    "Great Britain": "United Kingdom"}
 LABELS = {"target terms": "include", "other-stack terms": "other", "excluded terms": "exclude",
           "ambiguous terms": "ambiguous", "excluded title words": "exclude_title", "summary language": "language",
-          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check"}
+          "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check",
+          "search terms": "search", "terms for large boards": "board_terms",
+          # Prose an agent judges by: no script filters with it, but a change of it is a new search.
+          "role focus": "focus", "stacks to skip": "skip", "specialties to skip": "skip",
+          "seniority mismatch": "seniority", "target rule": "rule", "target roles": "roles",
+          "work mode": "mode", "industries to skip": "industries",
+          "countries that require a local permit you don't have": "permit"}
 
 
 def term_rx(term, flags=re.I):
@@ -210,6 +232,125 @@ def load():
     return Target(rows)
 
 
+def _digest(*groups):
+    """The same for any order, case, backticks or spacing of the terms."""
+    def clean(term):
+        return " ".join(re.split(r"[\s-]+", term.replace("`", "").lower())).strip()
+    text = json.dumps([sorted({clean(t) for t in group}) for group in groups])
+    return hashlib.sha1(text.encode()).hexdigest()[:8]
+
+
+def search_text():
+    """The prose of `sources.md` → Search: a Notion database's description, mirrored there, says the terms and the
+    target rule in sentences. Table rows are read by their labels."""
+    try:
+        with open(os.path.join(profile_dir(), "sources.md"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return ""
+    heading = re.escape(schema("sources").text("search"))
+    found = re.search(rf"^## +{heading} *$(.*?)(?=^## |\Z)", text, re.I | re.M | re.S)
+    return " ".join(line for line in found.group(1).splitlines() if not line.lstrip().startswith("|")) if found else ""
+
+
+def fingerprint():
+    """Everything that decides what is on target: the scripts' rows and the prose the agents reject by."""
+    rows = read_rows(os.path.join(profile_dir(), "rules.md"))
+    target = Target(rows)
+    prose = [*(rows.get(key) for key in ("focus", "skip", "seniority", "mode", "industries", "permit")), search_text(),
+             read_rows(os.path.join(profile_dir(), "sources.md")).get("rule"), read_rows(profile_index()).get("roles")]
+    return _digest(target.include, target.other, target.exclude, target.exclude_title, target.check,
+                   [f"{term}: {word}" for term, words in target.ambiguous.items() for word in words or [""]],
+                   # A dash alone is an empty cell here too.
+                   *([text if text and re.search(r"\w", text) else ""] for text in prose))
+
+
+def window_fingerprint():
+    """The targeting and the words the sources are searched with."""
+    rows = read_rows(os.path.join(profile_dir(), "sources.md"))
+    return _digest([fingerprint()], _terms(rows.get("search")), _terms(rows.get("board_terms")))
+
+
+def save_json(path, data):
+    try:
+        with open(f"{path}.{os.getpid()}.tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        os.replace(f.name, path)
+    except OSError as error:
+        print(f"warning: could not write {path} ({error})", file=sys.stderr)
+
+
+def state_path():
+    return os.path.join(profile_dir(), "search-state.json")
+
+
+def search_state():
+    """`rows` and `window`: the fingerprints found the first time, so that an upgrade by itself changes nothing.
+    `swept`: the window fingerprint of each sweep's latest finished run."""
+    path = state_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        if isinstance(state["rows"], str) and isinstance(state["window"], str) and isinstance(state["swept"], dict):
+            return state
+        problem = "a value of the wrong type"
+    except FileNotFoundError:
+        state = {"rows": fingerprint(), "window": window_fingerprint(), "swept": {}}
+        save_json(path, state)
+        return state
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        problem = repr(error)
+    print(f"warning: {path} is unusable ({problem}); the search counts as changed", file=sys.stderr)
+    # Empty matches no search: the next run looks back, and rows with no mark stop counting.
+    state = {"rows": "", "window": "", "swept": {}}
+    save_json(path, state)
+    return state
+
+
+def run_search(run):
+    """The search `since` saved in the run folder; None without one."""
+    try:
+        with open(os.path.join(run, "search.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+        if isinstance(saved["rows"], str) and isinstance(saved["window"], str):
+            return saved
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
+def since(run, last_run, sweep="daily"):
+    state = search_state()
+    search = run_search(run)
+    # A resumed run keeps the search it started with. A finished one in the same folder is over: this is another.
+    if not search or search.get("finished"):
+        search = {"rows": fingerprint(), "window": window_fingerprint()}
+        os.makedirs(run, exist_ok=True)
+        save_json(os.path.join(run, "search.json"), search)
+    if state["swept"].get(sweep, state["window"]) == search["window"]:
+        return last_run
+    # Forget the finished search: going back to it before this one finishes has to look back too.
+    state["swept"][sweep] = ""
+    save_json(state_path(), state)
+    days_back = load().max_age
+    back = (datetime.date.today() - datetime.timedelta(days=days_back)).isoformat()
+    start = last_run if last_run[:10] < back else back
+    print(f"the search changed since the last finished sweep: every source is due, read since {start} "
+          f"(Freshness: {days_back} days)", file=sys.stderr)
+    return start
+
+
+def swept(run, sweep="daily"):
+    search = run_search(run)
+    if not search:
+        print(f"warning: no search.json in {run}; the sweep is not marked as finished", file=sys.stderr)
+        return
+    state = search_state()
+    state["swept"][sweep] = search["window"]
+    save_json(state_path(), state)
+    save_json(os.path.join(run, "search.json"), {**search, "finished": True})
+
+
 def has_removed_row(path):
     """The row that turned on a built-in list of titles, in a profile written for an earlier version."""
     try:
@@ -345,7 +486,7 @@ def settle(run, file, target, final, link=None, text=""):
         log_dropped(run, [(card.get("link"), card.get("source"), card.get("title"), "no target term")])
         # Out of cards/ at once, so no later step can give it another verdict.
         if os.path.basename(os.path.dirname(os.path.abspath(file))) == "cards":
-            rejected.record(rejected.card_entries(card, "not-target"), rejected.run_date(run))
+            rejected.record(rejected.card_entries(card, "not-target"), rejected.run_date(run), run)
             os.makedirs(os.path.join(run, "cards-rejected"), exist_ok=True)
             os.replace(file, os.path.join(run, "cards-rejected", os.path.basename(file)))
     return found
@@ -382,6 +523,12 @@ def check(path, target, final):
 
 
 def main(argv):
+    if argv[:1] == ["since"] and len(argv) in (3, 4) and re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", argv[2]):
+        print(since(*argv[1:]))
+        return 0
+    if argv[:1] == ["swept"] and len(argv) in (2, 3):
+        swept(*argv[1:])
+        return 0
     if len(argv) < 2 or argv[0] not in ("filter", "check"):
         print(__doc__)
         return 2
