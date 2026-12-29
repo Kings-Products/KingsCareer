@@ -86,11 +86,18 @@ means "I don't have this", and the skill takes the path the row describes for it
 
 ## What runs after a sweep
 
-Each part is `off` until you turn it `on`.
+Each part is `off` until you turn it `on`. Your scheduler runs
+the plugin's `lib/after_sweep.py` when a job ends, and it starts the next ones: the setup is in the
+plugin's `schedules/README.md` → *The chain after a sweep*.
 
 | Setting | Value |
 |---|---|
-| Check new sources after a sweep (the employers of the postings found go to the Source queue as leads, for `source-check` to validate; needs a Source queue) | `off` |
+| Repair the source scripts after a sweep (`source-check`, when the Repair queue has files) | `off` |
+| Apply to the roles that fit after a sweep (`job-apply`, when the Application queue has roles) | `off` |
+| Check new sources after a sweep (the employers of the postings found go to the Source queue as leads, and `source-check` validates them after the last sweep; needs a Source queue) | `off` |
+| Job start command (starts a scheduled job by name, `{job}` replaced, run without a shell; `none` → the chain only says what would start) | `none` (e.g. `kings schedule trigger {job}`) |
+| Last sweep of the day (the job after which new sources are checked; `none` → every sweep) | `none` (e.g. `job-sweep-linkedin`) |
+| Repair scripts after these sweeps (job names, comma separated; `none` → every sweep) | `none` (e.g. `job-sweep`) |
 
 ## How the plugin uses this profile
 
