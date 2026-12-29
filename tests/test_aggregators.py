@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 from io import StringIO
 from pathlib import Path
 from unittest import mock
@@ -366,6 +367,11 @@ def xml_page(rows):
     return ("<nhsJobs>%s<totalPages>1</totalPages></nhsJobs>" % ads).encode()
 
 
+def asked(call):
+    """The query of a request's address."""
+    return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(call.args[0]).query))
+
+
 class NewBoards(unittest.TestCase):
     """The answer of each site as bytes, so what a script asks and how it reads are both seen."""
     ANSWERS = {
@@ -422,14 +428,13 @@ class NewBoards(unittest.TestCase):
 
     def test_workable_asks_a_full_search_again_by_work_arrangement(self):
         module, row = load("workable"), ROWS["workable"]
-        result = self.run_script(module, table(1200, row(5, 1)), table(0), table(31, row(5, 2)), table(1, row(5, 3)),
+        result = self.run_script(module, table(1200, row(5, 1)), table(0), table(30, row(5, 2)), table(1, row(5, 3)),
                                  since="2026-12-01")
-        self.assertEqual([c.args[0].split("workplace=")[1:] for c in self.asked],
-                         [[], ["on_site"], ["hybrid"], ["remote"]])
+        self.assertEqual([asked(c).get("workplace") for c in self.asked], [None, "on_site", "hybrid", "remote"])
         self.assertNotIn("incomplete", result)
         self.assertIn("day_range=", self.asked[0].args[0])
         self.assertEqual(len(result["jobs"]), 3)
-        self.assertIn("1 searches had more", result["capped"])
+        self.assertNotIn("capped", result)
 
     def test_workable_keeps_a_title_with_a_bar_and_refuses_an_answer_without_a_count(self):
         module = load("workable")
@@ -476,6 +481,97 @@ class NewBoards(unittest.TestCase):
         rows = [ROWS["neobankbeat"](8, 1), ROWS["neobankbeat"](1, 2)]
         result = self.run_script(load("neobankbeat"), self.ANSWERS["neobankbeat"](rows), since="2026-12-10")
         self.assertEqual([(j["date"], j["posted"]) for j in result["jobs"]], [(None, "2026-12-08")])
+
+
+class Options(NewBoards):
+    """What a source's line can ask of its script (`country=BR,US`)."""
+    test_every_script_is_read_from_its_own_answer = test_one_encoded_search_per_term = None
+    test_the_searched_ones_need_terms = test_eures_sends_the_window_as_the_portals_period = None
+    test_workable_asks_a_full_search_again_by_work_arrangement = None
+    test_workable_keeps_a_title_with_a_bar_and_refuses_an_answer_without_a_count = None
+    test_whatjobs_searches_each_country_and_says_when_an_answer_is_full = None
+    test_jobicy_follows_the_cursor_and_walks_to_it_again_on_a_resumed_run = None
+    test_remoteok_says_so_only_when_the_window_reaches_past_the_feed = None
+    test_neobankbeat_keeps_a_job_that_waited_for_the_weekly_refresh = None
+
+    def test_the_line_gives_each_script_the_countries_it_declares(self):
+        for line, expected in (("aggregator whatjobs country=br,US", "BR,US"), ("aggregator eures country=DE", "DE"),
+                               ("aggregator workable country=NZ,NZ", "NZ")):
+            with self.subTest(line):
+                self.assertEqual(sr.aggregator_reads(line)[0][1], {"KINGS_COUNTRY": expected})
+                self.assertTrue(sr.own_reader(line))
+        self.assertEqual(sr.aggregator_reads("aggregator whatjobs"), [("whatjobs", {})])
+
+    def test_anything_else_on_the_line_is_an_error(self):
+        for line, why in (("aggregator whatjobs city=Recife", "unknown option"),
+                          ("aggregator whatjobs country=XX", "does not take 'XX'"),
+                          ("aggregator eures country=US", "does not take 'US'"),
+                          ("aggregator workable country=Brazil", "does not take 'BRAZIL'"),
+                          ("aggregator whatjobs country=", "does not take ''"),
+                          ("aggregator whatjobs country=BR country=US", "repeated option"),
+                          ("aggregator whatjobs country=BR;rm", "does not take"),
+                          ("aggregator whatjobs --country=BR", "unknown option"),
+                          ("aggregator remoteok country=BR", "it takes no option")):
+            with self.subTest(line), self.assertRaisesRegex(sr.UnknownAggregator, why):
+                sr.aggregator_reads(line)
+
+    def test_a_setting_comes_from_the_line_and_never_from_the_runners_environment(self):
+        done = mock.Mock(stdout='{"total": null, "jobs": []}')
+        with mock.patch.object(sr.subprocess, "run", return_value=done) as run:
+            sr.run_code("aggregator whatjobs country=BR\naggregator eures", ".", {"KINGS_COUNTRY": "US"})
+        self.assertEqual([c.kwargs["env"].get("KINGS_COUNTRY") for c in run.call_args_list], ["BR", None])
+
+    def test_whatjobs_reads_a_chosen_country_term_by_term_and_deeper(self):
+        module = load("whatjobs")
+        row = ROWS["whatjobs"]
+        old, new = [row(1, n) for n in range(10)], [row(20, n + 10) for n in range(3)]
+        answer = self.ANSWERS["whatjobs"]
+        result = self.run_script(module, answer([]), answer(old), answer(old), answer(new), since="2026-12-10",
+                                 KINGS_COUNTRY="GB")
+        sent = [json.loads(c.args[3])["params"] for c in self.asked]
+        self.assertEqual([p["name"] for p in sent], ["search_latest_jobs"] + ["search_jobs"] * 3)
+        self.assertEqual([p["arguments"].get("chunk_number") for p in sent], [None, 1, 2, 3])
+        self.assertNotIn("incomplete", result)
+        self.assertEqual(sent[0]["arguments"]["market"], "uk")
+        # Two old pages in a row don't end a ranked search.
+        self.assertEqual(len(result["jobs"]), 3)
+        self.assertNotIn("capped", result)
+
+    def test_whatjobs_past_its_depth_is_capped(self):
+        module = load("whatjobs")
+        module.DEPTH = 2
+        full = self.ANSWERS["whatjobs"]([ROWS["whatjobs"](20, n) for n in range(10)])
+        result = self.run_script(module, full, full, full, KINGS_COUNTRY="BR")
+        self.assertIn("more than 2 pages", result["capped"])
+        self.assertNotIn("incomplete", result)
+
+    def test_eures_searches_titles_in_the_chosen_countries_and_is_capped_past_its_limits(self):
+        module = load("eures")
+        body = json.loads(module.build("nurse", 1, "", ["DE", "GR"]))
+        self.assertEqual((body["locationCodes"], body["keywords"][0]["specificSearchCode"]), (["de", "el"], "TITLE"))
+        self.assertNotIn("locationCodes", json.loads(module.build("nurse", 1, "")))
+        module.MAX_REQUESTS = 1
+        full = json.dumps({"jvs": [ROWS["eures"](20, 1)], "numberRecords": 900}).encode()
+        result = self.run_script(module, full)
+        self.assertIn("request limit", result["capped"])
+        self.assertNotIn("incomplete", result)
+
+    def test_workable_splits_a_full_arrangement_by_employment_type_in_each_country(self):
+        row = ROWS["workable"]
+        answers = [table(99, row(5, 1)), table(40, row(5, 2))] + [table(1, row(5, n)) for n in range(3, 9)]
+        result = self.run_script(load("workable"), *answers, KINGS_COUNTRY="BR")
+        queries = [asked(c) for c in self.asked]
+        self.assertEqual({q["location"] for q in queries}, {"BR"})
+        self.assertEqual([q.get("employment_type") for q in queries],
+                         [None, None, "Full-time", "Part-time", "Contract", "Temporary", None, None])
+        self.assertEqual((len(result["jobs"]), "capped" in result), (8, False))
+
+    def test_workable_out_of_requests_keeps_what_it_has_and_says_capped(self):
+        module = load("workable")
+        module.MAX_SEARCHES = 1
+        result = self.run_script(module, table(99, ROWS["workable"](5, 1)))
+        self.assertEqual(len(result["jobs"]), 1)
+        self.assertIn("capped", result)
 
 
 class Answer:
@@ -599,7 +695,7 @@ class AggregatorLine(unittest.TestCase):
         self.assertEqual(sr.time_limit("aggregator echo"), 333)
 
     def test_an_unknown_slug_or_a_path_is_an_error_and_runs_nothing(self):
-        for line in ("aggregator _helper", "aggregator nowhere", "aggregator ../echo", "aggregator echo extra", "aggregator"):
+        for line in ("aggregator _helper", "aggregator nowhere", "aggregator ../echo", "aggregator"):
             with self.subTest(line):
                 with self.assertRaises(sr.UnknownAggregator):
                     sr.aggregators(line)

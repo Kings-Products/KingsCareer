@@ -2,7 +2,9 @@
 # markdown search the site publishes for programs: https://jobs.workable.com/llms.txt and /jobs.md
 # Terms (https://jobs.workable.com/terms, "Prohibitions on use"): nothing about automated reading.
 # One search per term of KINGS_TERMS, posted since KINGS_SINCE. A search returns 30 jobs at most and has no pages, so a
-# fuller one is asked again once per work arrangement.
+# fuller one is split by work arrangement, and a still fuller arrangement by employment type. With `country=` on the
+# line, the same in each of those countries.
+# option country: ISO
 # timeout: 600
 import datetime
 import os
@@ -18,8 +20,10 @@ API = "https://jobs.workable.com/jobs.md"
 GAP = 4.0             # about 25 quick requests were answered with a 429
 CAP = 30              # jobs in one answer
 WORKPLACES = ("on_site", "hybrid", "remote")
-MAX_TERMS = 30        # up to 4 requests each
+TYPES = ("Full-time", "Part-time", "Contract", "Temporary")
+MAX_SEARCHES = 120    # requests of a run
 cut = set()           # the searches that still had more than an answer holds
+sent = []             # one entry per request
 
 
 def days_of(since):
@@ -27,12 +31,10 @@ def days_of(since):
     return max(1, (datetime.date.today() - datetime.date.fromisoformat(since)).days + 1) if since else None
 
 
-def build(term, since, workplace=None):
-    query = {"query": term}
+def build(term, since, narrow):
+    query = dict({"query": term}, **narrow)
     if since:
         query["day_range"] = days_of(since)
-    if workplace:
-        query["workplace"] = workplace
     return API + "?" + urllib.parse.urlencode(query)
 
 
@@ -58,26 +60,51 @@ def convert(row):
             "date": None}     # the search filters by date and does not print it
 
 
-def ask(term, since, deadline, workplace=None):
-    return parse(common.get(build(term, since, workplace), deadline).decode("utf-8", "replace"))
+def ask(term, deadline, narrow):
+    if len(sent) >= MAX_SEARCHES:
+        raise common.OutOfTime("request limit")
+    if sent:
+        time.sleep(GAP)
+    sent.append(narrow)
+    return parse(common.get(build(term, common.since_of_run(), narrow), deadline).decode("utf-8", "replace"))
 
 
-def page_of(term, page, deadline):
-    """(rows, whether another page may follow): the whole of what the site gives for one term, so never another."""
-    since = common.since_of_run()
-    count, rows = ask(term, since, deadline)
-    if count > CAP:
+def split(term, deadline, narrow, rows):
+    """Adds to `rows` what the search narrowed by `narrow` gives, narrowing it further while it holds too many."""
+    count, found = ask(term, deadline, narrow)
+    rows += found
+    if count <= CAP:
+        return
+    if "workplace" not in narrow:
         for workplace in WORKPLACES:
-            time.sleep(GAP)
-            found, more_rows = ask(term, since, deadline, workplace)
-            rows += more_rows
-            if found > CAP:
-                cut.add("%s/%s" % (term, workplace))
+            split(term, deadline, dict(narrow, workplace=workplace), rows)
+    elif "employment_type" not in narrow:
+        for kind in TYPES:
+            split(term, deadline, dict(narrow, employment_type=kind), rows)
+    else:
+        cut.add("/".join([term] + list(narrow.values())))
+
+
+def page_of(query, page, deadline):
+    """(rows, whether another page may follow): all the site gives for one term, so never another. `query` is
+    "<country code or nothing>:<term>"."""
+    country, term = query.split(":", 1)
+    rows = []
+    try:
+        split(term, deadline, {"location": country} if country else {}, rows)
+    except common.OutOfTime:
+        if not rows:
+            raise
+        cut.add(query)
     return rows, False
 
 
 def main():
-    result = common.search("workable", page_of, convert, gap=GAP, max_pages=1, max_requests=MAX_TERMS)
+    terms, chosen = common.terms_of_run(), common.countries()
+    queries = ["%s:%s" % (country, term) for term in terms for country in chosen or [""]]
+    found = common.read("workable:%s" % ",".join(chosen), queries, common.since_of_run(), page_of, convert, gap=GAP,
+                        max_pages=1, ceiling=True)
+    result = common.output(found)
     if cut:
         result["capped"] = "a search shows %d jobs at most: %d searches had more" % (CAP, len(cut))
     return result

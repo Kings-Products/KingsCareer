@@ -27,8 +27,10 @@ below is what the sweep expects either way.
   time limit is 600 s, not 180: a broad term can reach 100 pages.
 - **Aggregator of the plugin** — one line, `aggregator <slug>`: a job site the plugin ships a script for
   ([`aggregators/`](aggregators/README.md), one `<slug>.py` each), run with the runner's terms, `KINGS_SINCE` and
-  progress file, under that script's own time limit. Only a slug with a file in that folder is accepted; anything
-  else on the line is an error and nothing runs. It is the plugin's code: no approval, and a plugin update reaches
+  progress file, under that script's own time limit. Only a slug with a file in that folder is accepted, followed
+  only by the options that script declares in its `# option <name>: <values>` lines (`aggregator eures country=DE,PT`;
+  the script reads them from `KINGS_<NAME>`, set from the line alone); anything else on the line is an error and
+  nothing runs. It is the plugin's code: no approval, and a plugin update reaches
   the source by itself. Its health is followed like an own script's (blank count and probe included), except that
   it **never enters the repair queue**: the user's repair can't rewrite a file of the plugin. A failed or suspect
   one is marked `plugin_script` in the results, is read by an agent that run, and needs a newer plugin when it

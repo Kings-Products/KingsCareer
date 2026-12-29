@@ -134,13 +134,15 @@ def resumed(script):
 
 
 def read(script, queries, since, page_of, convert, max_pages, max_requests=None, gap=2.0, delay_days=0,
-         ceiling=False, deadline=None):
+         ceiling=False, deadline=None, newest_first=True):
     """Reads page 1 of every query, then page 2...: a run cut short still has the newest of each.
 
     `queries` are the search terms, or [None] for a board that is listed whole. `page_of(query, page, deadline)` gives
     (rows, whether another page may follow). A query ends at its last page, or after two pages in a row entirely older
     than `since`. A job the API shows `delay_days` late keeps its real day in `posted`, with no `date`, so the runner
-    doesn't drop it for being older than the last sweep. `ceiling` says `max_pages` is all the API gives, not a choice.
+    doesn't drop it for being older than the last sweep. `ceiling` says the search can't be read to its end: running
+    out of pages, requests or time is then "capped". `newest_first=False` is for pages in any order: old ones don't
+    end a query.
 
     Returns {"jobs", "whole": every page was read on this try} and, when something was left, "incomplete" (someone
     should read the rest) or "capped" (the API's ceiling: nobody can).
@@ -209,7 +211,7 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         state["old"][str(query)] = streak
         # One page of old postings can be an unsorted answer: two in a row end the query. At the page limit there is no
         # second one to ask for, and one is enough.
-        if streak >= 2 or (streak and page >= max_pages):
+        if newest_first and (streak >= 2 or (streak and page >= max_pages)):
             old_end = True
         elif more and rows:
             state["later"].append(query)
@@ -224,7 +226,9 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
     if unread:
         what = "the board not read to the end" if list(queries) == [None] else \
             "%d of %d searches not read to the end" % (unread, len(queries))
-        if why:
+        if why and ceiling and why in ("request limit", "time limit"):
+            result["capped"] = "%s: %s" % (why, what)
+        elif why:
             notes.append("%s: %s" % (why, what))
         else:
             left_over = "more than %d pages: %s" % (max_pages, what)
@@ -242,6 +246,11 @@ def since_of_run():
     return (os.environ.get("KINGS_SINCE") or "").strip()[:10]
 
 
+def countries():
+    """The countries the source's line asks for (`country=BR,US`, checked by the runner); [] without the option."""
+    return [code for code in os.environ.get("KINGS_COUNTRY", "").split(",") if code]
+
+
 def output(found, total=None):
     """What a script prints: the contract's keys of a `read`."""
     result = {"total": total, "jobs": found["jobs"]}
@@ -249,11 +258,16 @@ def output(found, total=None):
     return result
 
 
-def search(script, page_of, convert, **settings):
-    """A board that only answers a search: one per term of KINGS_TERMS, `total` unknown."""
+def terms_of_run():
     terms = list(dict.fromkeys(t.strip() for t in os.environ.get("KINGS_TERMS", "").split(",") if t.strip()))
     if not terms:
         raise ValueError("this board needs search terms")
+    return terms
+
+
+def search(script, page_of, convert, **settings):
+    """A board that only answers a search: one per term of KINGS_TERMS, `total` unknown."""
+    terms = terms_of_run()
     return output(read(script, terms, since_of_run(), page_of, convert, **settings))
 
 

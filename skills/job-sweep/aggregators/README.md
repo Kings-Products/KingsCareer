@@ -15,7 +15,7 @@ slower sweep and more repeated jobs.
 | Where you want to work | Turn on |
 |---|---|
 | Brazil | Sólides, WhatJobs |
-| Latin America | Get on Board, WhatJobs |
+| Latin America | WhatJobs; Get on Board for tech |
 | United States, Canada | Workable, WhatJobs |
 | United Kingdom | WhatJobs, Workable; NHS Jobs for health |
 | Germany | Arbeitnow, WhatJobs, EURES |
@@ -26,11 +26,26 @@ slower sweep and more repeated jobs.
 | What you do | Also turn on |
 |---|---|
 | Health and care | NHS Jobs (England and Wales), Platsbanken (Sweden) |
-| Tech | Get on Board, Remote OK, 4dayweek.io |
+| Tech | 4dayweek.io |
 | Banks and fintech | neobankbeat |
 
 A site in another language needs the term in that language: `enfermeiro` on Sólides, `sjuksköterska` on Platsbanken.
 You can keep both in your search terms.
+
+## Choosing countries
+
+Three sources can be told where you want to work. Ask for it in your words ("add WhatJobs for Brazil and Portugal"),
+or write it on the source's line, with two-letter country codes:
+
+| Line of the script | What it changes | Countries it takes |
+|---|---|---|
+| `aggregator whatjobs country=BR,PT` | Only those countries, and many more jobs from each | The ones WhatJobs has a site for |
+| `aggregator eures country=DE,PT` | Only openings in those countries | EU, EEA and Switzerland |
+| `aggregator workable country=DE` | Only openings in those countries | Any |
+
+A wrong code or an option the source doesn't have is an error in the sweep's report, and nothing is read until the line
+is fixed. Without `country=` the source reads as described in its section. Choose countries whenever you can: the sweep
+gets more of the jobs that are within your reach, and on WhatJobs and Workable in less time.
 
 ## All of them
 
@@ -168,11 +183,12 @@ read the site instead.
 - **What it is:** the public job board of a hiring system many companies use.
 - **How it is read:** [`workable.py`](workable.py) asks the [search the site publishes for
   programs](https://jobs.workable.com/llms.txt) once per term.
-- **Terms and dates:** one search per term, only postings since your last sweep. The answer prints no date, so these
-  jobs come without one. The search matches the whole posting.
-- **Limits:** **30 jobs a search** and no next page, so a fuller search is asked again for on-site, hybrid and remote
-  jobs: up to about 90 per term, and the report says `capped` past that. The script waits 4 seconds between requests:
-  the site refused about 25 quick ones. 34 s for one day.
+- **Terms and dates:** one search per term, only postings since your last sweep, in every country or in the ones on
+  the line. The answer prints no date, so these jobs come without one. The search matches the whole posting.
+- **Limits:** **30 jobs a search** and no next page. A fuller search is split by work arrangement (on-site, hybrid,
+  remote) and then by contract type, and past that the report says `capped`. The script waits 4 seconds between
+  requests (the site refused about 25 quick ones) and makes 120 at most. For eight days: 424 jobs in 190 s with no country, 281 in 122 s
+  with `country=US`, 49 in 30 s with `country=GB`; a country where few employers use Workable brings a handful.
 - **Rules:** [terms](https://jobs.workable.com/terms): nothing about automated reading.
 
 ## WhatJobs
@@ -180,11 +196,13 @@ read the site instead.
 - **What it is:** a job search engine with a national site in many countries.
 - **How it is read:** [`whatjobs.py`](whatjobs.py) asks its [public MCP server](https://mcp.whatjobs.com/docs) for the
   newest jobs in each country, one country after another.
-- **Terms and dates:** up to four terms go in one request per country, posted since your last sweep. Every search is
-  inside one country, and the script searches them all: there is no setting for yours, and the sweep drops what is out
-  of your reach.
-- **Limits:** **10 jobs per term and country, 20 at most for several terms**, and no next page: it is a sample of each
-  country's newest, not all of them. Some countries show nothing. About 3 minutes for one day.
+- **Terms and dates:** every search is inside one country. **With `country=`**, each term is searched on its own in
+  each chosen country: the newest jobs, then 7 pages of the site's ranked search. Without it, the script goes through
+  every country, up to four terms at a time, and the sweep drops what is out of your reach.
+- **Limits:** without `country=`, **10 jobs per term and country, 20 at most for several terms**: a sample of each
+  country's newest. With it, up to 80 per term and country. Past that the report says `capped`. Some countries show
+  nothing. For eight days: 658 jobs in 176 s without
+  `country=` (20 of them in the United States), 161 in 42 s with `country=US`, 47 in 45 s with `country=BR`.
 - **Rules:** [general terms](https://www.whatjobs.com/info/legal/general-terms/): nothing about automated reading. The
   links carry WhatJobs' publisher id, which counts your visit for them.
 
@@ -214,13 +232,14 @@ read the site instead.
 ## EURES
 
 - **What it is:** the European job mobility portal, which gathers the public employment services' openings.
-- **How it is read:** [`eures.py`](eures.py) asks the search the portal's own page calls. **It is not a documented
-  API** and can change without notice.
-- **Terms and dates:** one search per term, newest change first, back to the date of your last sweep. It matches the
-  whole posting in every language, so most results lack the term in the title and are dropped.
+- **How it is read:** [`eures.py`](eures.py) asks the search the portal's own page calls. **The site does not document
+  this access**, so it may stop working without notice.
+- **Terms and dates:** one search per term **in job titles**, newest change first, back to the date of your last
+  sweep, in every country or in the ones on the line. Titles are in each country's language: use it for the countries
+  you choose.
 - **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 500 jobs
-  per term and 50 requests a run. About 6 minutes for one
-  day with three terms; with more, the time limit cuts it and the report says it is incomplete.
+  per term and 45 requests a run. Past that the report says `capped` and no agent goes after the rest. For eight days: 1,091 jobs in 309 s with
+  no country, 1,393 in 366 s with `country=DE` and German terms.
 - **Rules:** [legal notice](https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European
   Labour Authority.
 
@@ -240,8 +259,9 @@ read the site instead.
 - **What it is:** a job board for Latin American companies.
 - **How it is read:** [`getonbrd.py`](getonbrd.py) asks the [public API](https://www.getonbrd.com/api-doc.html) once
   per term.
-- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The board is small:
-  many terms find nothing on a given day.
+- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. **It adds very
+  little**: the board is small and mostly tech, so most terms find nothing in a day, or in a week. Turn it on only if
+  you look for tech work in Latin America.
 - **Limits:** the site says limits apply and gives no number; 2 seconds between requests. 5 s for one day.
 - **Rules:** [terms](https://www.getonbrd.com/about/tos), 7.1. Name Get on Board next to each job, link to its page
   and apply there, show it unchanged, refresh it within a day, and don't pass the jobs on as a data set.
@@ -273,8 +293,9 @@ read the site instead.
 
 - **What it is:** a remote job board.
 - **How it is read:** [`remoteok.py`](remoteok.py) reads the [public feed](https://remoteok.com/api).
-- **Terms and dates:** no search: the sweep picks your terms. The feed holds **the 100 newest jobs only**, so it adds
-  little: the report says `capped` when your window is older than the feed.
+- **Terms and dates:** no search: the sweep picks your terms. **It adds almost nothing**: the feed holds the 100
+  newest jobs only, mostly tech, and a day often has a handful. The report says `capped` when your window is older
+  than the feed.
 - **Limits:** one request a run, 1 s.
 - **Rules:** [terms](https://remoteok.com/legal): link back to the job's page with a followed link, name Remote OK,
   and don't use its logo.

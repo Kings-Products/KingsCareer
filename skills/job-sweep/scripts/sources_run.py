@@ -130,6 +130,18 @@ from link_keys import is_tracking  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 AGGREGATORS = os.path.join(os.path.dirname(HERE), "aggregators")
+ISO_COUNTRIES = frozenset((
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ "
+    "BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM "
+    "DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS "
+    "GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN "
+    "KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ "
+    "MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM "
+    "PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV "
+    "SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI "
+    "VN VU WF WS YE YT ZA ZM ZW "
+    ).split())   # ISO 3166-1 alpha-2
+OPTION_VARIABLES = ("KINGS_COUNTRY",)
 SCRIPT_TIMEOUT = 180
 LINKEDIN_TIMEOUT = 600  # a broad term can reach 100 pages (one every ~3 s), which is more than 180 s
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
@@ -257,11 +269,12 @@ def aggregator_lines(code):
     return [line[len("aggregator"):].strip() for line in lines]
 
 
-def aggregators(code):
-    """The slugs of such a script, each one a script of the plugin's aggregators folder; None when it is any other
-    code. Raises UnknownAggregator for anything else on a line, so only the plugin's own files are ever run."""
-    slugs = aggregator_lines(code)
-    if slugs is None:
+def aggregator_reads(code):
+    """The (slug, settings) of each line of such a script; None when it is any other code. A slug is a script of the
+    plugin's aggregators folder, and the settings are the options that script declares, as the environment variables it
+    reads. Raises UnknownAggregator for anything else on a line, so only the plugin's own files are ever run."""
+    lines = aggregator_lines(code)
+    if lines is None:
         return None
     try:
         # A name starting with "_" is a helper of the scripts, not a source.
@@ -269,11 +282,49 @@ def aggregators(code):
     except OSError:
         raise UnknownAggregator("the plugin's aggregators folder is missing (%s): update or reinstall the plugin"
                                 % AGGREGATORS)
-    for slug in slugs:
+    reads = []
+    for line in lines:
+        slug, *words = line.split() or [""]
         if slug not in shipped:
             raise UnknownAggregator("unknown aggregator '%s': this version of the plugin ships %s; update the plugin "
                                     "or fix the line" % (slug[:80], ", ".join(shipped)))
-    return slugs
+        reads.append((slug, aggregator_settings(slug, words)))
+    return reads
+
+
+def declared_options(slug):
+    """{option: the values it accepts} from the script's "# option <name>: <values>" lines."""
+    with open(aggregator_path(slug), encoding="utf-8") as f:
+        found = re.findall(r"^# option ([a-z]+):(.+(?:\n#   .+)*)$", f.read(), re.M)
+    return {name: set(values.replace("#", " ").split()) for name, values in found}
+
+
+def aggregator_settings(slug, words):
+    """{environment variable: value} of a line's `name=value,value` words, each checked against the script's."""
+    settings = {}
+    declared = declared_options(slug) if words else {}
+    for word in words:
+        name, _, value = word.partition("=")
+        variable = "KINGS_" + name.upper()
+        if name not in declared or variable in settings:
+            raise UnknownAggregator("aggregator %s: %s '%s'; it takes %s" % (
+                slug, "repeated option" if variable in settings else "unknown option", word[:60],
+                " ".join("%s=" % n for n in sorted(declared)) or "no option"))
+        allowed = ISO_COUNTRIES if "ISO" in declared[name] else declared[name]
+        values = value.upper().split(",")
+        wrong = [v for v in values if v not in allowed]
+        if wrong:
+            raise UnknownAggregator("aggregator %s: %s does not take '%s'%s" % (
+                slug, name, wrong[0][:20], "; it takes %s" % ",".join(sorted(allowed)) if len(allowed) < 100
+                else " (two-letter country codes, comma-separated)"))
+        settings[variable] = ",".join(dict.fromkeys(values))
+    return settings
+
+
+def aggregators(code):
+    """The slugs of an `aggregator` script's lines; None when it is any other code."""
+    reads = aggregator_reads(code)
+    return None if reads is None else [slug for slug, _ in reads]
 
 
 def aggregator_path(slug):
@@ -440,7 +491,7 @@ def run_code(code, scratch, env=None, terms=""):
         env["KINGS_TERMS"] = terms
     else:
         env.setdefault("KINGS_TERMS", terms)
-    boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregators(code)
+    boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregator_reads(code)
     incomplete, paused, capped = [], [], []
     if reads is not None:
         outputs = []
@@ -458,8 +509,11 @@ def run_code(code, scratch, env=None, terms=""):
                                   capture_output=True, text=True, cwd=scratch, timeout=limit, env=env).stdout
                    for url in boards]
     elif shipped is not None:
+        # A setting comes from the line only: one left in the runner's own environment is dropped.
+        plain = {k: v for k, v in env.items() if k not in OPTION_VARIABLES}
         outputs = [subprocess.run([sys.executable, "-I", aggregator_path(slug)], capture_output=True, text=True,
-                                  cwd=scratch, timeout=limit, env=env).stdout for slug in shipped]
+                                  cwd=scratch, timeout=limit, env=dict(plain, **settings)).stdout
+                   for slug, settings in shipped]
     else:
         path = os.path.join(scratch, "script.py")
         with open(path, "w", encoding="utf-8") as f:
