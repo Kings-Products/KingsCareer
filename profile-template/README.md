@@ -110,9 +110,12 @@ file is never changed by it.
   Callouts and toggles are your notes and are ignored; any other text outside the tabs is reported.
 - **Another template:** copy `<plugin>/skills/ats-apply/templates/cv.html` into this folder, change it, and pass it
   with `--template` (in **CV build options**, so tailored CVs use it too). Files it names are looked for next to it.
+  Keep its `{{headline}}` and `{{contact}}`: without them the title and the contacts are lost and the build exits 5.
   A template is a web page the browser runs, scripts included: **use only one you trust**. The plugin folder is
   replaced on every update: never edit the template there.
 - **Your own builder:** name it in **Tailored CV build**; the plugin then uses your command and nothing above.
+- **Profile made from an older template, with a CV in Portuguese:** remove `headings` from your
+  `cv-vocabulary.json`. While it is there, the parser check asks every CV for exactly those section titles.
 
 ## What runs after a sweep
 

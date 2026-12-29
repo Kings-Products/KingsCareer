@@ -19,7 +19,7 @@ or is reported, never dropped in silence:
 The PDF is printed headless by the first of Chrome, Edge, Chromium, Brave, Vivaldi or Opera that works, system or
 user install, on macOS, Linux and Windows (`--browser <path>` or `KINGS_CAREER_BROWSER` picks one; `none` turns
 printing off). Exit codes: 0 done · 1 the texts or the template cannot be used · 3 no browser, only the HTML was
-written · 4 no browser printed it, only the HTML was written · 5 a line of the texts is not in the CV (listed).
+written · 4 no browser printed it, only the HTML was written · 5 text was left out of the CV (listed).
 Python 3.9+, standard library only.
 """
 import argparse
@@ -37,6 +37,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 DEFAULT_TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "cv.html"
@@ -47,19 +48,18 @@ MAX_PAGES = 2
 
 # The whole title of a block, per section (`<title> → anything` too). Any other title is a section of its own.
 KINDS = {
-    "header": ["header", "contact", "contacts", "contact details", "cabeçalho", "cabecalho", "contato", "contatos"],
+    "header": ["header", "contact", "contacts", "contact details", "cabeçalho", "contato", "contatos"],
     "summary": ["summary", "professional summary", "profile", "professional profile", "about", "about me",
                 "objective", "career objective", "resumo", "resumo profissional", "perfil", "perfil profissional",
                 "sobre", "sobre mim", "objetivo", "objetivo profissional"],
     "skills": ["skills", "technical skills", "core skills", "key skills", "expertise", "habilidades",
-               "habilidades técnicas", "competências", "competencias", "conhecimentos"],
+               "habilidades técnicas", "competências", "conhecimentos"],
     "experience": ["exp", "experience", "professional experience", "work experience", "work history", "employment",
-                   "employment history", "experiência", "experiencia", "experiências", "experiência profissional",
-                   "experiencia profissional", "experiências profissionais", "histórico profissional",
-                   "histórico de trabalho"],
+                   "employment history", "experiência", "experiências", "experiência profissional",
+                   "experiências profissionais", "histórico profissional", "histórico de trabalho"],
     "projects": ["project", "projects", "personal projects", "projeto", "projetos", "projetos pessoais"],
-    "education": ["education", "academic", "academic background", "educação", "educacao", "formação", "formacao",
-                  "formação acadêmica", "formacao academica", "escolaridade"],
+    "education": ["education", "academic", "academic background", "educação", "formação", "formação acadêmica",
+                  "escolaridade"],
 }
 TITLES = {
     "en": {"summary": "Summary", "skills": "Skills", "experience": "Experience", "projects": "Projects",
@@ -69,10 +69,10 @@ TITLES = {
 }
 # What a tab or a `### ` heading may call a language.
 LANGUAGE_NAMES = {
-    "en": ["en", "eng", "english", "inglês", "ingles", "us", "uk"],
-    "pt": ["pt", "pt-br", "pt-pt", "ptbr", "por", "br", "portuguese", "português", "portugues"],
-    "es": ["es", "esp", "spa", "spanish", "español", "espanol", "espanhol"],
-    "fr": ["fr", "fra", "french", "français", "francais", "francês"],
+    "en": ["en", "eng", "english", "inglês", "us", "uk"],
+    "pt": ["pt", "pt-br", "pt-pt", "ptbr", "por", "br", "portuguese", "português"],
+    "es": ["es", "esp", "spa", "spanish", "español", "espanhol"],
+    "fr": ["fr", "fra", "french", "français", "francês"],
     "de": ["de", "deu", "ger", "german", "deutsch", "alemão"],
     "it": ["it", "ita", "italian", "italiano"],
 }
@@ -86,7 +86,7 @@ FLAG_LANGUAGES = {
     "UA": "uk", "IL": "he", "CZ": "cs", "RO": "ro", "HU": "hu",
 }
 HEADER_KEYS = {"name": "name", "nome": "name", "title": "title", "headline": "title", "cargo": "title",
-               "título": "title", "titulo": "title"}
+               "titulo": "title"}
 # Header labels that go without saying; any other label is printed before its value.
 BARE_LABELS = {"city", "location", "cidade", "local", "localização", "address", "endereço", "phone", "telefone",
                "celular", "mobile", "whatsapp", "email", "e-mail", "linkedin", "github", "gitlab", "website", "site",
@@ -106,11 +106,12 @@ DOMAIN = re.compile(r"(?:[\w-]+\.)+[a-z]{2,}(?:[/?#]\S*)?$", re.I)
 SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):", re.I)
 # A tag as Notion or HTML writes one (lowercase): `List<String>` is not one.
 TAG = re.compile(r"</?[a-z][a-z0-9_-]*(?=[\s/>])[^<>]*>|<!--")
-_POINT = (r"(?:(?:(?:[^\W\d_]{2,12}\.?|\d{1,2})(?:\s+de)?[\s/.-]*)?(?:19|20)\d{2}"
-          r"|present|current|now|today|atual|atualmente|hoje|presente)")
-DATES = re.compile(rf"(?:(?:since|from|desde|de)\s+)?{_POINT}(?:\s*(?:–|—|-|to|a|até)\s*{_POINT})?"
-                   r"(?:\s*\([^)]{0,30}\))?", re.I)
 TITLE_SEPARATOR = re.compile(r"\s+(?:—|--)\s+")
+YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+# What stands between a start and an end: a dash, or a word (`2020 to date`).
+RANGE_MARK = re.compile(r"\s*(–|—|--)\s*|\s+(-|to|a|até|bis|until|till|hasta|au|à)\s+|(?<=\d)(-)(?=[^\W\d_])", re.I)
+NUMBER = re.compile(r"\d+(?:º|ª|[a-z]{1,2})?$", re.I)
+WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*$")
 # Markdown escapes are parked in the private-use area so an escaped bracket or asterisk is never read as syntax.
 ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 PARKED = re.compile("[\ue021-\ue07e]")
@@ -140,10 +141,14 @@ def language_code(code):
     return base.lower() + ("-" + (region.upper() if len(region) == 2 else region.title()) if region else "")
 
 
+def unaccented(text):
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
 def named_language(name):
     """The language a tab name or `### ` heading calls, or None: `English`, `PT`, `Português (Brasil)`."""
-    word = re.sub(r"\(.*?\)|[^\w\s-]", "", name).strip().lower()
-    return next((code for code, names in LANGUAGE_NAMES.items() if word in names), None)
+    word = re.sub(r"\(.*?\)|[^\w\s-]", "", unaccented(name)).strip().lower()
+    return next((code for code, names in LANGUAGE_NAMES.items() if word in map(unaccented, names)), None)
 
 
 def flag_language(icon):
@@ -191,15 +196,56 @@ def is_title_line(line):
     return not is_bullet(line) and bool(TITLE_SEPARATOR.search(line)) and not is_sentence(line)
 
 
+def date_words(text):
+    """The words of a text made of numbers and words, or None when something else is in it."""
+    tokens = [t for t in re.split(r"[\s,./-]+", text) if t]
+    if "--" in text or not all(NUMBER.match(t) or WORD.match(t) for t in tokens):
+        return None
+    return [t for t in tokens if WORD.match(t)]
+
+
+def is_date(text):
+    """A year and at most a month beside it, whatever the language: `15 de março de 2019`, `Since March 2020`."""
+    words = date_words(text)
+    if words is None or not YEAR.search(text):
+        return False
+    words = [w for w in words if w.lower() not in ("de", "del")]
+    # Two words read as a date only when they look like `Since March`, not `best ward` or `Promoted in`.
+    return len(words) < 2 or (len(words) == 2 and min(map(len, words)) > 2 and any(w[0].isupper() for w in words))
+
+
+def date_shape(part):
+    """"date", "range" or "" for one `|` part of a line. The shape counts, not the words of a language."""
+    text = re.sub(r"\s*\([^)]{0,30}\)$", "", unpark(part).strip(" *_"))
+    if len(text) > 60 or not YEAR.search(text):
+        return ""
+    if is_date(text):
+        return "range" if len(YEAR.findall(text)) > 1 else "date"
+    mark = RANGE_MARK.search(text)
+    if not mark:
+        return ""
+    start, end = text[:mark.start()], text[mark.end():]
+    if is_date(start):
+        # The end may have no year: `heute`, `até o momento`.
+        open_end = date_words(end) is not None and 0 < len(end.split()) <= 3 and not YEAR.search(end)
+        return "range" if open_end or is_date(end) else ""
+    # `Jan – Mar 2020`. Not with the title separator (`Agency — 2020`), and one word at most before the dash.
+    words = date_words(start)
+    short = bool(start) and words is not None and len(words) < 2
+    return "range" if short and next(filter(None, mark.groups())) in ("–", "-") and is_date(end) else ""
+
+
 def is_dates_line(line):
     """`dates | place | mode`, or the dates alone."""
-    return not is_bullet(line) and any(DATES.fullmatch(unpark(part).strip(" *_")) for part in line.split("|"))
+    return not is_bullet(line) and any(map(date_shape, line.split("|")))
 
 
-def looks_like_dates(line):
-    """A short or piped line with a year: meant as a dates line, perhaps in a shape that is not read."""
-    return not (is_bullet(line) or is_sentence(line) or TITLE_SEPARATOR.search(line)) and \
-        bool(re.search(r"\b(?:19|20)\d{2}\b", line)) and ("|" in line or len(line) <= 40)
+def unread_dates(line):
+    """Perhaps meant as dates, in a shape that is not read: a piped line with a year, or one with two years."""
+    if is_bullet(line) or is_sentence(line) or TITLE_SEPARATOR.search(line) or is_dates_line(line):
+        return False
+    years = len(YEAR.findall(line))
+    return bool(years) and ("|" in line or (years > 1 and len(line) <= 60))
 
 
 def unwrap(line):
@@ -222,29 +268,35 @@ def clean_line(text, heading, depth=0):
         return None
     line = re.sub(r"^(?:[*+•]\s+|•)", "- ", line)
     if TAG.search(line) or re.fullmatch(r"\|.*\|", line):
-        what = "a table" if line.startswith("|") else "a tag"
-        raise CVError(f"'{heading}': {what} is not part of the format (write `\\<` for a literal `<`): "
-                      f"{unpark(line)}")
+        table = re.match(r"\||<(?:table|tr|td)\b", line)
+        what, hint = ("a table", "write it as bullets") if table else ("a tag", "write `\\<` for a literal `<`")
+        raise CVError(f"'{heading}': {what} is not part of the format ({hint}): {unpark(line)}")
     bullet = "- " if line.startswith("- ") else ""
     body = line[len(bullet):].strip()
     return Line(bullet + unwrap(body) if not bullet else line, depth) if line else None
 
 
 class Dropped:
-    """Counts the text a block holds where the format does not read it, and reports it once."""
+    """The text a block holds where the format does not read it, reported once per block and reason."""
 
     def __init__(self):
-        self.counts = {}
+        self.groups = {}
 
-    def add(self, heading, why):
-        self.counts[(heading, why)] = self.counts.get((heading, why), 0) + 1
+    def add(self, heading, why, line, langs=None):
+        """`langs` is the block's text by language, None for a line that belongs to no block."""
+        group = self.groups.setdefault((heading, why, id(langs)), [0, unpark(line), langs])
+        group[0] += 1
 
-    def report(self):
-        for (heading, why), count in self.counts.items():
-            warn(f"'{heading}': {count} line{'' if count == 1 else 's'} left out of the CV, {why}")
+    def report(self, lost=None, whole_blocks=False):
+        """Warns, and adds to `lost` what has to fail the build: every line, or only those of blocks left empty."""
+        for (heading, why, _), (count, first, langs) in self.groups.items():
+            message = f"'{heading}': {count} line{'' if count == 1 else 's'} left out of the CV, {why}"
+            warn(message)
+            if lost is not None and not (whole_blocks and langs and any(map(written, langs.values()))):
+                lost.append(f"{message}; the first: {first}")
 
 
-def parse_markdown(text):
+def parse_markdown(text, lost=None):
     """[(title, {lang: [lines]})] from the plain markdown format."""
     blocks, langs, lines, dropped = [], None, None, Dropped()
     heading, why, started = "", "", False
@@ -263,12 +315,15 @@ def parse_markdown(text):
             name = raw[4:].strip()
             code = language_code(name) if LANGUAGE.match(name) else named_language(name)
             if not started:
-                warn(f"'### {name}' comes before the first `## ` block: that text is not on the CV")
+                message = f"'### {name}' comes before the first `## ` block: that text is not on the CV"
+                warn(message)
+                if lost is not None:
+                    lost.append(message)
             elif langs is None:
-                dropped.add(heading, why)
+                dropped.add(heading, why, line)
             elif not code:
                 lines, why = None, f"under '### {name}', which is not a language"
-                dropped.add(heading, why)
+                dropped.add(heading, why, line)
             elif code in langs:
                 raise CVError(f"'{heading}': two `### {name}` parts for the same language")
             else:
@@ -276,7 +331,7 @@ def parse_markdown(text):
         elif not started:
             continue  # the file's own introduction
         elif lines is None:
-            dropped.add(heading, why)
+            dropped.add(heading, why, line)
         elif raw.startswith("####"):
             raise CVError(f"'{heading}': headings deeper than `###` are not part of the format: {line}")
         else:
@@ -290,7 +345,7 @@ def parse_markdown(text):
                 lines[-1] = Line(lines[-1] + " " + cleaned, lines[-1].depth)  # a bullet wrapped onto the next line
             else:
                 lines.append(cleaned)
-    dropped.report()
+    dropped.report(lost)
     return blocks
 
 
@@ -307,15 +362,15 @@ def close_tab(tab, heading, langs, dropped):
     if direct and named_language(direct[0][0]):
         direct = direct[1:]
     if tab["synced"] is not None:
-        for _ in direct:
-            dropped.add(heading, "written in a tab beside its synced block")
+        for text, _ in direct:
+            dropped.add(heading, "written in a tab beside its synced block", text, langs)
         direct = tab["synced"]
     if tab["code"] in langs:
         raise CVError(f"'{heading}': two tabs for the language '{tab['code']}'")
     langs[tab["code"]] = [c for c in (clean_line(text, heading, depth) for text, depth in direct) if c is not None]
 
 
-def parse_notion(text):
+def parse_notion(text, lost=None):
     """[(title, {lang: [lines]})] from a page as `ntn pages get` prints it."""
     blocks, langs, tab, skipped, dropped = [], None, None, 0, Dropped()
     heading, started = "", False
@@ -336,7 +391,7 @@ def parse_notion(text):
         if skipped or opened:
             skipped = max(skipped + opened - closed, 0)
             if tab is not None and not opened and not closed and not re.match(r"</?summary", line):
-                dropped.add(heading, "in a toggle or callout inside a tab")
+                dropped.add(heading, "in a toggle or callout inside a tab", line, langs)
             continue
         start = re.match(r"<tab\b([^>]*)>", line)
         if start and langs is not None:
@@ -344,15 +399,15 @@ def parse_notion(text):
             tab = {"attributes": attributes, "code": None, "direct": [], "synced": None, "inside": False}
         elif tab is None:
             if not is_structure(line):
-                dropped.add(heading, "outside a language tab")
+                dropped.add(heading, "outside a language tab", line, langs)
         elif line.startswith("</tab>"):
             names = [tab["attributes"].get("title", "")] + [text for text, _ in tab["direct"][:1]]
             tab["code"] = tab_language(names, tab["attributes"].get("icon", ""), heading)
             if tab["code"]:
                 close_tab(tab, heading, langs, dropped)
             else:
-                for _ in tab["direct"] + (tab["synced"] or []):
-                    dropped.add(heading, "in a tab that names no language and has no flag")
+                for text, _ in tab["direct"] + (tab["synced"] or []):
+                    dropped.add(heading, "in a tab that names no language and has no flag", text, langs)
             tab = None
         elif re.match(r"<synced_block\b", line):
             tab["inside"], tab["synced"] = True, tab["synced"] or []
@@ -365,17 +420,18 @@ def parse_notion(text):
                           r"|</mention-[\w-]+>|<mention-[\w-]+\b[^>]*(?<!/)>", "", line)
             line = re.sub(r'\s*\{(?:color|toggle)="[^"]*"\}\s*$', "", line).strip()
             if line.startswith("#"):
-                dropped.add(heading, "a heading inside a tab")
+                dropped.add(heading, "a heading inside a tab", line, langs)
             elif line:
                 (tab["synced"] if tab["inside"] else tab["direct"]).append((line, len(raw) - len(raw.lstrip())))
-    dropped.report()
+    dropped.report(lost, whole_blocks=True)
     return blocks
 
 
-def parse(text):
+def parse(text, lost=None):
+    """The blocks of the texts; `lost` collects what was left out and must fail the build."""
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     notion = re.search(r"^\s*<tab\b", text, re.M)
-    return (parse_notion if notion else parse_markdown)(text)
+    return (parse_notion if notion else parse_markdown)(text, lost)
 
 
 def read_page(page_id):
@@ -501,7 +557,7 @@ def render_header(lines):
     name, title, contacts = "", "", []
     for line in lines:
         label, value = header_field(line)
-        kind = HEADER_KEYS.get(label.lower())
+        kind = HEADER_KEYS.get(unaccented(label.lower()))
         if kind == "name":
             name = value
         elif kind == "title":
@@ -555,7 +611,15 @@ def is_links_line(line):
     return all(LINK.fullmatch(part.strip()) or DOMAIN.match(unpark(part.strip())) for part in line.split("|"))
 
 
-def split_entries(lines, heading):
+def starts_entries(chunk, index):
+    """In a section of its own title, a dates line that is more than a name with a year, like `BLS 2024`."""
+    line = chunk[index]
+    near = chunk[max(index - 1, 0):index] + chunk[index + 1:index + 2]
+    return is_dates_line(line) and ("|" in line or date_shape(line) == "range"
+                                    or any(is_title_line(n) and not is_dates_line(n) for n in near))
+
+
+def split_entries(lines, heading, kind):
     """[{meta, title, body}]: an entry is a dates line and a title, in either order, then paragraphs and bullets."""
     def entry():
         return {"meta": "", "title": "", "body": [], "title_first": False}
@@ -565,13 +629,25 @@ def split_entries(lines, heading):
         current = entries[-1]
         following = lines[index + 1] if index + 1 < len(lines) else ""
         head = not current["body"] and not current["title"]
+        titles_dates = current["title"] and not current["meta"] and not current["body"]
         if is_bullet(line):
             current["body"].append(line)
+        elif (kind == "projects" and not titles_dates and "|" not in line and date_shape(line) == "date"
+              and date_words(unpark(line).strip(" *_")) and not is_title_line(following)):
+            if current["title"] or current["body"]:  # `Hackathon 2021` is a project's name, not its date
+                current = entry()
+                entries.append(current)
+            current["title"], current["title_first"] = line, not current["meta"]
         elif is_dates_line(line):
             if current["meta"] or current["body"]:
                 current = entry()
                 entries.append(current)
             current["meta"] = line
+            parts = line.split("|")
+            named = next((p for p in parts if TITLE_SEPARATOR.search(p) and not date_shape(p)), None)
+            if named and not current["title"] and not is_title_line(following):
+                parts.remove(named)  # `Role — Company | dates` on one line
+                current["meta"], current["title"], current["title_first"] = "|".join(parts), named.strip(), True
         elif current["title_first"] and current["body"] and is_title_line(line) and is_dates_line(following):
             entries.append(dict(entry(), title=line, title_first=True))
         elif head and not current["meta"] and is_links_line(line):
@@ -582,12 +658,12 @@ def split_entries(lines, heading):
             if is_title_line(line) and any(map(is_bullet, current["body"])):
                 warn(f"'{heading}': a `Role — Company` line after bullets is printed as text; an entry starts with "
                      f"its dates line: {unpark(line)}")
-            elif looks_like_dates(line):
+            elif unread_dates(line):
                 warn(f"'{heading}': not read as a dates line, printed as text (write `Mar 2020 – 2022 | Place`): "
                      f"{unpark(line)}")
             current["body"].append(line)
     for found in entries:
-        if not found["meta"] and looks_like_dates(found["title"]):
+        if not found["meta"] and unread_dates(found["title"]):
             warn(f"'{heading}': not read as a dates line, printed as a title (write `Mar 2020 – 2022 | Place`): "
                  f"{unpark(found['title'])}")
         if is_dates_line(found["meta"]) and not found["title"]:
@@ -601,7 +677,7 @@ def split_meta(meta):
     for part in (p.strip() for p in meta.split("|")):
         if not part:
             continue
-        if DATES.fullmatch(unpark(part).strip(" *_")):
+        if date_shape(part):
             dates.append(part)
         elif LINK.search(part) or DOMAIN.match(unpark(part)) or SCHEME.match(unpark(part)):
             links.append(contact_item(part))
@@ -641,8 +717,18 @@ def render_entry(entry):
 
 
 def section_kind(title):
-    head = re.split(r"\s*(?:→|->|=>)\s*", title.lower())[0].strip(" :")
-    return next((kind for kind, titles in KINDS.items() if head in titles), "extra")
+    head = unaccented(re.split(r"\s*(?:→|->|=>)\s*", title.lower())[0].strip(" :"))
+    return next((kind for kind, titles in KINDS.items() if head in map(unaccented, titles)), "extra")
+
+
+def is_title_field(line):
+    field = FIELD.match(line)
+    return bool(field) and unaccented(field.group(1).strip().lower()) in ("title", "titulo")
+
+
+def has_text(lines):
+    """A `**Title:**` line alone does not make a block, or a language, have text."""
+    return any(not is_title_field(line) for line in written(lines))
 
 
 def group(blocks, lang):
@@ -651,17 +737,16 @@ def group(blocks, lang):
     for heading, langs in blocks:
         kind = section_kind(heading)
         lines = written(langs.get(lang, []))
+        if not (lines if kind == "header" else has_text(lines)) and any(map(has_text, langs.values())):
+            warn(f"'{heading}' has no {lang} text: left out of the {lang} CV")
         if not lines:
-            if any(written(other) for other in langs.values()):
-                warn(f"'{heading}' has no {lang} text: left out of the {lang} CV")
             continue
         if kind == "header":
             header += lines
             continue
         title = ""
-        field = FIELD.match(lines[0])
-        if field and field.group(1).strip().lower() in ("title", "título", "titulo"):
-            title, lines = field.group(3).strip(), lines[1:]
+        if is_title_field(lines[0]):
+            title, lines = FIELD.match(lines[0]).group(3).strip(), lines[1:]
         key = kind if kind != "extra" else "extra:" + heading.lower()
         section = sections.setdefault(key, {"kind": kind, "heading": heading, "title": "", "chunks": []})
         section["title"] = section["title"] or title
@@ -680,12 +765,12 @@ def render_section(section, lang):
         if not titles:
             warn(f"no section titles for '{lang}': add a `**Title:**` line to the '{section['heading']}' block")
         title = (titles or TITLES["en"])[kind]
-    # An extra section is made of entries only when one of its blocks opens with a dates line.
+    # An extra section is made of entries only when one of its blocks opens with a real dates line.
     entries = kind in ("experience", "projects", "education") or (kind == "extra" and any(
-        any(map(is_dates_line, chunk[:2])) for _, chunk in section["chunks"]))
+        starts_entries(chunk, i) for _, chunk in section["chunks"] for i in range(min(len(chunk), 2))))
     if entries:
         body = "\n".join(render_entry(entry) for heading, chunk in section["chunks"]
-                         for entry in split_entries(chunk, heading))
+                         for entry in split_entries(chunk, heading, kind))
     else:
         body = render_lines([line for _, chunk in section["chunks"] for line in chunk])
     return f"<h2>{title}</h2>\n{body}"
@@ -695,7 +780,7 @@ def languages(blocks):
     """The languages that have any text, in the order they first appear."""
     found = []
     for _, langs in blocks:
-        found += [lang for lang, lines in langs.items() if lang not in found and written(lines)]
+        found += [lang for lang, lines in langs.items() if lang not in found and has_text(lines)]
     return found
 
 
@@ -750,13 +835,13 @@ def missing_lines(blocks, lang, document):
     body = re.sub(r"<[^>]+>", " ", re.sub(r"</?(?:b|i|a)\b[^>]*>", "", body))
     shown, missing = normal(html.unescape(body)), []
     for heading, langs in blocks:
-        for line in written(langs.get(lang, [])):
-            field = FIELD.match(line)
-            if section_kind(heading) == "header":
+        header, lines = section_kind(heading) == "header", written(langs.get(lang, []))
+        for line in lines if header or has_text(lines) else []:
+            if header:
                 value = header_field(line)[1]
                 value = shown_address(plain_text(value)) if is_address(value) else plain_text(value)
-            elif field and field.group(1).strip().lower() in ("title", "título", "titulo"):
-                value = plain_text(field.group(3))
+            elif is_title_field(line):
+                value = plain_text(FIELD.match(line).group(3))
             else:
                 value = plain_text(line[2:] if is_bullet(line) else line)
             parts = re.split(r"\s*\|\s*|\s+(?:—|--)\s+", value)
@@ -885,7 +970,8 @@ def build(args):
             text = Path(args.source).read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as error:
             raise CVError(f"texts: cannot read {args.source}: {error}")
-    blocks = parse(text)
+    lost = []
+    blocks = parse(text, lost)
     found = languages(blocks)
     if not found:
         raise CVError("no text found: each `## ` block needs a `### <language>` part (markdown) or a language tab "
@@ -936,8 +1022,8 @@ def build(args):
               "Save as PDF, with headers and footers turned off.", file=sys.stderr)
     for pdf in outdated:
         warn(f"{pdf} is from an earlier run and may not match these texts: do not send it")
-    if missing:
-        print("error: these lines of the texts are not in the CV:\n" + "\n".join("  " + m for m in missing),
+    if lost or missing:
+        print("error: these lines of the texts are not in the CV:\n" + "\n".join("  " + m for m in lost + missing),
               file=sys.stderr)
         return LOST_TEXT
     return status

@@ -11,7 +11,8 @@ never has to decide.
 
 ## Build the CV — asked on its own
 
-"Build my CV", "monta meu currículo", "update my CV": no posting, no form, nothing below §1 applies and no tailoring.
+"Build my CV", "monta meu currículo", "update my CV": no posting, no form and no tailoring, so skip the rest of this skill except where a step
+here names it.
 
 1. Read the profile index (`CAREER_PROFILE`, as in §2). A **Tailored CV build** command of its own → that builder.
 2. **No CV texts** (the setting is `none`, or the file has only empty fields) → say what is needed: name, contacts,

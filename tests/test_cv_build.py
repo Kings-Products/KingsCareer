@@ -520,6 +520,11 @@ class NothingLostInSilence(unittest.TestCase):
             document = cv_build.render(blocks, lang, TEMPLATE)[0]
             self.assertEqual(cv_build.missing_lines(blocks, lang, document), [])
 
+    def test_a_table_is_told_to_become_bullets(self):
+        for text in (entries("| Cert | Year |", "Certifications"), tab("<table>", heading="Certifications")):
+            with self.assertRaisesRegex(cv_build.CVError, "write it as bullets"):
+                cv_build.parse(text)
+
 
 class JobsStayApart(unittest.TestCase):
     """H2 and M8."""
@@ -557,9 +562,83 @@ class JobsStayApart(unittest.TestCase):
         self.assertIn("<p>Built a dashboard in 2019 for the ward.</p>\n<p>Used by", document)
         for line in ("Awards: best team 2021 | best ward 2022", "Won the 2019 prize", "Agency — 2020 | Lisbon"):
             self.assertFalse(cv_build.is_dates_line(line), line)
-        for line in ("2020", "Present", "jun 2026 – out 2026 | X", "03/2020 - 05/2021", "since March 2020",
+        for line in ("2020", "jun 2026 – out 2026 | X", "03/2020 - 05/2021", "since March 2020",
                      "Setembro de 2020 — atual", "2014 – 2017 (3 years)"):
             self.assertTrue(cv_build.is_dates_line(line), line)
+
+
+class DateShapes(unittest.TestCase):
+    def test_dates_are_known_by_their_shape_in_any_language(self):
+        for part in ("2019 – heute", "2019 – aujourd’hui", "enero de 2019 – actualidad", "2020 – ongoing",
+                     "2020 – até o momento", "Jan – Mar 2020", "15 March 2019 – 2 May 2020",
+                     "01/02/2019 – 03/04/2020", "2019/2020", "2019-21", "2019 -- 2021", "March 15, 2019 – May 2020",
+                     "2019-03 – 2020-05", "2020 to date", "Mar 2019 bis Mai 2020", "Summer 2020", "Expected 2027",
+                     "March 2020-present", "15 de março de 2019"):
+            self.assertTrue(cv_build.date_shape(part), part)
+            document, warnings = noisy(entries(f"{part} | Porto\nNurse — Hospital A\n- did A"))
+            self.assertIn('<b>Hospital A</b></span><span class="right">Porto</span>', document, part)
+            self.assertEqual(warnings, "", part)
+
+    def test_names_and_sentences_with_a_year_are_not_dates(self):
+        for part in ("Agency — 2020", "Agency -- 2020", "Promoted to Lead 2021", "Promoted in 2021",
+                     "Employee of 2021", "Night shift – ward 2019", "BLS — Heart Association, 2024",
+                     "Nurse — Hospital A, 2019 – 2021", "github.com/2019", "19/03 – 20/05"):
+            self.assertEqual(cv_build.date_shape(part), "", part)
+
+    def test_two_hyphens_join_dates_before_they_split_a_title(self):
+        document = render(entries("2019 -- 2021 | Porto\nNurse — Hospital A\n- did A"))
+        self.assertIn('<b>Hospital A</b></span><span class="right">Porto</span>', document)
+        self.assertIn('<span>Nurse</span><span class="right">2019 -- 2021</span>', document)
+
+    def test_a_title_on_the_dates_line_is_the_title(self):
+        body = "Recruiter — Example Agency | 2019 – 2021\nResponsible for hiring in three countries\n- Filled 40 roles"
+        document, warnings = noisy(entries(body))
+        self.assertIn("<b>Example Agency</b>", document)
+        self.assertIn('<span>Recruiter</span><span class="right">2019 – 2021</span>', document)
+        self.assertIn("<p>Responsible for hiring in three countries</p>", document)
+        self.assertEqual(warnings, "")
+
+    def test_a_name_with_a_year_is_not_an_entry_of_its_own_title_or_a_project_date(self):
+        document, warnings = noisy(entries("BLS 2024\nACLS 2023", "Certifications"))
+        self.assertIn("<p>BLS 2024</p>\n<p>ACLS 2023</p>", document)
+        self.assertEqual(warnings, "")
+        document, warnings = noisy(entries("Hackathon 2021\n- won\nExpo 2020 app\n- built it", "Projects"))
+        for name in ("Hackathon 2021", "Expo 2020 app"):
+            self.assertIn(f"<b>{name}</b>", document)
+        self.assertEqual(warnings, "")
+        for body in ("2020 – 2022\nRed Cross", "2020 | Porto\nRed Cross", "Volunteer — Red Cross\n2020"):
+            self.assertIn('class="job"', render(entries(body, "Volunteering")), body)
+        self.assertIn('<span class="right">March 2020</span>',
+                      render(entries("Web — Shop\nMarch 2020\n- x", "Projects")))
+
+
+class LeftOutFails(Command):
+    """Exit 5 for what an unattended run must not send. Inherits the helpers of Command, not its tests."""
+
+    def test_lines_left_out_fail_the_build_and_the_first_is_quoted(self):
+        head = "## Header\n### en\n- **Name:** Jane Doe\n"
+        cases = [head + "## Skills\n- loose one\n- loose two\n### en\n- kept\n",
+                 head.replace("## Header", "### en\n## Header") + "## Skills\n### en\n- kept\n",
+                 tab("- kept", heading="Header").replace("- kept", "- **Name:** Jane Doe")
+                 + "\n## Skills\n- loose one\n"]
+        for source, quoted in zip(cases, ("the first: - loose one", "'### en' comes before", "the first: - loose one")):
+            code, output = self.run_build(source=source)
+            self.assertEqual(code, cv_build.LOST_TEXT, output)
+            self.assertIn(quoted, output.split("error:")[1])
+        # A note beside a tab that does have text is only warned about.
+        beside = tab("- kept", heading="Header").replace("- kept", "- **Name:** Jane Doe") + "A loose line\n"
+        code, output = self.run_build(source=beside)
+        self.assertEqual(code, cv_build.NO_BROWSER, output)
+        self.assertIn("outside a language tab", output)
+
+    def test_a_title_line_alone_leaves_the_block_empty(self):
+        text = entries("**Title:** Work history") + "\n## Skills\n\n### en\n\n- a\n"
+        code, output = self.run_build(source=text)
+        self.assertEqual(code, cv_build.NO_BROWSER, output)
+        self.assertNotIn("Work history", render(text))
+        other = entries("**Title:** Work history") + "\n### pt-BR\n\nTexto\n"
+        self.assertEqual(cv_build.languages(cv_build.parse(other)), ["en", "pt-BR"])
+        self.assertIn("'Experience' has no en text", noisy(other)[1])
 
 
 class Markup(unittest.TestCase):
@@ -667,6 +746,7 @@ class Safety(Command):
 
 for name in [n for n in vars(Command) if n.startswith("test_")]:
     setattr(Safety, name, None)
+    setattr(LeftOutFails, name, None)
 
 
 class TabLanguages(unittest.TestCase):
