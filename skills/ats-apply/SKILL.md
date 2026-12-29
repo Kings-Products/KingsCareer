@@ -14,8 +14,9 @@ never has to decide.
 "Build my CV", "monta meu currículo", "update my CV": no posting, no form and no tailoring, so skip the rest of this skill except where a step
 here names it.
 
-1. Read the profile index (`CAREER_PROFILE`, as in §2). A **Tailored CV build** command of its own → that builder.
-2. **No CV texts** (the setting is `none`, or the file has only empty fields) → say what is needed: name, contacts,
+1. Read the profile index (`CAREER_PROFILE`, as in §2) and run `python3 -I <plugin>/lib/requirements.py cv-build`
+   (exit 1 → step 2). A **Tailored CV build** command of its own → that builder.
+2. **No CV texts** → say what is needed: name, contacts,
    each job with its dates, place, role, company and what was done, education, skills, and the languages wanted. The
    texts go in `cv/texts.md` (copy the plugin's `profile-template/cv/texts.md`, which explains the format; set CV
    texts in the index). Offer to fill it from a CV or LinkedIn text they give you, with only what it says, and show
@@ -63,6 +64,10 @@ profile's site notes for that specific site.
 
 ## 2. Resolve the answers — before the agent opens anything
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py ats-apply`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 1. `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said
    in one line; else ask) → index (CV and cover-letter paths per language), `facts.md`, `answers.md`,
    `rules.md`.
@@ -101,7 +106,8 @@ profile's site notes for that specific site.
 ## 2b. Tailored CV — when the profile asks for one
 
 Only when `rules.md` → Applications says an application sends a CV tailored to the posting, and its index
-names the **CV match command** and either the **tailored CV build** or the **CV texts**. Save the posting's text to a
+names the **CV match command** and either the **tailored CV build** or the **CV texts**
+(`python3 -I <plugin>/lib/requirements.py tailored-cv` says what is missing). Save the posting's text to a
 file first (`OUT/posting.txt`).
 
 **Which builder.** A build command named in the index is used as it is, with its own source. No command but **CV

@@ -71,7 +71,7 @@ Things worth a line in a form ("exceptional performance", "notable projects"):
 |---|---|
 | Primary | |
 | (your own groups: tools, methods, equipment, subjects…) | |
-| Languages spoken | `de: native · en: C1` |
+| Languages spoken | e.g. `de: native · en: C1` |
 
 ## Stories (for interviews, screenings and "tell me about…" questions)
 

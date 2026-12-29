@@ -11,6 +11,10 @@ this check. The **sources page and its command are the profile's**; this skill h
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py source-check`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (the **Sources page**, and the **sources command** that creates
 and updates rows, with its keys and the access options, when the profile has one), and the sources

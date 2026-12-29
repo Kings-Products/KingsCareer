@@ -25,6 +25,10 @@ analyst's job; `pipeline-keeper` still records the application's status change.
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py process-log`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists, said in
 one line; else ask) → index. Pipeline format `notion` → the Notion page: the processes, applications,
 opportunities, meetings and contacts data source ids, the page pattern, the rule "interview scheduled →

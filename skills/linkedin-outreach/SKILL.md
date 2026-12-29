@@ -25,6 +25,10 @@ The skills that read or send on LinkedIn (`job-sweep`, `job-apply`, `source-disc
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py linkedin-outreach`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (languages, invitation budget), `rules.md` → Outreach and Red
 flags, the `invite` and `dm` texts from where `templates/README.md` says they live (unreadable →

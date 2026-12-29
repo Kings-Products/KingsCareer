@@ -12,6 +12,10 @@ skills, languages, rate, links — each saved on its own. The **values** come fr
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py platform-profile`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (CV paths per language, the **site notes**, the LinkedIn URL),
 `facts.md`, `answers.md` (rate, salary, availability, work authorization, notice) and `rules.md`

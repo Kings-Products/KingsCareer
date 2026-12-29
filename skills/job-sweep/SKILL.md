@@ -11,6 +11,10 @@ profession: the terms come from the profile.
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py job-sweep`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (target roles, the pipeline format, **Scripted sources** and
 **Known-link command** when set), `rules.md` (Targeting, Red flags, Outreach exclusions) and the
@@ -26,10 +30,9 @@ From the sources page take:
   the sweepers' `TERMS`. A large board is searched by one term only (the first, or **Terms for large boards**), so
   there they are found only when named for it.
 - **Target rule** — which titles count as the target role and which to drop even when they
-  mention it: the sources page's target rule, or the one `rules.md` → Targeting holds (a "what to
-  record" or role-focus rule). Neither → ask the user (what roles they want, what to drop: another specialty,
-  management…), write the answer on the sources page, then go on. Never sweep with a rule of the
-  plugin's own.
+  mention it: the sources page's target rule, the one `rules.md` → Targeting holds (a "what to
+  record" or role-focus rule) or the index's target roles. When asking for it, ask also what to drop (another
+  specialty, management…) and write the answer on the sources page. Never sweep with a rule of the plugin's own.
 - **Frequency** and each source's **last run** — or an **activation** column (on / off per source):
   when the page has one, it replaces both (see step 2).
 - A row that points to a **catalog method that no longer exists** (a profile made with 1.3.0 lists catalog sources,

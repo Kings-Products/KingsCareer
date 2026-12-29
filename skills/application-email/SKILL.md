@@ -10,6 +10,10 @@ This skill is the **order** between the two.
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py application-email`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (send command, CV paths, languages), `rules.md`, `facts.md`
 (only for the facts the template needs), and the `email` text from where `templates/README.md`
