@@ -77,7 +77,7 @@ profile's site notes for that specific site.
    | The question | Answer | Shown to the user first? |
    |---|---|---|
    | In the answer bank, or the same question in other words ("most complex project", "hardest thing you built"), and the approved answer fits as it is | The approved answer | No |
-   | Presentation field: "Tell us about yourself", "Cover letter", "Why you" | The `cover-letter` text (from where `templates/README.md` says it lives), tailored to the posting: its stack and the must-haves the facts support, never a skill they don't. Follows the cover-letter rule below | No |
+   | Presentation field: "Tell us about yourself", "Cover letter", "Why you" | The `cover-letter` text (from where `templates/README.md` says it lives), tailored to the posting: its skills and the must-haves the facts support, never a skill they don't. Follows the cover-letter rule below | No |
    | About this company or this role ("why do you want to work here?") | `answer-writer` | **Yes, always**: also when an approved answer to another company is close |
    | New: a technical question, a specific project, an opinion | `answer-writer` | **Yes** |
    | Similar to an approved one, but it asks for something else, or you are not sure it is the same | `answer-writer`, with the approved answer it resembles | **Yes**, saying which one it resembles |

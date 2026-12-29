@@ -29,6 +29,11 @@ CV = "Built services in Python. Wrote unit tests."
 MASTER = "Worked with Go for two years. Never used gRPC."
 
 
+def template_example():
+    path = ROOT / "profile-template" / "cv-vocabulary.json"
+    return json.loads(path.read_text(encoding="utf-8"))["example"]
+
+
 def status_of(report):
     return {r["term"]: (r["status"], r["required"]) for r in report["keywords"]["rows"]}
 
@@ -80,11 +85,48 @@ class Sorting(Tmp):
         self.assertEqual(got["Docker"], ("missing", False))
 
 
+NURSE_POSTING = """Registered Nurse, night shift.
+- wound care and medication administration
+- patient assessment, wound care documentation
+BLS certification required."""
+
+
+class NoCoverage(Tmp):
+    def run_main(self, vocab, posting=NURSE_POSTING):
+        args = ["--posting", self.file("p.txt", posting), "--cv", self.file("cv.md", "Ward nurse."),
+                "--vocabulary", self.file("v.json", json.dumps(vocab))]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cv_match.main(args), 0)
+        return out.getvalue(), err.getvalue()
+
+    def test_an_empty_vocabulary_says_to_fill_it_and_lists_the_postings_phrases(self):
+        out, err = self.run_main({"terms": {}})
+        for text in (out, err):
+            self.assertIn("your vocabulary has no terms. Fill your vocabulary", text)
+        self.assertNotIn("None", out)
+        for phrase in ("wound care", "medication administration", "patient assessment", "BLS"):
+            self.assertIn(phrase, out)
+        self.assertLess(out.index("wound care"), out.index("medication administration"))  # said twice
+
+    def test_a_vocabulary_of_another_field_says_none_of_its_terms_is_there(self):
+        out, err = self.run_main({"terms": {"Bookkeeping": ["bookkeeping"]}})
+        self.assertIn("none of your vocabulary's terms is in this posting", err)
+        self.assertIn("medication administration", out)
+
+    def test_a_vocabulary_that_matches_has_no_warning_and_no_phrases(self):
+        out, err = self.run_main({"terms": {"Wound care": ["wound care"]}})
+        self.assertEqual(err, "")
+        self.assertIn("Coverage of required terms: **0%**", out)
+        self.assertNotIn("medication administration", out)
+
+
 class Vocabulary(Tmp):
-    def test_the_shipped_template_is_a_valid_vocabulary(self):
+    def test_the_shipped_template_has_no_live_terms_and_a_usable_example(self):
         vocab = cv_match.load_vocabulary(str(ROOT / "profile-template" / "cv-vocabulary.json"))
-        self.assertGreaterEqual(len(vocab["terms"]), 10)
-        self.assertEqual(status_of(self.report(posting="We use Python and docker.", vocab=vocab))["Python"], ("found", True))
+        self.assertEqual((vocab["terms"], vocab["related"]), ({}, []))
+        example = cv_match.load_vocabulary(self.file("v.json", json.dumps(vocab["example"])))
+        self.assertEqual(status_of(self.report(posting="We use Python and docker.", vocab=example))["Python"], ("found", True))
 
     def test_a_bad_vocabulary_stops_with_a_message(self):
         for body in ("not json", "{}", '{"terms": {"A": []}}', '{"terms": {"A": ["a"]}, "related": [["A", "B"]]}'):
@@ -116,7 +158,7 @@ class Vocabulary(Tmp):
         self.assertTrue(vocab["HTML"].search("HTML+CSS"))
 
     def test_the_templates_go_and_rest_do_not_match_ordinary_words(self):
-        vocab = cv_match.compile_vocab(cv_match.load_vocabulary(str(ROOT / "profile-template" / "cv-vocabulary.json"))["terms"])
+        vocab = cv_match.compile_vocab(template_example()["terms"])
         for text in ("you will go to the office", "the rest of the team", "we go there and rest"):
             for term in ("Go", "REST APIs"):
                 with self.subTest(text=text, term=term):

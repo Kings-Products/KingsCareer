@@ -15,7 +15,7 @@ writes its own command follows it, and the skills send exactly these keys.
   {"name": "Acme", "create": true, "url": "https://boards.greenhouse.io/acme", "type": "board",
    "region": ["Brazil"], "category": "Greenhouse", "access": "api",
    "how": "GET https://boards-api.greenhouse.io/v1/boards/acme/jobs — no pagination (42 jobs, all in one response)",
-   "notes": "tech employer; iOS roles today: 0", "activation": "on", "script": "<path>/acme.txt",
+   "notes": "roles of the target today: 0", "activation": "on", "script": "<path>/acme.txt",
    "result": "<queue>/results/acme.json"},
   {"name": "Old Board", "activation": "off", "reason": "captcha",
    "notes": "off: CAPTCHA on the first visit (2026-12-03)"},
@@ -35,7 +35,7 @@ writes its own command follows it, and the skills send exactly these keys.
 | `how` | The method, verbatim from the validator: the request, the fields, **and its pagination sentence** (no pages with the proof, or the parameter, total, stop condition and parallel cap) | With `access` |
 | `notes` | Short free text: what was seen, a partial read (`partial <read>/<total> pages on <date>: <why>`), an off detail | Any |
 | `activation` | `on` / `off` in the profile's names — whether the sweep reads the source | A switch |
-| `reason` | **Required when `activation` is `off`** — why, from the off-reason list below, so a later search for another stack or person can switch the source back on by reason. The command refuses an off switch without it | With `activation: off` |
+| `reason` | **Required when `activation` is `off`** — why, from the off-reason list below, so a later search for another field can switch the source back on by reason. The command refuses an off switch without it | With `activation: off` |
 | `last_run` | ISO date of the sweep that read the source | After a sweep |
 | `script` | Path of the file with the source's script. **Required on a source that is on through an API or a page**: the plugin's command skips such an entry without it | New source; a new or repaired script |
 | `result` | The lead's file in the queue's `results/` folder. The command sets `"recorded": true` in it when the row is written, and `"script": true` when the entry's script is stored, before it goes on to the next source: a long list shows its progress source by source | Queue run |
@@ -51,7 +51,7 @@ own options:
 
 | Reason | Meaning |
 |---|---|
-| `not-tech` | The company has a listing but hires no tech people today — switched back on for another search |
+| `other-field` | The company has a listing, but hires in another field and only an agent could read it: switched back on when the search changes. Rows written by older versions say `not-tech` |
 | `browser-only` | Readable only in a browser, and not worth an agent per run for this search |
 | `captcha` | A CAPTCHA or "verify you are human" challenge on the listing — never solved |
 | `login` | The listing only opens logged in |

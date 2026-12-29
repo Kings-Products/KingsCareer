@@ -13,6 +13,7 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 | Country aliases     | `USA, US -> United States; UK -> United Kingdom`   spellings folded into one Country option |
 
 Every word is the profile's own: nothing here knows a profession. A term matches as a whole word, case-insensitive; a space or hyphen inside it matches either.
+A term of 4 or more letters that ends in one also matches its plural with "s" (`nurse` finds "Nurses").
 
 Without Notion, the same rows filter a sweep's script results:
 
@@ -88,7 +89,9 @@ LABELS = {"target terms": "include", "other-stack terms": "other", "excluded ter
 
 def term_rx(term, flags=re.I):
     body = "[- ]?".join(re.escape(p) for p in re.split(r"[ -]", term.strip()))
-    return re.compile(rf"(?<!\w){body}(?!\w)", flags)
+    # Not under 4 letters: an "s" turns a short term into another word.
+    plural = "s?" if term.strip()[-1:].isalpha() and sum(c.isalpha() for c in term) >= 4 else ""
+    return re.compile(rf"(?<!\w){body}{plural}(?!\w)", flags)
 
 
 def any_term(terms, text, flags=re.I):

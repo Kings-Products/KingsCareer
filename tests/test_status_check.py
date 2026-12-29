@@ -144,6 +144,9 @@ class LooseEvidence(unittest.TestCase):
         self.assertFalse(status_check.title_in("Acme → Senior iOS Engineer", "our curiosity drives us"))
         self.assertFalse(status_check.title_in("Acme → Senior Data Engineer", "metadata and databases"))
         self.assertTrue(status_check.title_in("Acme → Senior iOS Engineer", "we hire ios developers"))
+        self.assertTrue(status_check.title_in("Acme → Lead iOS Developer", "we hire ios developers"))
+        # Outside the developer ladder the word is part of the job's name.
+        self.assertFalse(status_check.title_in("Acme → Lead Nurse", "open roles | nurse |"))
 
     def test_a_dead_link_redirected_to_a_list_page_with_a_weak_title_match_is_never_open(self):
         link = {**REC, "title": "Acme → Senior iOS Engineer", "link": "https://careers.example.com/jobs/senior/98765"}

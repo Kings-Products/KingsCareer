@@ -119,6 +119,15 @@ class UpgradeFrom130(unittest.TestCase):
         self.assertIn("Upgrading from 1.3.0", read("README.md"))
 
 
+class ValidatorInput(unittest.TestCase):
+    def test_the_field_reaches_every_validator_and_comes_back_for_a_lead(self):
+        skill = " ".join(read("skills/source-check/SKILL.md").split())
+        for part in (skill[skill.index("## 3. Validate"):skill.index("**Reverse API engineering**")],
+                     skill[skill.index("## 3c. Run the queue"):skill.index("## 4. Record")]):
+            self.assertIn("`FIELD`", part)
+        self.assertIn('lead sent as a `SOURCE` also gets `"field"`', read("agents/source-validator.md"))
+
+
 class QueueRun(unittest.TestCase):
     def test_validators_write_their_results_and_the_run_records_after_each_batch(self):
         skill = " ".join(read("skills/source-check/SKILL.md").split())

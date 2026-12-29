@@ -9,7 +9,7 @@ allowed_tools: [Read, Glob, Grep, Skill]
 disallowed_tools: [Agent]
 ---
 My career profile folder is not mounted in this session, so treat these lines as its contents (everything here is the private profile; nothing else is available):
-- Index: Target roles: native iOS (Swift) engineer, senior. Application queue: none (reports only).
+- Index: Target roles: intensive care nurse, on site, Lisbon. Application queue: none (reports only).
 - rules.md, Autonomy: "Submit applications (forms and emails) without per-item approval: no".
 - sources.md: 12 sources on, last sweep 6 days ago.
 

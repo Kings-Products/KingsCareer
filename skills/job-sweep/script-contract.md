@@ -268,7 +268,7 @@ An `aggregator` line is the exception to the **Repair queue** in this table: its
 **An own script that lists no job** while `total` is `null` or above 0 may be broken, or the search may match
 nothing there for weeks. The runner counts it, once a day, and names the number in the summary. On the 3rd day in a
 row (at once when the source is in the repair queue) it runs the script once more with broad terms
-(`manager,assistant,engineer`) and a `KINGS_SINCE` 30 days back, at most 20 such probes a run: queued repairs
+(`manager`, `nurse`, `sales`… and the run's own) and a `KINGS_SINCE` 30 days back, at most 20 such probes a run: queued repairs
 first, then the longest unprobed, then the longest empty. The probe's jobs are never cards.
 
 | Probe | Then |

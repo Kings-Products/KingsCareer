@@ -93,6 +93,21 @@ class DefaultsTest(ProfileCase):
     def test_default_aliases(self):
         self.assertEqual(target_rule.load().country("USA"), "United States")
 
+    def test_a_term_of_four_letters_or_more_also_matches_its_plural(self):
+        target = Target({"include": "nurse, recruiter", "exclude_title": "intern, home health aide"})
+        for title in ("Nurses - Night Shift", "Technical Recruiters", "Registered Nurse"):
+            self.assertTrue(target.is_target_role(title), title)
+        for title in ("Nurse Interns", "Nurses and Home Health Aides", "Nursery Assistant"):
+            self.assertFalse(target.is_target_role(title), title)
+
+    def test_short_terms_and_terms_ending_in_a_symbol_have_no_plural(self):
+        self.assertFalse(target_rule.any_term(["ios", "app", "c++"], "IOSS apps C++s"))
+
+    def test_an_ambiguous_term_in_the_plural_still_needs_its_companion(self):
+        target = Target({"include": "swift", "ambiguous": "SWIFT: ios"})
+        self.assertFalse(target.is_target_role("Analyst, SWIFTs and payments"))
+        self.assertTrue(target.is_target_role("Swifts wanted"))
+
     def test_terms_match_whole_words_with_flexible_separators(self):
         target = Target({"include": "objective-c, .net maui, ios"})
         self.assertTrue(target.has_target_term("Objective C developer"))

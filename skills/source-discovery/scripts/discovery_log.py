@@ -8,7 +8,7 @@ company page is opened twice:
   companies.tsv   company_id, name, website, industry, size, from_recruiters, first_seen, stage, note
 
 Stages of a company: new (link saved) -> site (website read) -> a verdict from source-check
-(source, no-listing, not-tech, login, dead), or known (already on the sources page) or
+(source, no-listing, login, dead), or known (already on the sources page) or
 excluded (the profile's exclusion list).
 
 Commands (every one prints a short summary; JSON goes to the file given):

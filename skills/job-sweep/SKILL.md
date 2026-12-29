@@ -7,7 +7,7 @@ description: 'Sweeps the candidate''s job sources — aggregators, curated lists
 
 The **sources** and the **search terms** are the profile's; this skill holds the order and the
 [catalog](sources-catalog.md): the LinkedIn source, which the plugin ships, and how to read a board by platform. Every other source is the user's own, some with a ready script in [aggregators/](aggregators/README.md). Nothing here is specific to a
-stack: the terms come from the profile.
+profession: the terms come from the profile.
 
 ## 1. Load
 
@@ -27,7 +27,7 @@ From the sources page take:
   there they are found only when named for it.
 - **Target rule** — which titles count as the target role and which to drop even when they
   mention it: the sources page's target rule, or the one `rules.md` → Targeting holds (a "what to
-  record" or role-focus rule). Neither → ask the user (what roles they want, what to drop: another stack, QA,
+  record" or role-focus rule). Neither → ask the user (what roles they want, what to drop: another specialty,
   management…), write the answer on the sources page, then go on. Never sweep with a rule of the
   plugin's own.
 - **Frequency** and each source's **last run** — or an **activation** column (on / off per source):
@@ -194,7 +194,7 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
 BOARD_TERMS: <the sources page's "Terms for large boards", when filled>
-TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days; the Target and Check-the-description terms when the latter are set>
+TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, specialties to skip, eligibility, Freshness in days; the Target and Check-the-description terms when the latter are set>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
 SINCE:     <the window of step 2>
 REJECTED:  <run>/rejected/<group>.tsv
@@ -316,7 +316,7 @@ database (pull to the markdown page, push, run the scripts). Three ways to use t
   (only the differences; `notion_schema.py` prints the keys). `profile-template/notion.md` explains both.
 - **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts.
 
-What titles count (target terms, other stacks, country aliases) is read from the profile's `rules.md` →
+What titles count (target terms, other specialties, country aliases) is read from the profile's `rules.md` →
 Targeting. Each part is optional on its own: sources in markdown with opportunities in Notion works, and the
 other way round.
 
@@ -326,9 +326,9 @@ other way round.
 Sources read: <read>/<active>   (active sources whose last run is this run's date)
 New and relevant: <n>
   <company> — <role> | <location / eligibility> | <pay> | <posted> | <source> | <link>
-For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
+For you to decide: <n>      (one line each, with the doubt: mixed specialties, eligibility, seniority)
 Already in the pipeline: <n> (names only)
-Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
+Discarded: <n> by reason   (US-only, other country, junior, specialty, closed)
 Dropped by their description: <n> (no target term; the sum of script_cards.py, every `check` and the briefers' `not-target`; only with Check-the-description terms)
 Not read back: <name> — say "sweep only <name> since <SINCE>" (only when the search changed)
 Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)

@@ -5,7 +5,7 @@ description: Discovers new job sources through the recruiters in the user's Link
 
 # Source discovery
 
-A recruiter's experience list is a map of companies that hire tech people. This skill turns the
+A recruiter's experience list is a map of companies that hire people like the user. This skill turns the
 user's recruiter connections into **new sources**, in stages that each finish before the next
 starts, so nothing is opened twice:
 
@@ -55,9 +55,10 @@ searches filtered to first-degree connections:
 https://www.linkedin.com/search/results/people/?keywords=<terms>&network=%5B%22F%22%5D&origin=FACETED_SEARCH&page=<n>
 ```
 
-Terms: `tech recruiter`, `technical recruiter`, `talent acquisition`, `IT recruiter`,
-`technical sourcer`, plus the profile's location terms (e.g. `latam`, `nearshore`) and the
-interface language's word for recruiter. Up to ~10 pages per term while results keep coming.
+Terms: `recruiter`, `talent acquisition`, `sourcer` and the interface language's word for recruiter, then
+`<field> recruiter` for the field of the index's `Target roles` (`tech recruiter`, `healthcare recruiter`,
+`finance recruiter`…) and, for a field that hires through HR or its own coordinators (schools, clinics), those
+titles. Add the profile's location terms. `Target roles` empty → ask, never assume a field. Up to ~10 pages per term while results keep coming.
 A list the user already keeps (names or slugs of recruiter connections) can seed or replace the
 search — ask for it when the profile points to one.
 
@@ -66,7 +67,7 @@ python3 -I scripts/discovery_log.py people "$LOG" search-*.json --out pending.js
 ```
 
 `pending.json` holds everyone not read yet. A batch is **20 recruiters** (`rules.md` → Discovery →
-*Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about tech recruiting and the user's target regions, and vary the
+*Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about recruiting in the user's field and target regions, and vary the
 employers (five people from the same company read the same companies).
 
 **From an application.** `job-apply` §4c can hand over the slugs of one company's recruiters (found with
@@ -136,8 +137,8 @@ records them (its sources command, or the sources page by hand). Then:
 python3 -I scripts/discovery_log.py verdicts "$LOG" <validator output files>
 ```
 
-Any company that hires tech people is worth a source, even with no opening for the user's target
-today: the system serves other stacks and other people too.
+Any company with a readable listing is worth a source, even with no opening for the user's target today: people
+change what they look for. `source-check` decides which ones start on.
 
 ## Output
 
@@ -145,7 +146,7 @@ today: the system serves other stacks and other people too.
 Recruiters read: <n> (<n> waiting for the next batch)
 Companies: <n> links saved · <n> duplicates across profiles · <n> already in the log · <n> already sources · <n> new
 Websites: <n> read · <n> without a website
-Sources: <n> created (<n> API · <n> page · <n> browser) · <n> no listing · <n> not tech · <n> down
+Sources: <n> created (<n> API · <n> page · <n> browser) · <n> no listing · <n> of another field · <n> down
 ```
 
 Then the openings matching the profile's target that the validators saw (not recorded — that's

@@ -76,7 +76,7 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          is named in <out>/empty.tsv. A proof holds for PROOF_DAYS days, or until the board lists a job.
          An own script that lists no job while not saying the board is empty (total null or above 0) is only counted,
          once a day. On the BLANK_RUNS-th day in a row (or at once, when the source is in the repair queue) it runs once
-         more with PROBE_TERMS and a KINGS_SINCE of PROBE_DAYS, at most MAX_PROBES a run (queued repairs first, then
+         more with PROBE_TERMS plus the run's terms and a KINGS_SINCE of PROBE_DAYS, at most MAX_PROBES a run (queued repairs first, then
          the longest unprobed). Any job listed means it works
          (not probed again for PROBE_HOLD_DAYS); a probe that fails or times out says nothing; "suspect" only after
          empty probes on FAILED_PROBES days. The probe's jobs are never returned. --accept holds for PROOF_DAYS.
@@ -130,6 +130,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import generic_check  # noqa: E402
 from link_keys import is_tracking  # noqa: E402
+from target_rule import any_term  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 AGGREGATORS = os.path.join(os.path.dirname(HERE), "aggregators")
@@ -183,7 +184,8 @@ EMPTY_DAYS, EMPTY_PER_RUN, PROOF_DAYS = 3, 5, 60
 # A narrow search can find nothing for weeks, so an own script with no job this many days in a row is only probed: a
 # search broad enough that a working script lists something. It is suspect after FAILED_PROBES days of empty probes.
 BLANK_RUNS, FAILED_PROBES, MAX_PROBES, PROBE_HOLD_DAYS = 3, 2, 20, 7
-PROBE_TERMS, PROBE_DAYS = "manager,assistant,engineer", 30
+# Broad words of many fields; the run's own terms are searched too.
+PROBE_TERMS, PROBE_DAYS = "manager,assistant,engineer,analyst,sales,nurse,teacher,driver", 30
 BLANK_KEYS = ("blank", "blank_on", "failed", "failed_on", "probed_on", "passed_on", "accepted_on")
 
 
@@ -614,10 +616,7 @@ def run_code(code, scratch, env=None, terms=""):
 
 def term_filter(terms):
     terms = [t.strip() for t in terms.split(",") if t.strip()] if terms else []
-    if not terms:
-        return lambda title: True
-    rx = re.compile(r"(?<![\w])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w])", re.I)
-    return lambda title: bool(rx.search(title or ""))
+    return lambda title: not terms or any_term(terms, title or "")
 
 
 def run_one(source, code, terms, since, known, earlier=None):
@@ -947,14 +946,15 @@ def queued(repair, source_id):
     return bool(repair) and any(map(os.path.exists, queued_files(repair, source_id)))
 
 
-def probe(code):
+def probe(code, terms=""):
     """"listed", "none" (it ran well and listed nothing) or "unknown" (it failed, timed out or was cut short)."""
     since = (datetime.date.today() - datetime.timedelta(days=PROBE_DAYS)).isoformat()
+    words = dict.fromkeys(t.strip() for t in (PROBE_TERMS + "," + terms).split(",") if t.strip())
     with tempfile.TemporaryDirectory() as scratch:
         env = script_env(scratch, since, None)
         env.pop("KINGS_BOARD_TERMS", None)  # the run's own narrow choice
         try:
-            _, jobs, notes = run_code(code, scratch, env, PROBE_TERMS)
+            _, jobs, notes = run_code(code, scratch, env, ",".join(words))
             outcome = "unknown" if "incomplete" in notes else "none"
         except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
             jobs, outcome = [], "unknown"
@@ -990,7 +990,7 @@ def blank_entry(result, last, opts, today):
             entry.update(failed=last.get("failed", 0) + 1, failed_on=today)
     result["blank_runs"] = entry["blank"]
     if entry.get("failed", 0) >= FAILED_PROBES:
-        result.setdefault("suspect", "no job listed, and probes on %d days (%s, %d days back) listed none either"
+        result.setdefault("suspect", "no job listed, and probes on %d days (%s and the run's terms, %d days back) listed none either"
                           % (entry["failed"], PROBE_TERMS, PROBE_DAYS))
     return entry, False
 
@@ -1200,7 +1200,7 @@ def run(opts):
         name, code = source.get("name", source["id"]), codes[source["id"]]
         progress.start(name, most_time(code))
         try:
-            by_id[source["id"]]["probe"] = probe(code)
+            by_id[source["id"]]["probe"] = probe(code, opts.terms)
         finally:
             progress.probed(name)
 

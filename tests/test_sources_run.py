@@ -845,6 +845,13 @@ else:
         self.assertFalse(match("Biosciences"))
         self.assertTrue(sr.term_filter("")("anything"))
 
+    def test_term_filter_matches_plurals_and_either_separator_like_the_targeting(self):
+        match = sr.term_filter("nurse,full stack,rn")
+        for title in ("Registered Nurses", "Nurse", "Full-Stack Lead", "RN - Night"):
+            self.assertTrue(match(title), title)
+        self.assertFalse(match("Nursery Assistant"))
+        self.assertFalse(match("RNs"))  # under 4 letters an "s" makes another word
+
     def test_failure_is_retried_and_resumes_where_it_stopped(self):
         code = ('import json, os, sys\n'
                 'if "KINGS_RESUME" not in os.environ:\n'
@@ -1016,7 +1023,7 @@ class BlankReadTests(Base):
                 self.approve_add("own", self.script(total))
                 result, _ = self.read()
                 self.assertEqual((result["jobs"], "suspect" in result), ([], False))
-                self.assertEqual(self.probes(), ["manager,assistant,engineer|" + ago(30)])
+                self.assertEqual(self.probes(), [sr.PROBE_TERMS + ",ios|" + ago(30)])
                 self.assertEqual((self.kept()["passed_on"], self.kept()["ok"]), (ago(0), ago(0)))
                 self.assertNotIn("blank", self.kept())
                 self.before(passed_on=ago(6), ok=ago(6))
