@@ -18,8 +18,9 @@ _SOFTWARE = (r"(?:software|solutions?|systems?|enterprise|cloud|data|application
 _SOFTWARE_PT = r"(?:software|solu[çc][õo]es|sistemas|dados|cloud|nuvem|ti|ios|android|mobile)"
 # A title of the developer ladder, where "staff", "principal", "lead" or "architect" is a level and not the job.
 DEVELOPER = re.compile(
-    r"\b(?:engineer|developer|programmer|sde|sre|devops|dev|engenheir[oa]|desenvolvedora?|desarrolladora?|ingenier[oa])\b|"
-    r"\b(?:tech|technical|team|squad|chapter|engineering|software|ios|android|mobile|back[- ]?end|"
+    r"\b(?:engineer|developer|programmer|sde|sre|devops|dev|engenheir[oa]|desenvolvedora?|desarrolladora?|ingenier[oa]|"
+    r"d[ée]veloppeu(?:r|se)|software|ios|android|technical staff)\b|"
+    r"\b(?:tech|technical|team|squad|chapter|engineering|mobile|back[- ]?end|"
     r"front[- ]?end|full[- ]?stack)\s+lead\b|"
     rf"\b{_SOFTWARE}\s+(?:architect|arquitet[oa])\b|\barquitet[oa]\s+(?:de\s+)?{_SOFTWARE_PT}\b", re.I)
 RUNGS = {"lead", "staff", "principal"}

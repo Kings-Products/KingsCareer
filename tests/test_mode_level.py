@@ -113,7 +113,8 @@ class ModeLevel(unittest.TestCase):
 
     def test_an_architect_is_a_level_only_next_to_software_words(self):
         for title in ("Software Architect", "Solutions Architect", "iOS Architect", "Arquiteto de Software",
-                      "Arquiteta de Soluções", "Senior Cloud Architect"):
+                      "Arquiteta de Soluções", "Senior Cloud Architect", "Arquiteto(a) de Software",
+                      "Test Lead Android", "Member of Technical Staff (iOS)", "Lead Développeur"):
             with self.subTest(title=title):
                 self.assertEqual(self.one(title=title).get("level"), "staff-lead")
         for title in ("Landscape Architect", "Arquiteta de Interiores", "Project Architect"):
