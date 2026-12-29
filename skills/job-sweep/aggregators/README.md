@@ -218,8 +218,8 @@ read the site instead.
 - **Limits:** no published limit; 1.5 seconds between pages of 50, up to 1,000 recent jobs per term. 14 s for one
   day.
 - **Rules:** made by the site for AI assistants, with no login. No terms of use for the job portal were found beyond
-  the company's own for its products, which say nothing about automated reading. Keep each link as it comes. A few
-  links with letters in the address answer 404.
+  the company's own for its products, which say nothing about automated reading. Keep each link as it comes. Links with
+  letters in the address often answer 404.
 
 ## Platsbanken
 
@@ -241,10 +241,10 @@ read the site instead.
   sweep (one day earlier too, as its dates are UTC), in every country or in the ones on the line. Each country is
   searched on its own while the 45 requests reach every term; past that, one search covers them all. Titles are in each country's language: use it for the countries
   you choose.
-- **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 500 jobs
-  per term and 45 requests a run. Past that the report says `incomplete`, names any term never searched, and an agent
-  reads the rest. For eight days: 1,091 jobs in 309 s with
-  no country, 1,393 in 366 s with `country=DE` and German terms.
+- **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 2,250 jobs
+  per term. A pass makes 45 requests at most; cut by that or by its time, it is gone on with, up to 3 more times and 20
+  minutes in all. What is left after that is `incomplete`: an agent reads it, from where the script stopped. One day of
+  `Krankenpfleger` with `country=DE` gave 2,250 jobs in 11 minutes, two passes, and a few left.
 - **Rules:** [legal notice](https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European
   Labour Authority.
 
@@ -278,8 +278,9 @@ read the site instead.
   company's own posting.
 - **How it is read:** [`neobankbeat.py`](neobankbeat.py) downloads the one [data
   file](https://www.neobankbeat.com/jobs/data.json) the site publishes (about 20 MB).
-- **Terms and dates:** no search: the sweep picks your terms. The file is refreshed about once a week, so jobs up to 7
-  days older than your window are kept too, with no date. A file generated before your last sweep gives nothing. About
+- **Terms and dates:** no search: the sweep picks your terms. The file is refreshed often (it can be a day or a week), so
+  jobs up to 7 days older than your window are kept too, with no date. A file generated more than two days before your last
+  sweep gives nothing. About
   one row in five has no date in the file and is kept on every run that reads it, so on a short window about half of
   what comes back is undated.
 - **Limits:** one download a run, 1 s.

@@ -548,9 +548,16 @@ class NewBoards(Boards):
         result = self.run_script(load("neobankbeat"), self.ANSWERS["neobankbeat"](rows), since="2026-12-10")
         self.assertEqual([(j["date"], j["posted"]) for j in result["jobs"]], [(None, "2026-12-08")])
 
+    def test_whatjobs_old_jobs_do_not_make_an_answer_full(self):
+        old = self.ANSWERS["whatjobs"]([ROWS["whatjobs"](1, n) for n in range(10)])
+        module = load("whatjobs")
+        module.MARKETS = ["us"]
+        self.assertNotIn("capped", self.run_script(module, old, since="2026-12-10"))
+        self.assertIn("capped", self.run_script(load("whatjobs"), old, old, since="2026-12-01", KINGS_COUNTRY="US"))
+
     def test_neobankbeat_gives_nothing_from_a_file_older_than_the_window(self):
         rows = [ROWS["neobankbeat"](8, 1), dict(ROWS["neobankbeat"](8, 2), posted=None)]
-        stale = json.dumps({"generated": "2026-12-09", "jobs": rows}).encode()
+        stale = json.dumps({"generated": "2026-12-07", "jobs": rows}).encode()
         result = self.run_script(load("neobankbeat"), stale, since="2026-12-10")
         self.assertEqual((result.get("error"), result["jobs"]), (None, []))
         self.assertEqual(len(self.run_script(load("neobankbeat"), stale, since="2026-12-09")["jobs"]), 2)
@@ -652,6 +659,69 @@ class Options(Boards):
         self.assertEqual([q.get("employment_type") for q in queries][4:],
                          ["Full-time", "Part-time", "Contract", "Temporary"])
         self.assertEqual((len(result["jobs"]), "capped" in result), (6, False))
+
+
+class GoingOn(unittest.TestCase):
+    """A shipped script that runs out of its own requests or time is run again from where it stopped."""
+
+    # A stand-in for a shipped script: `_common.read` over pages of one job each, two requests a pass.
+    SCRIPT = (
+        "# timeout: 600\n"
+        "import os, sys, urllib.error\n"
+        "sys.path.insert(0, %r)\n"
+        "import _common as common\n"
+        "def page_of(term, page, deadline):\n"
+        "    if page == int(os.environ.get('REFUSE_AT', 0)):\n"
+        "        raise urllib.error.HTTPError('u', int(os.environ.get('REFUSAL', 429)), 'no', {}, None)\n"
+        "    last = int(os.environ['PAGES'])\n"
+        "    return [page], page < last\n"
+        "convert = lambda n: {'title': 'Nurse', 'link': 'https://example.com/%%d?utm_x=%%f' %% (min(n, int(os.environ.get('DISTINCT', 99))), os.getpid()),\n"
+        "                     'date': None}\n"
+        "def main():\n"
+        "    result = common.search('paged', page_of, convert, gap=0, max_pages=50, max_requests=2)\n"
+        "    if not os.environ.get('KINGS_RESUME'):\n"
+        "        common.capped(result, 'the first answer was full')\n"
+        "    return result\n"
+        "common.emit(main)\n")
+
+    def go(self, pages, **env):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "paged.py").write_text(self.SCRIPT % str(DIR))
+            env = dict(sr.own_env(), PAGES=str(pages), KINGS_PROGRESS=os.path.join(folder, "p"), **env)
+            with mock.patch.object(sr, "AGGREGATORS", folder), \
+                    mock.patch.object(sr.subprocess, "run", wraps=sr.subprocess.run) as run:
+                _, jobs, notes = sr.run_code("aggregator paged", folder, env, "nurse")
+        self.passes = [c.kwargs for c in run.call_args_list]
+        return jobs, notes
+
+    def test_it_goes_on_and_finishes_and_keeps_an_earlier_cap(self):
+        jobs, notes = self.go(5)
+        self.assertEqual((len(self.passes), len(jobs)), (3, 5))
+        self.assertEqual(notes, {"capped": "the first answer was full"})
+        self.assertIn("KINGS_RESUME", self.passes[1]["env"])
+        self.assertLessEqual(int(self.passes[1]["env"]["KINGS_SECONDS"]), sr.CONTINUED_TIMEOUT)
+
+    def test_it_stops_at_the_limit_and_carries_where_it_stopped(self):
+        jobs, notes = self.go(20)
+        self.assertEqual((len(self.passes), len(jobs)), (1 + sr.MORE_PASSES, 8))
+        self.assertIn("request limit", notes["incomplete"])
+        self.assertEqual((notes["resume"]["page"], notes["missing"]), (9, ["nurse"]))
+
+    def test_no_pass_after_a_refusal(self):
+        for code, pages in (("429", 3), ("403", 3), ("400", 2)):
+            with self.subTest(code):
+                _, notes = self.go(20, REFUSE_AT=str(pages), REFUSAL=code)
+                self.assertEqual(len(self.passes), 2 if pages == 3 else 1)
+                self.assertIn("incomplete", notes)
+
+    def test_no_pass_when_there_is_no_time_for_one(self):
+        with mock.patch.object(sr, "CONTINUED_TIMEOUT", sr.LEAST_PASS - 1):
+            _, notes = self.go(20)
+        self.assertEqual((len(self.passes), notes["missing"]), (1, ["nurse"]))
+
+    def test_the_same_job_of_two_passes_comes_once(self):
+        jobs, _ = self.go(6, DISTINCT="3")
+        self.assertEqual((len(self.passes), len(jobs)), (3, 3))
 
 
 class Answer:

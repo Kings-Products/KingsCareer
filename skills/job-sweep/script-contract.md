@@ -173,6 +173,11 @@ sweep.
   | `KINGS_BOARD_TERMS` | Only with `--board-terms`: what `ats_list` searches a Workday board by, instead of the first term |
   | `KINGS_SINCE` | The sweep's date window (`YYYY-MM-DD`), when it has one. A source that can sort by date stops at the first older posting; one that can't still reads everything (the runner filters the dates). A board of thousands that lists newest first is read this way, never to the end (rule 6): [`script-templates/newest_first_since.py`](script-templates/newest_first_since.py) |
 
+  A script of the plugin that leaves searches unread also prints `"resume"` (where they stopped), `"missing"` (their
+  terms) and, when only its own requests or time ran out and the site refused nothing, `"more": true`: the runner
+  runs it again from `resume`, at most 3 more times and 1,200 s in all, keeping every job once and every `capped`.
+  An own script is never run again for this.
+
   When the second try fails too, the result keeps `partial` (`read` jobs and `resume`): the read jobs
   become cards, and the agent that sweeps the source this run is told to **continue from `resume`**,
   never to read it again from the start. A script without progress fails as a whole, as before.
@@ -195,7 +200,7 @@ sweep.
   the `source-validator` agent; a source behind a real one is recorded **off** and has no script.
 - **`robots.txt`** follows the profile's "Respect robots.txt" rule (access policy). Whatever it says, a script
   stays as light as the agent's read would be: few parallel requests, a pause on HTTP 429.
-- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; the shipped script's own limit for `aggregator` lines; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
+- **Time limit**: the run as a whole has none. One source that hangs must not hold it, so the runner stops a script after 180 s (600 s for `linkedin_jobs` lines; the shipped script's own limit for `aggregator` lines, and 1,200 s for all its passes when it is gone on with; 1,200 s for a Workday `ats_list`, which hands back what it read as `incomplete` after 800 s). A source that needs
   longer (many terms, a slow API) says so in a `# timeout: <seconds>` line (at most 600, and it wins over the
   default) and saves its progress, so a cut run resumes where it stopped.
 - No writes outside the scratch folder; no state between runs.
@@ -253,7 +258,7 @@ Sites change. The runner notices by itself and says so in `script-results.json`:
 | `pending-approval` | The script is new or changed and the user has not approved it: it was **not run** | An agent reads the source, as with no script | Nothing to repair: the user reviews it (`pending`, `show`, `approve`) |
 | `paused` | The LinkedIn reader was refused, or the LinkedIn pause file holds today's date. Never `suspect`, even with a total of 0 | Its jobs read before the refusal are kept as cards; **no agent reads the source today**, the report lists it as *LinkedIn paused* | Nothing: no repair entry, and the health total is not touched |
 | `unconfirmed` | It answered 0 openings and nobody has checked that on the site yet; named in `empty.tsv` | Nothing: the board counts as read | After 3 days, the repair queue (kind `empty`, 5 new ones per run), to be confirmed once; the proof holds for 60 days |
-| `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest | Nothing to repair unless it keeps happening |
+| `incomplete` | It answered, but could not list the whole board (a Workday search past its 1,000-job cap, a page of a paged list that failed, or the script said so) | Its jobs are kept as cards; an agent reads the source too, to cover the rest. With `resume` (a script of the plugin), only the `missing` part, from there on, never from page 1 | Nothing to repair unless it keeps happening |
 | `capped` | An `aggregator` script reached the ceiling of the site's API | Its jobs are kept as cards; **no agent reads it for this**, the report names it | Nothing to repair |
 
 An `aggregator` line is the exception to the **Repair queue** in this table: its `error` or `suspect` is marked

@@ -2,9 +2,10 @@
 # the companies' own hiring systems, read from the one file the site publishes: /jobs/data.json
 # Terms (https://www.neobankbeat.com/llms.txt and robots.txt): an open, MIT-licensed data set made to be read by
 # programs; credit neobankbeat.
-# The whole board is one file, refreshed about once a week; the jobs since KINGS_SINCE are kept, and a file generated
-# before it gives none. Some rows have no date: those are always kept.
+# The whole board is one file, refreshed often; the jobs since KINGS_SINCE are kept, and a file generated more than two
+# days before it gives none. Some rows have no date: those are always kept.
 # timeout: 600
+import datetime
 import os
 import sys
 
@@ -12,7 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _common as common  # noqa: E402
 
 API = "https://www.neobankbeat.com/jobs/data.json"
-DELAY_DAYS = 7        # days a posting can wait for the weekly refresh
+DELAY_DAYS = 7        # days a posting can wait for a refresh, when one is a week apart
+STALE_DAYS = 2        # how far before the window the file may be dated and still be read
 
 
 def build():
@@ -24,7 +26,11 @@ def parse(answer, since):
     if not answer["jobs"]:
         raise ValueError("the file has no jobs")
     generated = common.day(answer.get("generated"))
-    return [] if since and generated and generated < since else answer["jobs"]
+    if since and generated:
+        oldest = datetime.date.fromisoformat(since) - datetime.timedelta(STALE_DAYS)
+        if generated < oldest.isoformat():
+            return []
+    return answer["jobs"]
 
 
 def convert(row):

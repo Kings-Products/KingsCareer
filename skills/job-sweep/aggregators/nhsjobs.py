@@ -38,7 +38,8 @@ def parse(body, page):
 
 
 def convert(row):
-    return {"title": row["title"], "link": row["url"].replace("//beta.jobs.nhs.uk/", "//www.jobs.nhs.uk/", 1), "company": row.get("employer") or None,
+    link = row["url"].replace("//beta.jobs.nhs.uk/", "//www.jobs.nhs.uk/", 1)
+    return {"title": row["title"], "link": link, "company": row.get("employer") or None,
             "location": common.join(row.get("locations"), "; "), "remote": None,
             "date": common.day(row.get("postDate"))}
 

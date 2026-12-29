@@ -74,6 +74,15 @@ def convert(row):
             "date": date}
 
 
+def in_window(row):
+    since = common.since_of_run()
+    try:
+        date = convert(dict(row, market=""))["date"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+    return not since or not date or date >= since
+
+
 def page_of(query, page, deadline):
     """`query` is "<market>:<terms, comma-separated>" for the newest jobs, one page, or with a leading "ranked:" for
     the ranked search, page by page."""
@@ -82,7 +91,8 @@ def page_of(query, page, deadline):
     terms = terms.split(",")
     rows = parse(common.get(API, deadline, HEADERS,
                             build(terms, market, common.since_of_run(), page if ranked else None)))
-    if not ranked and len(rows) >= min(CAP, 10 * len(terms)):
+    # With nothing recent the site answers older jobs: those don't say that newer ones were left out.
+    if not ranked and sum(in_window(row) for row in rows) >= min(CAP, 10 * len(terms)):
         memo.setdefault("cut", []).append(query)
     more = ranked and len(rows) >= 10 and page < DEPTH
     return [dict(row, market=market) if isinstance(row, dict) else row for row in rows], more

@@ -31,7 +31,10 @@ class OutOfTime(Exception):
     pass
 
 
-def deadline_in(seconds=SECONDS):
+def deadline_in(seconds=None):
+    """A run's deadline. The runner gives a shorter one (KINGS_SECONDS) to a pass that goes on from an earlier one."""
+    if seconds is None:
+        seconds = min(int(os.environ.get("KINGS_SECONDS") or SECONDS), SECONDS)
     return time.monotonic() + seconds
 
 
@@ -148,7 +151,9 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
     `key(job)` tells two jobs apart (the link).
 
     Returns {"jobs", "whole": every page was read on this try} and, when something was left, "incomplete" (someone
-    should read the rest) or "capped" (the API's ceiling: nobody can).
+    should read the rest) or "capped" (the API's ceiling: nobody can). Searches left unread also give "resume" (where
+    they stopped) and "missing" (their terms), and "more" when only the script's own requests or time ran out, with
+    nothing refused: the runner then goes on from "resume".
 
     A query the site refuses with a 4xx (not 401, 403 or 429, which refuse the reader) is dropped and named; it raises
     only when no request worked. Any other failure raises on the first request, and also later on a first try that
@@ -173,7 +178,7 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         if (max_requests and calls >= max_requests) or left(deadline) <= 0:
             why = "request limit" if left(deadline) > 0 else "time limit"
             break
-        if calls:
+        if calls or not fresh:  # a resumed run keeps the pause after the requests of the one before
             time.sleep(gap)
         calls += 1
         try:
@@ -231,6 +236,12 @@ def read(script, queries, since, page_of, convert, max_pages, max_requests=None,
         notes.append("refused by the site: %s" % ", ".join(state["dropped"]))
     unread = len(state["queue"]) + len(state["later"])
     if unread:
+        left_queries = state["queue"] + state["later"]
+        result["resume"] = state
+        result["missing"] = [t for t in asked_terms() if any(
+            q and (q == t or q.endswith(":" + t) or t in q.split(":")[-1].split(",")) for q in left_queries)]
+        if why in ("request limit", "time limit") and not state["dropped"]:
+            result["more"] = True
         what = "the board not read to the end" if list(queries) == [None] else \
             "%d of %d searches not read to the end" % (unread, len(queries))
         if why:
@@ -266,12 +277,16 @@ def countries():
 def output(found, total=None):
     """What a script prints: the contract's keys of a `read`."""
     result = {"total": total, "jobs": found["jobs"]}
-    result.update({key: found[key] for key in ("incomplete", "capped") if key in found})
+    result.update({key: found[key] for key in ("incomplete", "capped", "resume", "missing", "more") if key in found})
     return result
 
 
+def asked_terms():
+    return list(dict.fromkeys(t.strip() for t in os.environ.get("KINGS_TERMS", "").split(",") if t.strip()))
+
+
 def terms_of_run():
-    terms = list(dict.fromkeys(t.strip() for t in os.environ.get("KINGS_TERMS", "").split(",") if t.strip()))
+    terms = asked_terms()
     if not terms:
         raise ValueError("this board needs search terms")
     return terms

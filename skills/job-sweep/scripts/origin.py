@@ -36,7 +36,7 @@ MAX_HOPS = 6
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
 # Hiring systems: a posting there is where the application happens.
 HIRING = re.compile(
-    r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|(?<!jobs\.)workable\.com|"
+    r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|(?<!^jobs\.)workable\.com|"
     r"bamboohr\.com|jobs\.nhs\.uk|vagas\.solides\.com\.br|breezy\.hr|icims\.com|gupy\.io|teamtailor\.com|recruitee\.com|personio\.(com|de)|jobvite\.com|"
     r"applytojob\.com|rippling\.com|kula\.ai|inhire\.app|oraclecloud\.com|successfactors\.(com|eu)|taleo\.net|"
     r"workforcenow\.adp\.com|careers-page\.com|zohorecruit\.(com|eu|in)|comeet\.com|homerun\.co|hibob\.com|keka\.com|"

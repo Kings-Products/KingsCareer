@@ -45,6 +45,9 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          (the LinkedIn reader was refused, or the LinkedIn pause file holds today's date: the jobs it read
          are kept as cards, and the source is never read by an agent today; it is no failure, no repair
          entry, no health change, and not "suspect" with its total of 0).
+         A shipped `aggregator` script that stops on its own requests or time is run again from where it stopped
+         (MORE_PASSES more at most, CONTINUED_TIMEOUT in all); an "incomplete" entry of one carries "resume"
+         and "missing" (the terms not read to the end) for the agent that reads the rest.
          The search terms are passed to the `ats_list` reader, which searches a Workday board by the first one (or by --board-terms),
          and to every script in KINGS_TERMS (comma-separated, as in --terms).
          A script that fails partway hands over what it read: entries with "error" may carry
@@ -146,6 +149,10 @@ SCRIPT_TIMEOUT = 180
 LINKEDIN_TIMEOUT = 600  # a broad term can reach 100 pages (one every ~3 s), which is more than 180 s
 MAX_SCRIPT_TIMEOUT = 600  # a script may ask for more time with a "# timeout: <seconds>" line, up to this
 RETRY_PAUSE = 20
+# A shipped script that stops on its own requests or time says where ("more", "resume"): it is run again from there.
+MORE_PASSES = 3         # at most, after the first
+CONTINUED_TIMEOUT = 1200  # all the passes of one line together
+LEAST_PASS = 120        # seconds: less than this is not worth another pass
 # The second try runs few requests per site at a time (most first failures are a site refusing the crowd),
 # but many sites side by side.
 RETRY_WORKERS = 8
@@ -334,7 +341,8 @@ def aggregator_path(slug):
 def most_time(code):
     """The seconds the whole script may take: the limit is per line."""
     try:
-        return time_limit(code) * len(ats_boards(code) or linkedin_reads(code) or aggregators(code) or [code])
+        limit = max(time_limit(code), CONTINUED_TIMEOUT) if aggregators(code) else time_limit(code)
+        return limit * len(ats_boards(code) or linkedin_reads(code) or aggregators(code) or [code])
     except ValueError:
         return SCRIPT_TIMEOUT  # a malformed line: run_one says what is wrong with it
 
@@ -479,6 +487,39 @@ def approval_state(code, entry):
     return "trusted" if entry["sha256"] == digest(code) else "changed"
 
 
+def run_shipped(slug, env, scratch, limit):
+    """One `aggregator` line, gone on with while its script says it only ran out of its own requests or time. Returns
+    one answer: every pass's jobs once, every "capped", and the rest as the last pass left it."""
+    started = time.monotonic()
+
+    def one(env, seconds):
+        return json.loads(subprocess.run([sys.executable, "-I", aggregator_path(slug)], capture_output=True,
+                                         text=True, cwd=scratch, timeout=seconds, env=env).stdout)
+
+    def keyed(jobs):
+        # The click's tracking differs from one request to the next.
+        return {re.sub(r"[?&]utm_[^&]*", "", str(j.get("link"))): j for j in jobs}
+
+    data = one(env, limit)
+    for _ in range(MORE_PASSES):
+        remaining = CONTINUED_TIMEOUT - (time.monotonic() - started)
+        if "error" in data or not data.get("more") or remaining < LEAST_PASS:
+            break
+        again = dict(env, KINGS_RESUME=json.dumps(data["resume"]), KINGS_SECONDS=str(int(remaining - 60)))
+        try:
+            following = one(again, min(limit, remaining))
+            if "error" in following:
+                break
+        except (subprocess.TimeoutExpired, ValueError):
+            break  # what the passes before read stays, with their resume point
+        following["jobs"] = list(keyed(list(data["jobs"]) + list(following["jobs"])).values())
+        capped = "; ".join(dict.fromkeys(filter(None, [data.get("capped"), following.get("capped")])))
+        if capped:
+            following["capped"] = capped
+        data = dict(following, total=None)
+    return data
+
+
 def run_code(code, scratch, env=None, terms=""):
     """Runs one script's code (ats_list, linkedin_jobs or aggregator lines, or a Python program); returns (total, jobs,
     notes) or raises. The caller has already checked that the code may run. The notes, each only when it applies, say
@@ -492,7 +533,7 @@ def run_code(code, scratch, env=None, terms=""):
     else:
         env.setdefault("KINGS_TERMS", terms)
     boards, reads, shipped = ats_boards(code), linkedin_reads(code), aggregator_reads(code)
-    incomplete, paused, capped = [], [], []
+    incomplete, paused, capped, resumes, missing = [], [], [], [], []
     if reads is not None:
         outputs = []
         for place, mode in reads:
@@ -510,9 +551,8 @@ def run_code(code, scratch, env=None, terms=""):
                    for url in boards]
     elif shipped is not None:
         # A setting comes from the line only: one left in the runner's own environment is dropped.
-        plain = {k: v for k, v in env.items() if k not in OPTION_VARIABLES}
-        outputs = [subprocess.run([sys.executable, "-I", aggregator_path(slug)], capture_output=True, text=True,
-                                  cwd=scratch, timeout=limit, env=dict(plain, **settings)).stdout
+        plain = {k: v for k, v in env.items() if k not in OPTION_VARIABLES + ("KINGS_SECONDS",)}
+        outputs = [json.dumps(run_shipped(slug, dict(plain, **settings), scratch, limit))
                    for slug, settings in shipped]
     else:
         path = os.path.join(scratch, "script.py")
@@ -532,12 +572,17 @@ def run_code(code, scratch, env=None, terms=""):
             paused.append(str(data["paused"]))
         elif data.get("incomplete"):
             incomplete.append(str(data["incomplete"]))
+            if shipped is not None and data.get("resume"):
+                resumes.append(data["resume"])
+                missing += data.get("missing") or []
         if shipped is not None and data.get("capped"):
             capped.append(str(data["capped"]))
     # Fewer jobs than the total is not enough to call an own script's list incomplete: an aggregator may
     # count the whole site and list only what it searched. `check` warns about it; here the script says it.
     notes = {"incomplete": "; ".join(incomplete), "paused": "; ".join(dict.fromkeys(paused)),
              "capped": "; ".join(dict.fromkeys(capped))}
+    # Where the unread part of a shipped script starts, for the agent that reads it.
+    notes.update(resume=resumes[0] if len(resumes) == 1 else resumes, missing=list(dict.fromkeys(missing)))
     return total, jobs, {key: why for key, why in notes.items() if why}
 
 
@@ -1194,7 +1239,9 @@ def run(opts):
         print("  PENDING APPROVAL: %s — script %s, not run (an agent reads the source)%s"
               % (r["name"], r["pending-approval"], why))
     for r in incomplete:
-        print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)" % (r["name"], r["incomplete"]))
+        print("  INCOMPLETE: %s — %s (the jobs listed are kept, an agent reads the rest)%s"
+              % (r["name"], r["incomplete"], "; missing: %s; resume at %s" % (", ".join(r.get("missing", [])) or
+                 "the rest of the list", json.dumps(r["resume"])) if "resume" in r else ""))
     for r in capped:
         print("  CAPPED: %s — %s (the API gives no more: the jobs listed are kept, no agent reads it for this)"
               % (r["name"], r["capped"]))

@@ -47,6 +47,10 @@ class FindTest(unittest.TestCase):
         self.assertEqual((got["status"], got["url"]), ("found", "https://apply.workable.com/acme/j/0123456789/"))
         self.assertEqual(get.asked, [board])
 
+    def test_a_company_whose_name_ends_in_jobs_is_still_on_a_hiring_system(self):
+        url = "https://acmejobs.workable.com/j/0123456789"
+        self.assertEqual(origin.find(url, get=web({}))["status"], "direct")
+
     def test_a_whatjobs_link_is_left_to_the_agent_without_a_request(self):
         get = web({})
         got = origin.find("https://de.whatjobs.com/pub_api__cpl__1__2?utm_source=x", "Acme → Nurse", True, get=get)
