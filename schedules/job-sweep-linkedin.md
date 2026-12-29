@@ -4,4 +4,4 @@ Evening LinkedIn sweep — a scheduled run with no human present, once a day (e.
 - PAUSE: the reader stops by itself at the first refusal (a repeated 429 or a login wall), writes the pause and reports the source as `paused` (what it read stays as cards); no agent reads that source again today. A connection failure only makes the source `incomplete`. A LinkedIn pause for today (`python3 -I <plugin>/lib/linkedin_pause.py status` says `paused`) ends this run at once, with the report saying so.
 - SINCE: the end of the latest run, daily or evening, minus 2 hours (24 hours before now when there is none).
 - RUN: `<sweep reports folder>/run-<YYYY-MM-DD>-evening/` and the report `<YYYY-MM-DD>-evening.md` — never overwrite the daily run's files.
-- Everything else — dedupe, record, report from the first minute, hand-off to the application queue — is the same.
+- Everything else — dedupe, record, report from the first minute, hand-off to the application queue, source leads — is the same.

@@ -68,6 +68,7 @@ runner uses (`command -v python3`); write both forms, because a run may call eit
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py set *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/ats_list.py *)",
+      "Bash(python3 -I <plugin>/skills/source-check/scripts/company_leads.py *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py export *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py check *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py report *)",
@@ -103,6 +104,8 @@ leave them out when your scheduled runs should only store a script and leave it 
     pending. With approval on `automatic` (`rules.md` -> Discovery), add the `approve` rule too.
     `automatic` approves **every** script in the scripts folder, including the ones a pull brings from a
     Notion database someone else can edit: use it only when you are the only one who edits that database.
+  - **`company_leads.py`** (the last step of a sweep, when the profile checks new sources, and `checked` in a
+    queue run) only writes lead files and `checked.tsv` in the Source queue folder. The rule has a `*`, so it also allows another `--queue`.
   - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session
     that reads untrusted web pages and may hold your logged-in Chrome. The plugin's scripts call `curl`
     themselves, which no rule limits. A sweeper or validator that would run `curl` by hand is asked for

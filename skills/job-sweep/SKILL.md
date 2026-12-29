@@ -355,6 +355,23 @@ With the command, one role per call, plus its status:
 page, recorded before the role is queued — **only with a `notion` pipeline**; in a markdown one they
 are left out and the role's record is its Opportunities row, found by `link`.
 
+## 7. Employers become source leads
+
+The last step, after the report and the hand-off, and only when the profile's index has a **Source
+queue** and **Check new sources after a sweep** is `on`:
+
+```bash
+python3 -I <plugin>/skills/source-check/scripts/company_leads.py <run>/cards \
+  --queue <Source queue> --sources <sources page> \
+  --discovery <Discovery log> --exclude "<excluded companies, comma-separated>"
+```
+
+`--discovery` when the index names a **Discovery log**; `--exclude` with the companies `rules.md` keeps out of
+everything (the ones never recorded). Each employer of the run's cards that is new gets one lead file in the
+queue ([`source-check`](../source-check/SKILL.md) §3b); the script decides which, never by hand. Add the line it
+prints to the report. It validates nothing: the queue run does, later. A failure is said in the report and
+never fails the sweep.
+
 ## Resume a stopped sweep
 
 A scheduled sweep that hit the plan's usage limit is **paused**, not lost: its run folder and its

@@ -118,6 +118,15 @@ new companies with their website.
 
 ## 6. Careers and access → source-check
 
+**Handed over by a scheduled run** (`job-apply` §4c), with a **Source queue** in the index and **Check new
+sources after a sweep** `on`: don't validate here. Write one queue file per company of `leads.json`
+(`source-check` §3b, `"queued": "<YYYY-MM-DD> by source-discovery"`, with its website and company link), say how
+many went to the queue and finish. The queue run validates and records them with the sweep's employers, and
+runs `discovery_log.py verdicts` for them when the index names a **Discovery log** (`source-check` §3c); until
+then the log keeps them at `site`, which counts as not checked.
+
+Otherwise:
+
 Hand `leads.json` to `source-check` as company leads (batches of ~20 per validator, `curl` only).
 It finds each company's listing, climbs the access ladder — **the public API first**, then a feed
 or embedded data, plain HTML, the browser last — and records the new sources the way the profile
