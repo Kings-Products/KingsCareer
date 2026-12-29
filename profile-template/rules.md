@@ -37,6 +37,8 @@ Read by the Notion scripts (`skills/job-sweep/scripts/target_rule.py`) to filter
 A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.
 Terms are comma-separated whole words, case-insensitive. They fit any profession: the examples show a software one and,
 after it, another.
+After a change of the terms, the postings dropped as `not-target` are judged again and the next sweep looks back the
+Freshness window; there is nothing to delete.
 
 | Script setting | Value |
 |---|---|
@@ -56,7 +58,6 @@ With **Check-the-description terms**:
   apart in **Excluded title words** (`crane`, `mechanic`); what that drops is listed in the run's
   `scripts/check-dropped-titles.tsv`.
 - The sweep searches those words after your main terms. A large board is searched by one term only.
-- Adding or changing the row calls for deleting the `not-target` rows of `rejected.md`, as a change of Target terms does.
 
 ## Outreach
 

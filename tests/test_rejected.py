@@ -1,5 +1,6 @@
 """Tests of the rejected-postings table and of the held roles that come back on the next run."""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -198,6 +199,129 @@ class Freshness(RunCase):
         self.assertTrue(target.too_old("2026-11-10", "2026-12-16"))
         for date in ("2026-12-01", None, "", "3 Jan", "01/02/2026"):
             self.assertFalse(target.too_old(date, "2026-12-16"), date)
+
+
+NURSE = """| Target terms | `nurse`, `icu` |
+| Excluded terms | `travel nurse` |
+| Ambiguous terms | `ICU: hospital, care` |
+"""
+RECRUITER = "| Target terms | `recruiter`, `talent acquisition` |\n"
+
+
+class SearchChange(RunCase):
+    rules = NURSE
+    link = "https://b.example/jobs/7"
+
+    def dropped(self):
+        rejected.record([("not-target", self.link, "Talent Partner", "Board")], "2026-12-15")
+
+    def old_table(self):
+        self.write("rejected.md", rejected.HEADER +
+                   "".join(f"| 2026-12-10 | {reason} | t | Board | <https://b.example/jobs/{n}> |\n"
+                           for n, reason in enumerate(("not-target", "old", "evergreen"))))
+
+    def window(self, *args):
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(target_rule.main(["since", *args]), 0)
+        return out.getvalue().strip(), err.getvalue()
+
+    def back(self, days=60):
+        return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+
+    def finish(self, *args):
+        self.assertEqual(target_rule.main(["swept", *args]), 0)
+
+    def test_a_not_target_row_counts_only_for_the_search_that_dropped_it(self):
+        self.dropped()
+        self.assertIn(self.link, rejected.ledger())
+        self.write("rules.md", RECRUITER)
+        self.assertEqual(rejected.ledger(), {})
+        self.write("rules.md", NURSE)
+        self.assertIn(self.link, rejected.ledger())
+
+    def test_a_posting_dropped_again_is_filed_for_the_new_search(self):
+        self.dropped()
+        self.write("rules.md", RECRUITER)
+        self.dropped()
+        self.assertIn(self.link, rejected.ledger())
+        self.assertEqual([r[3] for r in rejected.rows()], ["Board", "Board"])
+        self.write("rules.md", NURSE)
+        self.assertIn(self.link, rejected.ledger())
+
+    def test_the_table_keeps_five_columns(self):
+        self.dropped()
+        line = open(rejected.path(), encoding="utf-8").read().splitlines()[-1]
+        self.assertEqual(len(line.strip("|").split("|")), 5)
+        self.assertRegex(line, r"\| Board <!-- search [0-9a-f]{8} --> \|")
+
+    def test_an_old_table_holds_until_the_search_changes(self):
+        self.old_table()
+        self.assertEqual(len(rejected.ledger()), 3)
+        self.write("rules.md", RECRUITER)
+        self.assertEqual(sorted(reason for _, reason in rejected.ledger().values()), ["evergreen", "old"])
+        self.write("rules.md", NURSE)
+        self.assertEqual(len(rejected.ledger()), 3)
+
+    def test_order_case_backticks_and_spacing_are_not_a_change(self):
+        first = target_rule.fingerprint()
+        self.write("rules.md", "| Ambiguous terms | icu:  Care,hospital |\n| Excluded terms | Travel   Nurse |\n"
+                               "| Target terms | ICU ,  `Nurse` |\n| Summary language | `French` |\n")
+        self.assertEqual(target_rule.fingerprint(), first)
+
+    def test_each_row_that_decides_the_target_is_a_change(self):
+        seen = {target_rule.fingerprint()}
+        for row in ("Other-stack terms", "Excluded title words", "Check-the-description terms"):
+            self.write("rules.md", NURSE + f"| {row} | `ward` |\n")
+            seen.add(target_rule.fingerprint())
+        self.assertEqual(len(seen), 4)
+
+    def test_the_first_run_only_records(self):
+        self.assertEqual(self.window("2026-12-28"), ("2026-12-28", ""))
+
+    def test_a_new_search_looks_back_until_a_run_finishes(self):
+        self.window("2026-12-28")
+        self.finish()
+        self.write("rules.md", RECRUITER)
+        start, why = self.window("2026-12-29")
+        self.assertEqual(start, self.back())
+        self.assertEqual(why.count("\n"), 1)
+        # Stopped halfway: nothing said it finished.
+        self.assertEqual(self.window("2026-12-29")[0], self.back())
+        self.finish()
+        self.assertEqual(self.window("2026-12-29"), ("2026-12-29", ""))
+
+    def test_a_search_changed_in_the_middle_of_a_run_still_looks_back(self):
+        self.window("2026-12-28")
+        self.write("rules.md", RECRUITER)
+        self.finish()
+        self.assertEqual(self.window("2026-12-29")[0], self.back())
+
+    def test_each_sweep_looks_back_once(self):
+        self.window("2026-12-28")
+        self.finish()
+        self.write("rules.md", RECRUITER + "| Freshness | 30 days |\n")
+        self.assertEqual(self.window("2026-12-29")[0], self.back(30))
+        self.finish()
+        self.assertEqual(self.window("2026-12-29 21:00", "linkedin")[0], self.back(30))
+        self.finish("linkedin")
+        self.assertEqual(self.window("2026-12-29", "linkedin")[0], "2026-12-29")
+
+    def test_new_search_terms_look_back_and_keep_the_rejections(self):
+        self.write("sources.md", "| Search terms (`{query}`) | `nurse` |\n")
+        self.dropped()
+        self.window("2026-12-28")
+        self.write("sources.md", "| Search terms (`{query}`) | `Nurse`, `midwife` |\n")
+        self.assertEqual(self.window("2026-12-29")[0], self.back())
+        self.assertIn(self.link, rejected.ledger())
+
+    def test_an_older_last_run_is_not_shortened(self):
+        self.window("2025-01-01")
+        self.write("rules.md", RECRUITER)
+        self.assertEqual(self.window("2025-01-01")[0], "2025-01-01")
+
+    def test_a_broken_state_file_is_started_over(self):
+        self.write("search-state.json", "{")
+        self.assertEqual(self.window("2026-12-28"), ("2026-12-28", ""))
 
 
 class CarryHeld(RunCase):
