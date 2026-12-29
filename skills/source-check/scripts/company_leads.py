@@ -66,7 +66,9 @@ UNCHECKED = ("", "new", "no-site", "site", "needs-browser", "pending")
 # Job boards that publish postings under their own name: the employer is somebody else.
 BOARDS = {"4dayweek", "4dayweekio", "adzuna", "arbeitnow", "dice", "glassdoor", "himalayas", "indeed", "jobgether", "jobicy", "jobleads", "jooble",
           "ladders", "remotefirstjobs", "remotejobs", "remotejobsorg", "remoteok", "remotive", "simplyhired", "talentcom", "vagaslume", "weworkremotely",
-          "ziprecruiter"}
+          "ziprecruiter",
+          "eures", "getonboard", "getonbrd", "jobsworkablecom", "jobtech", "mcpsolidescombr", "neobankbeat", "nhsjobs",
+          "platsbanken", "solidesvagas", "whatjobs", "workablejobboard"}
 UNKNOWN = re.compile(
     r"(?:(?:empresa|company|cliente|client) )?(?:nao |no |not )?"
     r"(?:informad[oa]|informed|identificad[oa]|identified|divulgad[oa]|disclosed|specified|named|provided)"

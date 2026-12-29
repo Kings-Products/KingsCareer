@@ -1,0 +1,62 @@
+# EURES (https://europa.eu/eures), the European job mobility portal: openings of every profession sent by the public
+# employment services of the EU, EEA and Switzerland, each in its own language, read through the search the portal's
+# own page calls. That search is not a documented API: it can change without notice.
+# Terms (https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European Labour Authority
+# (ELA) as the source. https://europa.eu/robots.txt asks 10 seconds between requests.
+# One search per term of KINGS_TERMS, newest first, back to KINGS_SINCE. The search matches the whole posting.
+# timeout: 600
+import datetime
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _common as common  # noqa: E402
+
+API = "https://europa.eu/eures/api/jv-searchengine/public/jv-search/search"
+LINK = "https://europa.eu/eures/portal/jv-se/jv-details/%s?lang=en"
+HEADERS = {"Content-Type": "application/json"}
+GAP = 10.0            # the crawl-delay of europa.eu
+MAX_PAGES = 10        # 50 jobs a page
+MAX_REQUESTS = 50     # what fits in the time limit at that pace
+PERIODS = ((1, "LAST_DAY"), (3, "LAST_THREE_DAYS"), (7, "LAST_WEEK"), (30, "LAST_MONTH"))
+
+
+def build(term, page, since):
+    """The search's body."""
+    body = {"resultsPerPage": 50, "page": page, "sortSearch": "MOST_RECENT", "sessionId": "job-search",
+            # generic-ok: EVERYWHERE is the whole posting, not a filter of it
+            "keywords": [{"keyword": term, "specificSearchCode": "EVERYWHERE"}]}
+    if since:
+        days = (datetime.date.today() - datetime.date.fromisoformat(since)).days
+        period = next((name for limit, name in PERIODS if days <= limit), None)
+        if period:
+            body["publicationPeriod"] = period
+    return json.dumps(body).encode()
+
+
+def parse(answer, page):
+    """(rows, whether another page may follow)."""
+    return answer["jvs"], 50 * page < answer["numberRecords"]
+
+
+def convert(row):
+    # The newest-first order follows the last change, so that is the date.
+    changed = row.get("lastModificationDate") or row.get("creationDate")
+    return {"title": row.get("title") or "", "link": LINK % row["id"],
+            "company": (row.get("employer") or {}).get("name"),
+            "location": common.join(list(row.get("locationMap") or {})), "remote": None,
+            "date": common.day(int(changed) / 1000) if changed else None}
+
+
+def page_of(term, page, deadline):
+    body = build(term, page, common.since_of_run())
+    return parse(common.fetch(API, deadline, HEADERS, body), page)
+
+
+def main():
+    return common.search("eures", page_of, convert, gap=GAP, max_pages=MAX_PAGES, max_requests=MAX_REQUESTS)
+
+
+if __name__ == "__main__":
+    common.emit(main)

@@ -7,18 +7,55 @@ browser. Nothing here runs on its own: a site is read only once you add it to yo
 Each script runs on your computer, for your own job search. The sites set rules for that use (mostly: say where a job
 came from, and don't republish their list), written under each one below.
 
+## Which ones to turn on
+
+Pick by where you want to work, then add one for your area if there is one. A few are enough: more sources mean a
+slower sweep and more repeated jobs.
+
+| Where you want to work | Turn on |
+|---|---|
+| Brazil | Sólides, WhatJobs |
+| Latin America | Get on Board, WhatJobs |
+| United States, Canada | Workable, WhatJobs |
+| United Kingdom | WhatJobs, Workable; NHS Jobs for health |
+| Germany | Arbeitnow, WhatJobs, EURES |
+| Sweden | Platsbanken, EURES |
+| Elsewhere in Europe | EURES, WhatJobs, Workable |
+| Remote, from anywhere | Himalayas, Jobicy, RemoteJobs.org, Remote First Jobs |
+
+| What you do | Also turn on |
+|---|---|
+| Health and care | NHS Jobs (England and Wales), Platsbanken (Sweden) |
+| Tech | Get on Board, Remote OK, 4dayweek.io |
+| Banks and fintech | neobankbeat |
+
+A site in another language needs the term in that language: `enfermeiro` on Sólides, `sjuksköterska` on Platsbanken.
+You can keep both in your search terms.
+
+## All of them
+
 | Source | Good for | Professions | Regions | Languages | Openings (2026-12-29) |
 |---|---|---|---|---|---|
-| [Himalayas](#himalayas) | Remote jobs, the largest list here | All: tech, health, finance, sales, education and more | Worldwide, remote only | Mostly English, others too | 123,201 |
+| [Himalayas](#himalayas) | Remote jobs, a large list | All: tech, health, finance, sales, education and more | Worldwide, remote only | Mostly English, others too | 123,201 |
 | [4dayweek.io](#4dayweekio) | Employers with a shorter week or more time off | All, mostly office professions: engineering, marketing, sales, finance, operations; some public and health jobs | Mostly US, UK and Europe; office, hybrid and remote | English | 40,018 |
 | [RemoteJobs.org](#remotejobsorg) | Remote jobs, including health and education | All: its categories include healthcare, dental, education, legal, accounting and tech | Worldwide, remote | Mostly English | 29,489 |
 | [Remote First Jobs](#remote-first-jobs) | Remote jobs taken from companies' own career pages | Office professions: software, data, design, marketing, sales, support, finance, legal, HR, writing | Worldwide, remote | Mostly English | 24,409 |
 | [Arbeitnow](#arbeitnow) | Jobs in Germany and nearby, office and remote | All, from tech and marketing to apprenticeships and customer service | Germany and Europe | German and English | 3,281 |
+| [Workable](#workable) | Openings of companies that hire with Workable, office and remote | All | Worldwide, most in the US | Mostly English | 173,242 |
+| [WhatJobs](#whatjobs) | A country's newest openings | All | Many countries, one search in each | The country's own | not published |
+| [Sólides](#sólides) | Jobs in Brazil | All, much of it health, sales, admin and operations | Brazil | Portuguese | 69,681 |
+| [Platsbanken](#platsbanken) | Jobs in Sweden, from the public employment service | All | Sweden | Swedish, some English | 45,631 |
+| [EURES](#eures) | Jobs from the public employment services of Europe | All | EU, EEA and Switzerland | Each country's own | 1,839,092 |
+| [NHS Jobs](#nhs-jobs) | The health service | Health and care, and the office jobs around them | England and Wales | English | 12,145 |
+| [Get on Board](#get-on-board) | Latin American companies | Mostly tech, design, product, marketing | Latin America and remote | Spanish and English | 637 |
+| [Jobicy](#jobicy) | Remote jobs of the last week | All | Worldwide, remote only | English | 1,668 in 7 days |
+| [neobankbeat](#neobankbeat) | Digital banks and fintech companies | All, at these companies | Worldwide | Mostly English | 3,485 |
+| [Remote OK](#remote-ok) | The newest remote jobs, a small list | Mostly tech | Worldwide, remote only | English | 100 newest |
 
 Your search terms matter: a sweep keeps the jobs whose **title** has one of them, as whole words.
 
 Times below were measured on 2026-12-29 with three search terms (`recruiter`, `nurse`, `accountant`), for one day of
-postings and for eight days.
+postings and, on the first five, for eight days.
 
 ## How to turn one on
 
@@ -49,6 +86,16 @@ read the site instead.
 | `aggregator remotejobs` | https://remotejobs.org | `https://remotejobs.org/api/v1/jobs?q={query}&sort=recent` |
 | `aggregator remotefirstjobs` | https://remotefirstjobs.com | `https://remotefirstjobs.com/api/search-jobs?query={query}` |
 | `aggregator arbeitnow` | https://www.arbeitnow.com | `https://www.arbeitnow.com/api/job-board-api` |
+| `aggregator workable` | https://jobs.workable.com | `https://jobs.workable.com/jobs.md?query={query}` |
+| `aggregator whatjobs` | https://www.whatjobs.com | `https://www.whatjobs.com` |
+| `aggregator solides` | https://vagas.solides.com.br | `https://vagas.solides.com.br` |
+| `aggregator jobtech` | https://arbetsformedlingen.se/platsbanken | `https://jobsearch.api.jobtechdev.se/search?q={query}&sort=pubdate-desc` |
+| `aggregator eures` | https://europa.eu/eures/portal/jv-se/home | `https://europa.eu/eures/portal/jv-se/home` |
+| `aggregator nhsjobs` | https://www.jobs.nhs.uk/candidate/search/results | `https://www.jobs.nhs.uk/api/v1/search_xml?keyword={query}&sort=publicationDateDesc` |
+| `aggregator getonbrd` | https://www.getonbrd.com/jobs | `https://www.getonbrd.com/api/v0/search/jobs?query={query}` |
+| `aggregator jobicy` | https://jobicy.com/jobs | `https://jobicy.com/api/jobs?tag={query}` |
+| `aggregator neobankbeat` | https://www.neobankbeat.com/jobs/ | `https://www.neobankbeat.com/jobs/data.json` |
+| `aggregator remoteok` | https://remoteok.com | `https://remoteok.com/api` |
 
 ## Himalayas
 
@@ -115,6 +162,122 @@ read the site instead.
 - **Rules:** [terms](https://www.arbeitnow.com/terms), "API". Link back to Arbeitnow.com. The site licenses its
   material for personal, non-commercial use: a job search of your own fits. A commercial use of the API needs their
   agreement, as its [API page](https://www.arbeitnow.com/blog/job-board-api) says.
+
+## Workable
+
+- **What it is:** the public job board of a hiring system many companies use.
+- **How it is read:** [`workable.py`](workable.py) asks the [search the site publishes for
+  programs](https://jobs.workable.com/llms.txt) once per term.
+- **Terms and dates:** one search per term, only postings since your last sweep. The answer prints no date, so these
+  jobs come without one. The search matches the whole posting.
+- **Limits:** **30 jobs a search** and no next page, so a fuller search is asked again for on-site, hybrid and remote
+  jobs: up to about 90 per term, and the report says `capped` past that. The script waits 4 seconds between requests:
+  the site refused about 25 quick ones. 34 s for one day.
+- **Rules:** [terms](https://jobs.workable.com/terms): nothing about automated reading.
+
+## WhatJobs
+
+- **What it is:** a job search engine with a national site in many countries.
+- **How it is read:** [`whatjobs.py`](whatjobs.py) asks its [public MCP server](https://mcp.whatjobs.com/docs) for the
+  newest jobs in each country, one country after another.
+- **Terms and dates:** up to four terms go in one request per country, posted since your last sweep. Every search is
+  inside one country, and the script searches them all: there is no setting for yours, and the sweep drops what is out
+  of your reach.
+- **Limits:** **10 jobs per term and country, 20 at most for several terms**, and no next page: it is a sample of each
+  country's newest, not all of them. Some countries show nothing. About 3 minutes for one day.
+- **Rules:** [general terms](https://www.whatjobs.com/info/legal/general-terms/): nothing about automated reading. The
+  links carry WhatJobs' publisher id, which counts your visit for them.
+
+## Sólides
+
+- **What it is:** the job portal of a Brazilian hiring system.
+- **How it is read:** [`solides.py`](solides.py) asks its [public MCP
+  server](https://solides.com.br/lp/mcp-solides-vagas/) once per term.
+- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The search is loose,
+  and titles are in Portuguese.
+- **Limits:** no published limit; 1.5 seconds between pages of 50, up to 1,000 recent jobs per term. 14 s for one
+  day.
+- **Rules:** made by the site for AI assistants, with no login. No terms of use for the job portal were found beyond
+  the company's own for its products, which say nothing about automated reading. Keep each link as it comes.
+
+## Platsbanken
+
+- **What it is:** the job ads of the Swedish Public Employment Service.
+- **How it is read:** [`jobtech.py`](jobtech.py) asks its open [JobSearch API](https://jobsearch.api.jobtechdev.se)
+  once per term.
+- **Terms and dates:** one search per term, newest first, published since your last sweep. Use Swedish terms.
+- **Limits:** no published limit; up to 2,100 jobs per term. 5 s for one day.
+- **Rules:** the ads are CC0, and the Service's [open
+  APIs](https://arbetsformedlingen.se/other-languages/english-engelska/about-the-website/apis-and-open-data) are free
+  for anyone to use.
+
+## EURES
+
+- **What it is:** the European job mobility portal, which gathers the public employment services' openings.
+- **How it is read:** [`eures.py`](eures.py) asks the search the portal's own page calls. **It is not a documented
+  API** and can change without notice.
+- **Terms and dates:** one search per term, newest change first, back to the date of your last sweep. It matches the
+  whole posting in every language, so most results lack the term in the title and are dropped.
+- **Limits:** 10 seconds between requests, as europa.eu's robots.txt asks, so it is the slowest one: up to 500 jobs
+  per term and 50 requests a run. About 6 minutes for one
+  day with three terms; with more, the time limit cuts it and the report says it is incomplete.
+- **Rules:** [legal notice](https://eures.europa.eu/eures-legal-notice_en): re-use is authorised, naming the European
+  Labour Authority.
+
+## NHS Jobs
+
+- **What it is:** the job site of the health service in England and Wales. You apply there.
+- **How it is read:** [`nhsjobs.py`](nhsjobs.py) asks its search XML, which NHSBSA documents for developers, once per
+  term.
+- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. It matches any word of
+  a term, so `java developer` brings every developer.
+- **Limits:** no published limit; 2 seconds between pages of 100, up to 1,000 recent jobs per term. 29 s for one day.
+- **Rules:** [acceptable use](https://www.jobs.nhs.uk/candidate/acceptable-use): extracts for personal, non-commercial
+  use. A commercial use needs a written agreement.
+
+## Get on Board
+
+- **What it is:** a job board for Latin American companies.
+- **How it is read:** [`getonbrd.py`](getonbrd.py) asks the [public API](https://www.getonbrd.com/api-doc.html) once
+  per term.
+- **Terms and dates:** one search per term, newest first, back to the date of your last sweep. The board is small:
+  many terms find nothing on a given day.
+- **Limits:** the site says limits apply and gives no number; 2 seconds between requests. 5 s for one day.
+- **Rules:** [terms](https://www.getonbrd.com/about/tos), 7.1. Name Get on Board next to each job, link to its page
+  and apply there, show it unchanged, refresh it within a day, and don't pass the jobs on as a data set.
+
+## Jobicy
+
+- **What it is:** a remote job board.
+- **How it is read:** [`jobicy.py`](jobicy.py) lists the [public API](https://jobicy.com/jobs-rss-feed) whole.
+- **Terms and dates:** no search: every job back to the date of your last sweep, and the sweep picks your terms. **The
+  API keeps 7 days only**: sweep at least weekly.
+- **Limits:** 30 requests a second, and no more than one pass an hour; 2 seconds between pages of 100. 13 s for
+  one day.
+- **Rules:** [terms](https://jobicy.com/terms-and-conditions), 4.7: the listings may be used in your own product.
+  Credit Jobicy and keep its link.
+
+## neobankbeat
+
+- **What it is:** a directory of digital banks, with the openings taken from their hiring systems. The links go to the
+  company's own posting.
+- **How it is read:** [`neobankbeat.py`](neobankbeat.py) downloads the one [data
+  file](https://www.neobankbeat.com/jobs/data.json) the site publishes (about 20 MB).
+- **Terms and dates:** no search: the sweep picks your terms. The file is refreshed about once a week, so jobs up to 7
+  days older than your window are kept too, with no date.
+- **Limits:** one download a run, 1 s.
+- **Rules:** [the site's note for programs](https://www.neobankbeat.com/llms.txt): an open, MIT-licensed data set.
+  Credit neobankbeat.
+
+## Remote OK
+
+- **What it is:** a remote job board.
+- **How it is read:** [`remoteok.py`](remoteok.py) reads the [public feed](https://remoteok.com/api).
+- **Terms and dates:** no search: the sweep picks your terms. The feed holds **the 100 newest jobs only**, so it adds
+  little: the report says `capped` when your window is older than the feed.
+- **Limits:** one request a run, 1 s.
+- **Rules:** [terms](https://remoteok.com/legal): link back to the job's page with a followed link, name Remote OK,
+  and don't use its logo.
 
 ## Adding a source
 

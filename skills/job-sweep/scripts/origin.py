@@ -50,7 +50,8 @@ BOARDS = re.compile(
     r"arbeitnow\.(com|co\.uk)|4dayweek\.io|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
     r"ziprecruiter\.com|dice\.com|simplyhired\.com|whatjobs\.com|jobleads\.com|echojobs\.io|dailyremote\.com|"
     r"welcometothejungle\.com|wellfound\.com|cord\.com|getonbrd\.com|justjoin\.it|jobsrmine\.com|quickhire\.me|"
-    r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|lnkd\.in)$")
+    r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|jobs\.workable\.com|"
+    r"mcp\.solides\.com\.br|jobtechdev\.se|arbetsformedlingen\.se|neobankbeat\.com|lnkd\.in)$|^europa\.eu$")
 APPLY = re.compile(r"\bappl(y|ication)\b|candidat|inscrev|quero me|bewerb|postul|solicit|aplicar|sollicit|company site|employer site", re.I)
 NOT_APPLY = re.compile(r"auto-?apply|how to apply|sign ?in|log ?in|entrar|terms|privacy|save|share|alert", re.I)
 FORM = re.compile(r"jobapply|JobApplication", re.I)

@@ -55,7 +55,35 @@ ROWS = {
     "arbeitnow": lambda day, n: {"title": "Nurse", "url": "https://example.com/%d" % n, "company_name": "Initech",
                                  "location": "Springfield", "remote": False,
                                  "created_at": DAY + (day - 1) * 86400},
+    "workable": lambda day, n: ["Nurse", "Initech", "Springfield, Freedonia", "on site", "Full-time",
+                                "[View](https://jobs.workable.com/jobs/%d.md)" % n],
+    "whatjobs": lambda day, n: {"title": "Nurse", "url": "https://example.com/%d" % n, "company": "Initech",
+                                "location": "Springfield", "posted": "December %dth, 2026" % day},
+    "solides": lambda day, n: {"titulo": "Nurse", "link_candidatura": "https://example.com/%d" % n,
+                               "empresa": "Initech", "local": "Springfield", "modalidade": "remoto",
+                               "publicado_em": "2026-12-%02d" % day},
+    "jobtech": lambda day, n: {"headline": "Nurse", "webpage_url": "https://example.com/%d" % n,
+                               "employer": {"name": "Initech"}, "workplace_address": {"country": "Freedonia"},
+                               "publication_date": "2026-12-%02dT10:00:00" % day},
+    "eures": lambda day, n: {"title": "Nurse", "id": str(n), "employer": {"name": "Initech"},
+                             "locationMap": {"XX": []}, "lastModificationDate": (DAY + (day - 1) * 86400) * 1000},
+    "nhsjobs": lambda day, n: {"title": "Nurse", "url": "https://example.com/%d" % n, "employer": "Initech",
+                               "locations": ["Springfield"], "postDate": "2026-12-%02dT10:00:00.123456789" % day},
+    "getonbrd": lambda day, n: {"links": {"public_url": "https://example.com/%d" % n}, "attributes": {
+        "title": "Nurse", "company": {"data": {"attributes": {"name": "Initech"}}}, "countries": ["Freedonia"],
+        "remote_modality": "hybrid", "published_at": DAY + (day - 1) * 86400}},
+    "jobicy": lambda day, n: {"jobTitle": "Nurse", "url": "https://example.com/%d" % n, "companyName": "Initech",
+                              "jobGeo": "Freedonia", "pubDate": "2026-12-%02dT10:00:00+00:00" % day},
+    "neobankbeat": lambda day, n: {"title": "Nurse", "url": "https://example.com/%d" % n, "company": "Initech",
+                                   "location": "Springfield", "wp": "onsite", "posted": "2026-12-%02d" % day},
+    "remoteok": lambda day, n: {"position": "Nurse", "url": "https://example.com/%d" % n, "company": "Initech",
+                                "location": "Freedonia", "date": "2026-12-%02dT10:00:00+00:00" % day},
 }
+# Where a site's row can't give the usual link or day: it builds the link itself, or prints no date.
+CONVERTED = {"workable": ("https://jobs.workable.com/view/1", None),
+             "eures": ("https://europa.eu/eures/portal/jv-se/jv-details/1?lang=en", "2026-12-05")}
+# Job sites where the application is made too: their host is where a posting's way ends, so it is no job board.
+APPLIED_ON = {"nhsjobs"}
 
 
 class EveryScript(unittest.TestCase):
@@ -68,7 +96,7 @@ class EveryScript(unittest.TestCase):
                 self.assertEqual(generic_check.report(path.read_text(), TERMS), [])
 
     def test_parses_as_python_3_9_and_imports_only_the_standard_library(self):
-        allowed = {"_common", "datetime", "email", "http", "json", "os", "re", "sys", "time", "urllib"}
+        allowed = {"_common", "datetime", "email", "http", "json", "os", "re", "sys", "time", "urllib", "xml"}
         for path in SCRIPTS + [DIR / "_common.py"]:
             with self.subTest(path.stem):
                 tree = ast.parse(path.read_text(), feature_version=(3, 9))
@@ -91,9 +119,10 @@ class EveryScript(unittest.TestCase):
         for path in SCRIPTS:
             with self.subTest(path.stem):
                 host = origin.host(load(path.stem).API.replace("%d", "1"))
-                self.assertTrue(origin.BOARDS.search(host), host)
+                self.assertEqual(bool(origin.BOARDS.search(host)), path.stem not in APPLIED_ON, host)
                 labels = host.split(".")
-                names = {company_leads.key("".join(labels)), company_leads.key(labels[0])}
+                names = {company_leads.key("".join(labels)), company_leads.key(labels[0]),
+                         company_leads.key(path.stem)}
                 self.assertTrue(names & company_leads.BOARDS, names)
         self.assertTrue(origin.BOARDS.search("arbeitnow.co.uk"))
 
@@ -114,8 +143,9 @@ class EveryScript(unittest.TestCase):
         for name, row in ROWS.items():
             with self.subTest(name):
                 job = load(name).convert(row(5, 1))
+                link, date = CONVERTED.get(name, ("https://example.com/1", "2026-12-05"))
                 self.assertEqual((job["title"], job["link"], job["company"], job["date"]),
-                                 ("Nurse", "https://example.com/1", "Initech", "2026-12-05"))
+                                 ("Nurse", link, "Initech", date))
 
 
 def printed(module, terms="nurse", since="", **env):
@@ -318,6 +348,134 @@ class SharedRead(unittest.TestCase):
     def test_another_scripts_resume_point_is_ignored(self):
         _, asked = self.read([[(20, 1)]], more=False, env={"KINGS_RESUME": '{"script": "other", "page": 7}'})
         self.assertEqual(asked, [("nurse", 1)])
+
+
+def events(result):
+    return ("event: message\ndata: %s\n\n" % json.dumps({"jsonrpc": "2.0", "id": 1, "result": result})).encode()
+
+
+def table(count, *rows):
+    lines = ["Found **{:,}** matching jobs.".format(count), "| Title | Company |", "|---|---|"]
+    return "\n".join(lines + ["| %s |" % " | ".join(row) for row in rows]).encode()
+
+
+def xml_page(rows):
+    ads = "".join("<vacancyDetails><title>%s</title><url>%s</url><employer>%s</employer><postDate>%s</postDate>"
+                  "<locations><location>Springfield</location></locations></vacancyDetails>"
+                  % (r["title"], r["url"], r["employer"], r["postDate"]) for r in rows)
+    return ("<nhsJobs>%s<totalPages>1</totalPages></nhsJobs>" % ads).encode()
+
+
+class NewBoards(unittest.TestCase):
+    """The answer of each site as bytes, so what a script asks and how it reads are both seen."""
+    ANSWERS = {
+        "workable": lambda rows: table(len(rows), *rows),
+        "whatjobs": lambda rows: events({"structuredContent": {"jobs": rows}}),
+        "solides": lambda rows: events({"content": [{"text": json.dumps({"vagas": rows})}]}),
+        "jobtech": lambda rows: json.dumps({"hits": rows, "total": {"value": len(rows)}}).encode(),
+        "eures": lambda rows: json.dumps({"jvs": rows, "numberRecords": len(rows)}).encode(),
+        "nhsjobs": xml_page,
+        "getonbrd": lambda rows: json.dumps({"data": rows, "meta": {"total_pages": 1}}).encode(),
+        "jobicy": lambda rows: json.dumps({"jobs": rows, "nextCursor": None}).encode(),
+        "neobankbeat": lambda rows: json.dumps({"jobs": rows}).encode(),
+        "remoteok": lambda rows: json.dumps([{"legal": "terms"}] + rows).encode(),
+    }
+    SEARCHED = ["workable", "solides", "jobtech", "eures", "nhsjobs", "getonbrd"]
+
+    def script(self, name):
+        module = load(name)
+        if name == "solides":
+            module.session["Mcp-Session-Id"] = "made-up"
+        if name == "whatjobs":
+            module.MARKETS = ["us"]
+        return module
+
+    def run_script(self, module, *answers, **kwargs):
+        with mock.patch.object(common, "get", side_effect=list(answers)) as get:
+            result = printed(module, **kwargs)
+        self.asked = get.call_args_list
+        return result
+
+    def test_every_script_is_read_from_its_own_answer(self):
+        for name, answer in self.ANSWERS.items():
+            with self.subTest(name):
+                result = self.run_script(self.script(name), answer([ROWS[name](5, 1)]))
+                self.assertIsNone(result.get("error"))
+                self.assertEqual([j["company"] for j in result["jobs"]], ["Initech"])
+
+    def test_one_encoded_search_per_term(self):
+        for name in self.SEARCHED:
+            with self.subTest(name):
+                answer = self.ANSWERS[name]([])
+                result = self.run_script(self.script(name), answer, answer, terms="data analyst,c++")
+                self.assertEqual((result["total"], result["jobs"], len(self.asked)), (None, [], 2))
+                call = self.asked[0].args
+                sent = call[0] + (call[3].decode() if len(call) > 3 and call[3] else "")
+                self.assertTrue("data+analyst" in sent or '"data analyst"' in sent, sent)
+
+    def test_the_searched_ones_need_terms(self):
+        for name in self.SEARCHED + ["whatjobs"]:
+            with self.subTest(name):
+                result = self.run_script(self.script(name), terms="")
+                self.assertIn("needs search terms", result["error"])
+                self.assertEqual(len(self.asked), 0)
+
+    def test_workable_asks_a_full_search_again_by_work_arrangement(self):
+        module, row = load("workable"), ROWS["workable"]
+        result = self.run_script(module, table(1200, row(5, 1)), table(0), table(31, row(5, 2)), table(1, row(5, 3)),
+                                 since="2026-12-01")
+        self.assertEqual([c.args[0].split("workplace=")[1:] for c in self.asked],
+                         [[], ["on_site"], ["hybrid"], ["remote"]])
+        self.assertNotIn("incomplete", result)
+        self.assertIn("day_range=", self.asked[0].args[0])
+        self.assertEqual(len(result["jobs"]), 3)
+        self.assertIn("1 searches had more", result["capped"])
+
+    def test_workable_keeps_a_title_with_a_bar_and_refuses_an_answer_without_a_count(self):
+        module = load("workable")
+        row = module.parse(table(1, ["Nurse \\| Nights"] + ROWS["workable"](5, 1)[1:]).decode())[1][0]
+        self.assertEqual(module.convert(row)["title"], "Nurse | Nights")
+        self.assertIn("no result count", self.run_script(module, b"<html>")["error"])
+
+    def test_whatjobs_searches_each_country_and_says_when_an_answer_is_full(self):
+        module = load("whatjobs")
+        module.MARKETS = ["us", "br"]
+        full = self.ANSWERS["whatjobs"]([ROWS["whatjobs"](5, n) for n in range(10)])
+        unserved = events({"content": [{"text": "can't show listings here yet"}]})
+        result = self.run_script(module, full, unserved)
+        sent = [json.loads(c.args[3])["params"]["arguments"] for c in self.asked]
+        self.assertEqual([a["market"] for a in sent], ["us", "br"])
+        self.assertEqual((len(result["jobs"]), result["jobs"][0]["location"]), (10, "Springfield, US"))
+        self.assertIn("1 searches filled", result["capped"])
+
+    def test_eures_sends_the_window_as_the_portals_period(self):
+        module = load("eures")
+        body = json.loads(module.build("nurse", 2, datetime.date.today().isoformat()))
+        self.assertEqual((body["page"], body["publicationPeriod"]), (2, "LAST_DAY"))
+        self.assertNotIn("publicationPeriod", json.loads(module.build("nurse", 1, "2020-01-01")))
+        self.assertGreaterEqual(module.GAP, 10)
+
+    def test_jobicy_follows_the_cursor_and_walks_to_it_again_on_a_resumed_run(self):
+        row = ROWS["jobicy"]
+        first = json.dumps({"jobs": [row(20, 1)], "nextCursor": "a b"}).encode()
+        second = self.ANSWERS["jobicy"]([row(20, 2)])
+        result = self.run_script(load("jobicy"), first, second)
+        self.assertEqual((len(result["jobs"]), result["total"]), (2, None))
+        self.assertIn("cursor=a+b", self.asked[1].args[0])
+        self.assertIn("last 7 days", result["capped"])
+        resume = {"script": "jobicy", "page": 2, "queue": [None], "later": [], "old": {}}
+        result = self.run_script(load("jobicy"), first, second, KINGS_RESUME=json.dumps(resume))
+        self.assertEqual([j["link"] for j in result["jobs"]], ["https://example.com/2"])
+
+    def test_remoteok_says_so_only_when_the_window_reaches_past_the_feed(self):
+        feed = self.ANSWERS["remoteok"]([ROWS["remoteok"](20, 1), ROWS["remoteok"](5, 2), None])
+        self.assertNotIn("capped", self.run_script(load("remoteok"), feed, since="2026-12-10"))
+        self.assertIn("100 newest", self.run_script(load("remoteok"), feed, since="2026-12-01")["capped"])
+
+    def test_neobankbeat_keeps_a_job_that_waited_for_the_weekly_refresh(self):
+        rows = [ROWS["neobankbeat"](8, 1), ROWS["neobankbeat"](1, 2)]
+        result = self.run_script(load("neobankbeat"), self.ANSWERS["neobankbeat"](rows), since="2026-12-10")
+        self.assertEqual([(j["date"], j["posted"]) for j in result["jobs"]], [(None, "2026-12-08")])
 
 
 class Answer:
