@@ -116,7 +116,7 @@ def main():
     target = target_rule.load()
     other = [(r, j) for r, j in jobs if target.other_stack_only(j["title"])]
     jobs = [(r, j) for r, j in jobs if (r, j) not in other]
-    # A check word earns a reading only on a title the role checks keep: a search for the word brings every kind.
+    # A check word earns a reading only on a title that nothing in the profile excludes.
     weak = [(r, j) for r, j in jobs if target.has_check_word(j["title"]) and not target.check_title(j["title"])]
     jobs = [(r, j) for r, j in jobs if (r, j) not in weak]
     seen = known([j["link"] for _, j in jobs]) if jobs else set()
@@ -149,8 +149,8 @@ def main():
     marked = [(s, j) for s, j in todo if target.check_title(j["title"])]
     todo = [pair for pair in todo if pair not in marked]
     if target.check:
-        by_title = [(j["link"], s["name"], j["title"], "excluded term" if target_rule.any_term(target.exclude, j["title"])
-                     else "not a development role") for s, j in weak]
+        by_title = [(j["link"], s["name"], j["title"], "excluded term" if target_rule.any_term(target.exclude + target.exclude_title, j["title"])
+                     else "ambiguous term") for s, j in weak]
         target_rule.log_dropped(run, by_title)
         done = carded_links(run)
         marked = [(s, j) for s, j in marked if j["link"] not in done]

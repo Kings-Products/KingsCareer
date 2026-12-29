@@ -22,7 +22,6 @@ RULES = """| Target terms | `icu`, `intensive care` |
 | Other-stack terms | `pediatric` |
 | Excluded terms | `agency` |
 | Ambiguous terms | ICU: intensive, care, unit |
-| Development roles only | `no` |
 | Check-the-description terms (optional) | `nurse` |
 """
 WITHOUT_ROW = RULES.replace("| Check-the-description terms (optional) | `nurse` |\n", "")
@@ -66,12 +65,6 @@ class Titles(Base):
         self.assertTrue(target.check_title("Registered Nurse"))
         for title in ("Intensive Care Nurse", "Pediatric Nurse", "Agency Nurse", "Pharmacist"):
             self.assertFalse(target.check_title(title), title)
-
-    def test_a_marked_title_passes_the_role_word_checks(self):
-        target = target_rule.Target({"dev_only": "yes", "include": "ios", "check": "mobile"})
-        self.assertTrue(target.check_title("Senior Mobile Engineer"))
-        self.assertFalse(target.check_title("Mobile QA Engineer"))
-        self.assertFalse(target.check_title("Mobile Sales Manager"))
 
     def test_the_row_needs_target_terms(self):
         self.assertFalse(target_rule.Target({"check": "nurse"}).check_title("Registered Nurse"))
@@ -272,39 +265,25 @@ class Create(Base):
             create_opportunities.main()
 
 
-class NotDevelopment(Base):
-    rules = RULES.replace("`no`", "`yes`")
+class TitleWords(Base):
+    def test_only_the_profiles_own_words_drop_a_check_title(self):
+        rows = {"include": "ios", "check": "mobile"}
+        titles = ("Mobile QA Engineer", "Mobile Crane Operator", "Senior Mobile", "Mobile Sales Manager")
+        for title in titles:
+            self.assertTrue(target_rule.Target(rows).check_title(title), title)
+        target = target_rule.Target({**rows, "exclude_title": "qa, crane, sales"})
+        self.assertEqual([t for t in titles if target.check_title(t)], ["Senior Mobile"])
 
-    def test_development_roles_only_needs_another_development_word(self):
-        self.assertFalse(target_rule.load().check_title("Registered Nurse"))
-        target = target_rule.Target({"dev_only": "yes", "include": "ios", "check": "mobile"})
-        self.assertFalse(target.check_title("Mobile Crane Operator"))
-        self.assertTrue(target.check_title("Mobile Developer"))
-        self.assertTrue(target.check_title("Senior Mobile Engineer"))
+    def test_a_title_word_says_nothing_in_the_description(self):
+        text = long("Intensive care nurse, with the support of the ward manager")
+        self.assertEqual(target_rule.Target({"include": "intensive care", "exclude_title": "manager, support"}).judge(text), "keep")
+        self.assertEqual(target_rule.Target({"include": "intensive care", "exclude": "manager, support"}).judge(text), "both")
 
-    def test_a_title_that_is_only_the_check_word_and_filler_is_marked(self):
-        target = target_rule.Target({"dev_only": "yes", "include": "ios", "check": "mobile", "other": "android", "exclude": "flutter"})
-        for title in ("Senior Mobile", "Engenharia Mobile", "Mobile Pleno", "Mobile Lead", "Mobile",
-                      "Desenvolvimento Mobile Sênior (Remoto)", "Senior Mobile - Remote - Brazil", "Mobile II, USA"):
-            self.assertTrue(target.check_title(title), title)
-        for title in ("Mobile Crane Operator", "Mobile Phlebotomist", "Mobile Mechanic II - Night Shift",
-                      "Mobile Sales Representative", "Senior Mobile QA", "Android Mobile", "Flutter Mobile"):
-            self.assertFalse(target.check_title(title), title)
-
-    def test_the_short_title_exception_also_serves_another_field(self):
-        target = target_rule.Target({"dev_only": "yes", "include": "icu", "check": "nurse"})
-        self.assertTrue(target.check_title("Senior Nurse - Remote - Brazil"))
-        self.assertFalse(target.check_title("Registered Nurse Practitioner Adult Care"))
-
-    def test_a_check_word_that_is_a_development_word_still_marks(self):
-        for word, title in (("software engineer", "Senior Software Engineer"), ("developer", "Frontend Developer"),
-                            ("engineer", "Platform Engineer")):
-            self.assertTrue(target_rule.Target({"dev_only": "yes", "include": "ios", "check": word}).check_title(title), title)
-
-    def test_without_the_row_any_profession_keeps_its_check_titles(self):
+    def test_any_profession_keeps_its_check_titles(self):
         for include, check, title in (("intensive care", "nurse", "Registered Nurse Practitioner Adult Care"),
                                       ("tax", "accountant", "Accountant, Night Shift"),
-                                      ("high school", "teacher", "Biology Teacher")):
+                                      ("high school", "teacher", "Biology Teacher"),
+                                      ("tech recruiter", "recruiter", "Senior Recruiter")):
             self.assertTrue(target_rule.Target({"include": include, "check": check}).check_title(title), title)
 
 
@@ -367,7 +346,6 @@ class ScriptCards(Base):
         return out, cards
 
     def test_the_text_resolves_the_mark_before_any_agent(self):
-        # "Head Nurse" passes here only because this profile skips the role-word checks.
         out, cards = self.run_script()
         self.assertEqual(cards, {"yes": False, "mixed": True, "plain": "-", "weak": False})
         with open(os.path.join(self.run_dir, "scripts", "no-text.tsv")) as f:
@@ -381,15 +359,14 @@ class ScriptCards(Base):
         self.assertNotIn("yes", self.fetched)
         self.assertNotIn("no", self.fetched)
 
-    def test_a_marked_title_that_is_not_a_development_role_gets_no_card(self):
-        self.write("rules.md", RULES.replace("`no`", "`yes`").replace("`nurse`", "`mobile`")
-                   .replace("`icu`, `intensive care`", "`ios`"))
-        self.JOBS = {"qa": ("Mobile QA Engineer", "iOS"), "dev": ("Mobile Engineer", "iOS and Swift")}
+    def test_a_marked_title_with_an_excluded_title_word_gets_no_card(self):
+        self.write("rules.md", RULES + "| Excluded title words (optional) | `manager` |\n")
+        self.JOBS = {"boss": ("Nurse Manager", "Intensive care"), "staff": ("Staff Nurse", "Intensive care, nights")}
         out, cards = self.run_script()
-        self.assertEqual((cards, self.fetched), ({"dev": False}, ["dev"]))
+        self.assertEqual((cards, self.fetched), ({"staff": False}, ["staff"]))
         self.assertIn("1 dropped by their title", out)
         with open(os.path.join(self.run_dir, "scripts", "check-dropped-titles.tsv")) as f:
-            self.assertIn("Mobile QA Engineer\tnot a development role", f.read())
+            self.assertIn("Nurse Manager\texcluded term", f.read())
 
     def test_an_aggregators_text_never_drops(self):
         self.KIND = ""

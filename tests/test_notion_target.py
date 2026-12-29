@@ -19,7 +19,7 @@ ANDROID_RULES = """# Rules
 | Other-stack terms (a title with one and no target term is dropped) | `swift`, `ios`, `flutter` |
 | Excluded terms (dropped even with a target term) | `unity` |
 | Ambiguous terms | KOTLIN: android, mobile |
-| Development roles only | e.g. `yes` |
+| Excluded title words | e.g. `qa` |
 | Summary language | `Portuguese` |
 | Country aliases | `USA, US -> United States; Brasil -> Brazil` |
 """
@@ -32,7 +32,7 @@ class TargetFromProfileTest(ProfileCase):
         rows = read_rows(self.profile + "/rules.md")
         self.assertEqual(rows["include"], "`android`, `kotlin`, jetpack compose")
         self.assertEqual(rows["language"], "Portuguese")
-        self.assertNotIn("dev_only", rows)
+        self.assertNotIn("exclude_title", rows)
 
     def test_a_non_ios_target(self):
         target = target_rule.load()
@@ -44,13 +44,22 @@ class TargetFromProfileTest(ProfileCase):
         self.assertFalse(target.is_target_role("Android Unity Developer"))
         self.assertTrue(target.is_target_role("Android QA Engineer"))  # the row still holds the template's example
 
-    def test_development_roles_only_drops_the_other_roles_of_the_target(self):
+    def test_excluded_title_words_drop_the_other_roles_of_the_target(self):
         with open(self.profile + "/rules.md", "w", encoding="utf-8") as f:
-            f.write(self.rules.replace("e.g. `yes`", "`yes`"))
+            f.write(self.rules.replace("e.g. `qa`", "`qa`, `sales`"))
         target = target_rule.load()
         self.assertTrue(target.is_target_role("Senior Android Engineer"))
         self.assertFalse(target.is_target_role("Android QA Engineer"))
         self.assertFalse(target.is_target_role("Android Sales Manager"))
+
+    def test_another_profession_needs_only_another_profile(self):
+        with open(self.profile + "/rules.md", "w", encoding="utf-8") as f:
+            f.write("| Target terms | `recruiter`, `talent acquisition` |\n| Excluded title words | `intern` |\n")
+        target = target_rule.load()
+        for title in ("Senior Recruiter", "Talent Acquisition Manager", "Recruiter - Sales Hiring"):
+            self.assertTrue(target.is_target_role(title), title)
+        for title in ("Senior Android Engineer", "Recruiter Intern"):
+            self.assertFalse(target.is_target_role(title), title)
 
     def test_other_stack_only_drops_a_title_with_no_target_term(self):
         target = target_rule.load()
@@ -83,17 +92,6 @@ class DefaultsTest(ProfileCase):
 
     def test_default_aliases(self):
         self.assertEqual(target_rule.load().country("USA"), "United States")
-
-    def test_built_in_role_words(self):
-        target = Target({"dev_only": "yes"})
-        self.assertFalse(target.is_target_role("QA Engineer"))
-        self.assertFalse(target.is_target_role("Head of Sales"))
-        self.assertTrue(target.is_target_role("Software Engineer"))
-        self.assertFalse(target.is_target_role("Chief Wizard of the Northern Plains"))
-
-    def test_development_roles_only_off_keeps_a_designer(self):
-        target = Target({"dev_only": "no"})
-        self.assertTrue(target.is_target_role("Senior Product Designer"))
 
     def test_terms_match_whole_words_with_flexible_separators(self):
         target = Target({"include": "objective-c, .net maui, ios"})

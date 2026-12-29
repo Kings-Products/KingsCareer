@@ -49,18 +49,13 @@ class TargetDefaultsTest(ProfileCase):
         self.assertTrue(target.is_target_role("Head of Sales"))
         self.assertTrue(target.is_target_role("QA Engineer"))
 
-    def test_role_words_apply_only_with_an_explicit_yes(self):
-        self.assertFalse(target_rule.Target({"include": "ios", "dev_only": "yes"}).is_target_role("iOS QA Engineer"))
-        self.assertFalse(target_rule.Target({"dev_only": "yes"}).is_target_role("Head of Sales"))
-        self.assertTrue(target_rule.Target({"include": "ios", "dev_only": "no"}).is_target_role("iOS QA Engineer"))
-
     def test_target_terms_alone_serve_any_profession(self):
-        for include, title in (("recruiter, talent acquisition", "Senior Recruiter"), ("recruiter", "Recruiter - Sales Hiring"),
+        for include, role in (("recruiter, talent acquisition", "Senior Recruiter"), ("recruiter", "Recruiter - Sales Hiring"),
                                ("nurse", "Registered Nurse - Emergency Department"), ("teacher", "High School Biology Teacher"),
                                ("accountant", "Accountant for a Manufacturing Company"), ("sales", "Head of Sales"),
                                ("qa", "QA Tester")):
-            self.assertTrue(target_rule.Target({"include": include}).is_target_role(title), title)
-            self.assertFalse(target_rule.Target({"include": include}).is_target_role("Pastry Chef"), title)
+            self.assertTrue(target_rule.Target({"include": include}).is_target_role(role), role)
+            self.assertFalse(target_rule.Target({"include": include}).is_target_role("Pastry Chef"), role)
 
     def test_missing_rows_warn_once_and_do_not_stop(self):
         target_rule.WARNED.clear()

@@ -43,18 +43,18 @@ after it, another.
 | Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui`; or `intensive care`, `icu` |
 | Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter`; or `pediatrics`, `oncology` |
 | Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native`; or `travel nurse` |
+| Excluded title words (optional: the same, read in the title only; for common words that a good description may also carry) | e.g. `manager`, `sales`, `support`; or `assistant`, `supervisor` |
 | Check-the-description terms (optional: a title with one and no target, other-stack or excluded term is kept only if its description names a target term; needs Target terms) | e.g. `mobile`; or `nurse` |
 | Ambiguous terms (an upper-case term that counts only with one of these words) | e.g. `SWIFT: ios, iphone, mobile, app` |
-| Development roles only (for software development searches: `yes` also drops titles that aren't development ones, such as QA, support or sales; empty or `no` for any other profession) | e.g. `yes` |
 | Summary language (the cards' overview and restriction lines) | e.g. `English` |
 | Country aliases (spellings folded into one Country option) | e.g. `USA, US -> United States; UK -> United Kingdom` |
 
 With **Check-the-description terms**:
 
 - It costs: each marked posting is read, and one the script can't settle takes one briefer. There is no cap.
-- With `Development roles only` = `yes`, a marked title also needs a development word (`mobile` alone is not one) or
-  nothing beyond level, work mode, place and area ("Senior Mobile"), and the others are dropped (listed in the run's
-  `scripts/check-dropped-titles.tsv`).
+- A word used in other jobs too (`mobile`: "Mobile Crane Operator") brings them in to be read. Put what tells them
+  apart in **Excluded title words** (`crane`, `mechanic`); what that drops is listed in the run's
+  `scripts/check-dropped-titles.tsv`.
 - The sweep searches those words after your main terms. A large board is searched by one term only.
 - Adding or changing the row calls for deleting the `not-target` rows of `rejected.md`, as a change of Target terms does.
 

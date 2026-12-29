@@ -272,8 +272,8 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    (`CHECK` = `scripts/target_rule.py` for a card with `check_description`).
 
 7. **A title that only the description can decide.** With **Check-the-description terms** in `rules.md` (`mobile`,
-   say, or `nurse`), a title with one of them, no target, other-stack or excluded term, that reads as a role to
-   keep, is not dropped: its card gets `check_description: true`. The text settles it before the card is recorded,
+   say, or `nurse`), a title with one of them, no target, other-stack or excluded term and no
+   excluded title word, is not dropped: its card gets `check_description: true`. The text settles it before the card is recorded,
    after the dedupe and the rejected check:
    - a target term that is a real requirement → a normal card;
    - no target term, in a full text read where one applies (or on the LinkedIn job page) → `verdict: "skip"`,

@@ -4,17 +4,15 @@ table, one row per setting (a row whose value is empty or starts with "e.g." is 
 | Target terms        | `ios`, `swift`, `swiftui`   words that make a title the target; empty → no stack filter |
 | Other-stack terms   | `android`, `kotlin`         words of other stacks: a title with one and no target term is dropped |
 | Excluded terms      | `flutter`, `react native`   a title with one of these is dropped even with a target term |
+| Excluded title words | `manager`, `sales`         the same, for words that say nothing in a description: only the title is read |
 | Check-the-description terms | `mobile`     optional: a title with one and no target, other-stack or excluded term is
-|                     |                             marked `check_description`, and the description decides. With
-|                     |                             development roles only, the title needs a development word (`mobile`
-|                     |                             alone is not one) or nothing beyond level, mode, place and area |
+|                     |                             marked `check_description`, and the description decides |
 | Ambiguous terms     | `SWIFT: ios, mobile, app`   an upper-case term that only counts with one of these words |
-| Development roles only | `yes` / `no`              `yes` applies the built-in role-word checks, for software development searches; `no` (default) skips them |
 | Summary language    | `English`                   language of the cards' overview and restriction lines |
 | Freshness           | `60 days`                   oldest posting worth recording (also read from `sources.md`; 60 when unset) |
 | Country aliases     | `USA, US -> United States; UK -> United Kingdom`   spellings folded into one Country option |
 
-A term matches as a whole word, case-insensitive; a space or hyphen inside it matches either.
+Every word is the profile's own: nothing here knows a profession. A term matches as a whole word, case-insensitive; a space or hyphen inside it matches either.
 
 Without Notion, the same rows filter a sweep's script results:
 
@@ -58,27 +56,11 @@ DOUBTS = {"both": "the description names a target term beside an excluded or oth
 SNIPPET = 400
 FETCH_WORKERS = 4
 
-# Words that a development title usually carries, and titles that merely sit around development.
-DEV = re.compile(r"develop|engineer|engenheir|desenvolv|programm|programador|architect|arquitet|\blead\b|"
-                 r"\bdev\b|\bsde\b|\bswe\b|software|tech lead|consultant|specialist|especialista|analista|expert|"
-                 r"mobile|d[ée]velopp|desarroll|sviluppat|entwickl|ontwikkel|utveckl|programist|proqram|"
-                 r"desenvolvimento|프로그래머|개발|開発|エンジニア|程序|工程师|technical staff|intern|est[áa]gi|"
-                 r"\bstage\b|trainee|apprenti", re.I)
-# "mobile" says where, not what: beside a check word the title still has to name a development role.
-DEV_BESIDE_CHECK = re.compile(DEV.pattern.replace("mobile|", ""), re.I)
-# What a title may carry beside its check word and still say nothing against it: level, mode, place, area, filler.
-SAYS_NOTHING = set("""senior sr sênior junior jr júnior pleno mid entry level lead principal staff associate trainee
-i ii iii iv remote remoto remota hybrid híbrido hibrido onsite on site presencial home office full part time contract
-pj clt latam apac emea europe global worldwide anywhere brazil brasil engineering engenharia development desenvolvimento
-team squad area área de da do e and of the in em""".split())
-NOT_DEV = re.compile(r"\bqa\b|\btest|\bsdet\b|quality|support|technician|t[ée]cnico|help ?desk|service desk|"
-                     r"administrator|\badmin\b|\bmdm\b|intune|jamf|endpoint|desktop|sales|vendas|recruit|"
-                     r"manager|director|head of|gerente|marketing|designer|product owner|scrum", re.I)
 DEFAULT_ALIASES = {"USA": "United States", "US": "United States", "U.S.": "United States",
                    "United States of America": "United States", "UK": "United Kingdom",
                    "Great Britain": "United Kingdom"}
 LABELS = {"target terms": "include", "other-stack terms": "other", "excluded terms": "exclude",
-          "ambiguous terms": "ambiguous", "development roles only": "dev_only", "summary language": "language",
+          "ambiguous terms": "ambiguous", "excluded title words": "exclude_title", "summary language": "language",
           "country aliases": "aliases", "freshness": "freshness", "check-the-description terms": "check"}
 
 
@@ -106,7 +88,7 @@ def read_rows(path):
         cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
         label = re.split(r"\s*\(", cells[0])[0].lower() if cells else ""
         if len(cells) >= 2 and label in LABELS:
-            value = cells[1].replace("`", "").strip() if LABELS[label] in ("language", "dev_only") else cells[1]
+            value = cells[1].replace("`", "").strip() if LABELS[label] == "language" else cells[1]
             if value and not value.lower().startswith("e.g."):
                 rows[LABELS[label]] = value
     return rows
@@ -132,9 +114,7 @@ class Target:
         self.other = _terms(rows.get("other"))
         self.exclude = _terms(rows.get("exclude"))
         self.check = _terms(rows.get("check"))
-        # The role-word checks know software development titles only, so a search asks for them; any other profession
-        # would lose its own titles ("Senior Recruiter") to them.
-        self.dev_only = rows.get("dev_only", "").lower() == "yes"
+        self.exclude_title = _terms(rows.get("exclude_title"))
         self.language = rows.get("language", "English")
         self.max_age = days(rows.get("freshness", ""))
         self.ambiguous = {}
@@ -167,7 +147,7 @@ class Target:
         """A title of the target, as an aggregator card's role."""
         if self.include and not self.has_target_term(role):
             return False
-        return self._role_words(role)
+        return not self._contradicts(role)
 
     def has_check_word(self, title):
         """A title whose description would have to name the target (only when target terms are set)."""
@@ -175,17 +155,7 @@ class Target:
 
     def check_title(self, title):
         """Kept, to be decided by its description."""
-        if not self.has_check_word(title) or any_term(self.other, title) or self._contradicts(title):
-            return False
-        return not self.dev_only or bool(DEV_BESIDE_CHECK.search(title)) or self._only_check_word(title)
-
-    def _only_check_word(self, title):
-        """The short title of the check titles: nothing in it names another job, so the description can say."""
-        rest = re.sub(r"\(.*?\)|\[.*?\]", " ", title)
-        for term in self.check:
-            rest = term_rx(term).sub(" ", rest)
-        places = " ".join([*self.aliases, *self.aliases.values()]).lower().split()
-        return all(word in SAYS_NOTHING or word in places for word in re.findall(r"[^\W\d_]+", rest.lower()))
+        return self.has_check_word(title) and not any_term(self.other, title) and not self._contradicts(title)
 
     def judge(self, description, at_origin=True):
         """What a marked card's description says: "keep", "drop", "both", "unsure" or "unreadable"."""
@@ -205,23 +175,11 @@ class Target:
         return self.has_target_term(text)
 
     def _contradicts(self, role):
-        """A non-development word, an ambiguous term without its companion, or an excluded term."""
-        if self.dev_only and NOT_DEV.search(role):
-            return True
+        """An ambiguous term without its companion, or an excluded term or title word."""
         if any(term_rx(term, 0).search(role) and not any_term(companions, role)
                for term, companions in self.ambiguous.items()):
             return True
-        return any_term(self.exclude, role)
-
-    def _role_words(self, role):
-        if self._contradicts(role):
-            return False
-        if self.dev_only:
-            # A bare title ("Senior iOS", "iOS (Remote)") is a development role on a job board.
-            bare = len(re.findall(r"\w+", re.sub(r"\(.*?\)", "", role))) <= 3
-            if not DEV.search(role) and not bare:
-                return False
-        return True
+        return any_term(self.exclude + self.exclude_title, role)
 
     def country(self, name):
         return self.aliases.get(name.strip(), name.strip())
@@ -235,12 +193,12 @@ def load():
     rows = read_rows(path)
     if "freshness" not in rows:
         rows.update({k: v for k, v in read_rows(os.path.join(profile_dir(), "sources.md")).items() if k == "freshness"})
-    missing = [label.title() for label, key in (("target terms", "include"), ("other-stack terms", "other"),
+    missing = [label.capitalize() for label, key in (("target terms", "include"), ("other-stack terms", "other"),
                                                   ("excluded terms", "exclude")) if key not in rows]
     if "include" not in rows and path not in WARNED:
         WARNED.add(path)
-        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). The scripts filter no "
-              "stack until Target terms is set; nothing else is stopped.", file=sys.stderr)
+        print(f"warning: {path} has no value for: {', '.join(missing)} (Targeting table). No title is "
+              "filtered until you write there the words of the job you want; nothing else is stopped.", file=sys.stderr)
     return Target(rows)
 
 
