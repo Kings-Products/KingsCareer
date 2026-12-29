@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 
-MAX_CASES = 36
+MAX_CASES = 39
 MAX_TURNS = 6
 PROMPT_KEYS = {"name", "description", "tags", "runs", "max_turns", "timeout_seconds", "allowed_tools",
                "disallowed_tools"}
@@ -63,6 +63,8 @@ TOOL_USED_EXPECTED = {
     "job-intake-trigger/not-other-route": {"ats-apply", "job-apply", "job-sweep", "application-email"},
     "job-apply-trigger/not-other-route": {"job-intake", "job-sweep"},
     "ats-apply-trigger/not-other-route": {"job-apply", "job-sweep"},
+    "ats-apply-build-cv-trigger/not-other-route": {"job-apply", "job-intake", "job-sweep", "application-email"},
+    "ats-apply-monta-curriculo-trigger/not-other-route": {"job-apply", "job-intake", "job-sweep", "application-email"},
 }
 
 

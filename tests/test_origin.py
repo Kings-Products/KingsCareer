@@ -28,6 +28,34 @@ def web(pages):
 
 
 class FindTest(unittest.TestCase):
+    def test_a_posting_on_a_shipped_sources_hiring_system_is_direct(self):
+        for url in ("https://acme.vagas.solides.com.br/vaga/970984",
+                    "https://www.jobs.nhs.uk/candidate/jobadvert/A1583-26-00001"):
+            with self.subTest(url):
+                get = web({})
+                self.assertEqual(origin.find(url + "?utm_source=x", "Acme → Nurse", True, get=get)["url"], url)
+                self.assertEqual(get.asked, [])
+
+    def test_the_nhs_beta_address_is_the_same_posting(self):
+        got = origin.find("https://beta.jobs.nhs.uk/candidate/jobadvert/A1", get=web({}))
+        self.assertEqual(got["url"], "https://www.jobs.nhs.uk/candidate/jobadvert/A1")
+
+    def test_workables_job_board_is_not_the_companys_posting(self):
+        board = "https://jobs.workable.com/view/abc"
+        get = web({board: '<a href="https://apply.workable.com/acme/j/0123456789/">Apply now</a>'})
+        got = origin.find(board, "Acme → Nurse", True, get=get)
+        self.assertEqual((got["status"], got["url"]), ("found", "https://apply.workable.com/acme/j/0123456789/"))
+        self.assertEqual(get.asked, [board])
+
+    def test_a_company_whose_name_ends_in_jobs_is_still_on_a_hiring_system(self):
+        url = "https://acmejobs.workable.com/j/0123456789"
+        self.assertEqual(origin.find(url, get=web({}))["status"], "direct")
+
+    def test_a_whatjobs_link_is_left_to_the_agent_without_a_request(self):
+        get = web({})
+        got = origin.find("https://de.whatjobs.com/pub_api__cpl__1__2?utm_source=x", "Acme → Nurse", True, get=get)
+        self.assertEqual((got["status"], get.asked), ("agent", []))
+
     def test_a_hiring_system_link_is_the_origin_without_a_request(self):
         get = web({})
         self.assertEqual(origin.find(GH + "?utm_source=x", get=get)["status"], "direct")

@@ -29,6 +29,12 @@ caller decides; you report.
 - `RESUME` (optional, per source) — `RESUME: <partial.resume>` for a source whose script stopped midway
   after reading part of it. Continue from that point and never read the earlier part again; the roles
   the script already read are cards the caller has. Not given → read the source from the start
+- `MISSING` (optional, with `RESUME`) — the terms a script of the plugin did not read to the end. In its `RESUME`,
+  `queue` holds the searches due at page `page` and `later` those due at the next one (`<country>:<term>` or the term).
+  `RESUME` is a list when two lines of the source were cut: one such point per line (`script` names it). Read only
+  those, from those pages on, never from page 1, and stop a newest-first search at the first posting older than
+  `SINCE`. A term in `MISSING` that no `queue` or `later` holds was refused by the site's API: read it from its first
+  page. Where the source can't be paged from there, say so in the source line instead of starting over
 - `ATS_LIST` (API groups) — the path to `job-sweep/scripts/ats_list.py`, used by the API procedure below
 - `CARDS_DIR`, `CARD_FORMAT` and `FETCH` (optional, together) — when given, you also write one JSON
   file per role kept into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields),
