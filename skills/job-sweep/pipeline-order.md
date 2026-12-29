@@ -89,11 +89,12 @@ page, a board's list) is never filed.
 It is markdown with every pipeline format, Notion included: it is the sweep's memory, not a list anyone works
 through. Who wants it in a database copies it there; the scripts read the file. Deleting a row has its posting
 judged again. A `not-target` row counts only for the targeting that dropped it (target, other-stack, excluded,
-excluded title words, check-the-description and ambiguous terms; Role focus, specialties or stacks to skip and
-seniority; the Target rule and the Target roles): after a change its posting is read again, and going
+excluded title words, check-the-description and ambiguous terms; Role focus, specialties or stacks to skip,
+industries to skip, work mode, countries that require a permit and seniority; the Target rule, the text of the
+sources page's Search section and the Target roles): after a change its posting is read again, and going
 back makes the row count again. The next run of each sweep also looks back the profile's Freshness (SKILL §2,
-"The window"). A run keeps the targeting it started with (`search.json`), even when the profile is edited
-meanwhile.
+"The window"). A run whose targeting was edited after it started (`search.json`) files no `not-target` posting:
+those are read again.
 
 The first sweep after an update has nothing to compare with: the search it finds is taken as the one of the old
 rows. Changed the search while updating? Delete the `not-target` rows of `rejected.md` and ask for a sweep of the

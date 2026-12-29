@@ -17,8 +17,8 @@ posting may open again. The others say the posting
 could not be read (`blocked`, `login`, `unreadable`): it is read again when its source lists it again, and only after
 failing on MAX_TRIES different days is it given up, which `collect` prints so the report can tell the user. To have a posting
 judged again, delete its row. A `not-target` row is final only for the search that dropped it: its Source cell
-carries the targeting's fingerprint in a comment (target_rule.py), the one the run started with when it has one, and
-a row with none belongs to the search in force when this was first read. The aggregator links that led to a posting (`via`) are filed with it.
+carries the targeting's fingerprint in a comment (target_rule.py), and a row with none belongs to the search in force
+when this was first read. A run whose targeting was edited after it started files no `not-target` posting. The aggregator links that led to a posting (`via`) are filed with it.
 A page shared by several jobs (a careers page, a board's list) is never filed. Python 3.9+, standard library only.
 """
 import datetime
@@ -91,16 +91,15 @@ def job_key(link):
     return key
 
 
-def ledger(today=None, targeting=None):
-    """Link key -> (date, reason) of the postings not to read again on that day (ISO date; the current one by default),
-    for a targeting fingerprint (the profile's by default)."""
+def ledger(today=None):
+    """Link key -> (date, reason) of the postings not to read again on that day (ISO date; the current one by default)."""
     today = datetime.date.fromisoformat(today) if today else datetime.date.today()
     reopen = (today - datetime.timedelta(days=CLOSED_DAYS)).isoformat()
     out, tries = {}, {}
     table = rows()
     if any(row[1] == "not-target" for row in table):
         import target_rule  # here: it imports this module
-        current, unmarked = targeting or target_rule.fingerprint(), target_rule.search_state()["rows"]
+        current, unmarked = target_rule.fingerprint(), target_rule.search_state()["rows"]
     for date, reason, _, _, link, search in table:
         key = job_key(link)
         if not key or reason == "closed" and date <= reopen or reason == "not-target" and (search or unmarked) != current:
@@ -120,12 +119,17 @@ def text_cell(value):
 
 def record(entries, date, run=None):
     """Adds (reason, link, title, source) entries to the table; returns (added, given up). A posting already
-    decided is left alone, and one that could not be read counts once per day. `run`: the run folder, whose search
-    the rows belong to."""
+    decided is left alone, and one that could not be read counts once per day. `run`: the run folder; no
+    `not-target` entry is filed when the targeting is no longer the one it started with."""
     import target_rule  # here: it imports this module
     search = run and target_rule.run_search(run)
-    targeting = search["rows"] if search else None
-    done, seen = ledger(date, targeting), {(d, job_key(link)) for d, _, _, _, link, _ in rows()}
+    if search and search["rows"] != target_rule.fingerprint():
+        # Neither search is sure to be the one that dropped it (the edit may be undone): read it again.
+        kept = [entry for entry in entries if entry[0] != "not-target"]
+        if len(kept) < len(entries):
+            print(f"{len(entries) - len(kept)} not-target links not filed: the search changed during this run")
+        entries = kept
+    done, seen = ledger(date), {(d, job_key(link)) for d, _, _, _, link, _ in rows()}
     added = []
     for reason, link, title, source in entries:
         key = job_key(link)
@@ -138,13 +142,13 @@ def record(entries, date, run=None):
             done[key] = (date, reason)
         source = text_cell(source)
         if reason == "not-target":
-            source += f" <!-- search {targeting or target_rule.fingerprint()} -->"
+            source += f" <!-- search {target_rule.fingerprint()} -->"
         added.append((date, reason, text_cell(title), source, f"<{link.strip().replace('|', '%7C')}>"))
     if added:
         new = not os.path.exists(path())
         with open(path(), "a", encoding="utf-8") as f:
             f.write((HEADER if new else "") + "".join("| " + " | ".join(row) + " |\n" for row in added))
-    after = ledger(date, targeting)
+    after = ledger(date)
     given_up = [a for a in added if a[1] in RETRY and job_key(a[4].strip("<>")) in after]
     return added, given_up
 

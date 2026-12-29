@@ -39,8 +39,9 @@ A new search has to look back, and forget what the old one dropped:
 
 The search is the targeting: the rows above, `rules.md` → Role focus, Specialties (or Stacks) to skip and Seniority
 mismatch, the Target rule of `sources.md` and the Target roles of the index; for the window, the search terms
-(`sources.md`) too. `since` saves it in `<run dir>/search.json`, and what that run drops and finishes belongs to
-it, whatever is edited meanwhile. `since` prints the date it got; after a change of the search, and until `swept`
+(`sources.md`) too. Work mode, Industries to skip, the countries that require a permit and the prose of `sources.md`
+→ Search count as targeting. `since` saves it in `<run dir>/search.json`: a run finishes for that search, and files
+no `not-target` posting once the targeting was edited meanwhile. `since` prints the date it got; after a change of the search, and until `swept`
 is told a run finished with it, today minus the Freshness (one line on stderr says so). The evening LinkedIn sweep
 passes `linkedin`: each sweep looks back once. The state is `search-state.json` in the profile folder;
 `rejected.py` reads it too.
@@ -57,7 +58,7 @@ import sys
 from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "notion"))
-from career_profile import profile_dir  # noqa: E402
+from career_profile import profile_dir, schema  # noqa: E402
 from career_profile_path import profile_index  # noqa: E402
 from origin import HIRING  # noqa: E402
 import rejected  # noqa: E402
@@ -80,7 +81,9 @@ LABELS = {"target terms": "include", "other-stack terms": "other", "excluded ter
           "search terms": "search", "terms for large boards": "board_terms",
           # Prose an agent judges by: no script filters with it, but a change of it is a new search.
           "role focus": "focus", "stacks to skip": "skip", "specialties to skip": "skip",
-          "seniority mismatch": "seniority", "target rule": "rule", "target roles": "roles"}
+          "seniority mismatch": "seniority", "target rule": "rule", "target roles": "roles",
+          "work mode": "mode", "industries to skip": "industries",
+          "countries that require a local permit you don't have": "permit"}
 
 
 def term_rx(term, flags=re.I):
@@ -237,11 +240,24 @@ def _digest(*groups):
     return hashlib.sha1(text.encode()).hexdigest()[:8]
 
 
+def search_text():
+    """The prose of `sources.md` → Search: a Notion database's description, mirrored there, says the terms and the
+    target rule in sentences. Table rows are read by their labels."""
+    try:
+        with open(os.path.join(profile_dir(), "sources.md"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return ""
+    heading = re.escape(schema("sources").text("search"))
+    found = re.search(rf"^## +{heading} *$(.*?)(?=^## |\Z)", text, re.I | re.M | re.S)
+    return " ".join(line for line in found.group(1).splitlines() if not line.lstrip().startswith("|")) if found else ""
+
+
 def fingerprint():
     """Everything that decides what is on target: the scripts' rows and the prose the agents reject by."""
     rows = read_rows(os.path.join(profile_dir(), "rules.md"))
     target = Target(rows)
-    prose = [rows.get("focus"), rows.get("skip"), rows.get("seniority"),
+    prose = [*(rows.get(key) for key in ("focus", "skip", "seniority", "mode", "industries", "permit")), search_text(),
              read_rows(os.path.join(profile_dir(), "sources.md")).get("rule"), read_rows(profile_index()).get("roles")]
     return _digest(target.include, target.other, target.exclude, target.exclude_title, target.check,
                    [f"{term}: {word}" for term, words in target.ambiguous.items() for word in words or [""]],
@@ -507,7 +523,7 @@ def check(path, target, final):
 
 
 def main(argv):
-    if argv[:1] == ["since"] and len(argv) in (3, 4):
+    if argv[:1] == ["since"] and len(argv) in (3, 4) and re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", argv[2]):
         print(since(*argv[1:]))
         return 0
     if argv[:1] == ["swept"] and len(argv) in (2, 3):
