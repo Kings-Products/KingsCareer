@@ -71,7 +71,8 @@ UNKNOWN = re.compile(
 SHARED_HOSTS = ("linkedin.com", "github.com", "google.com", "greenhouse.io", "lever.co", "ashbyhq.com",
                 "workable.com", "smartrecruiters.com", "gupy.io", "inhire.app", "recruitee.com",
                 "teamtailor.com", "breezy.hr", "bamboohr.com", "myworkdayjobs.com", "zohorecruit.com",
-                "personio.de", "notion.so", "notion.site")
+                "personio.de", "notion.so", "notion.site", "instagram.com", "facebook.com", "x.com", "twitter.com",
+                "youtube.com", "linktr.ee")
 PATH_BOARDS = {"boards.greenhouse.io": "greenhouse", "job-boards.greenhouse.io": "greenhouse",
                "job-boards.eu.greenhouse.io": "greenhouse", "jobs.lever.co": "lever", "jobs.eu.lever.co": "lever",
                "jobs.ashbyhq.com": "ashby", "apply.workable.com": "workable",
@@ -128,19 +129,23 @@ def key(name):
     return "".join(words(name))
 
 
+def named(parts):
+    """The parts that name a company: a country or a generic word alone names nobody."""
+    return [p for p in parts if not (len(words(p)) == 1 and words(p)[0] in GENERIC)]
+
+
 def aliases(name):
-    """The keys a name answers to: the whole one and each side of ` | `."""
-    parts = [name] + re.split(r"\s\|\s", without_notes(name))
+    """The keys a name answers to: the whole one and each side of ` | `, unless that side names nobody."""
+    parts = [name] + named(re.split(r"\s\|\s", without_notes(name)))
     return {k for k in (key(p) for p in parts) if k}
 
 
 def row_aliases(cell):
     """The keys a sources row answers to. `Name - what it is` keeps the first side only; `A / B`, `A | B` and
-    `A — B` answer to both sides. A country or a generic word alone names nobody."""
+    `A — B` answer to both sides."""
     head = re.split(r"\s[-–]\s", without_notes(cell))[0]
     parts = [head] + re.split(r"\s(?:\||/|—)\s", head)
-    named = [p for p in parts if not (len(words(p)) == 1 and words(p)[0] in GENERIC)]
-    return {k for k in (key(p) for p in [cell] + named) if k}
+    return {k for k in (key(p) for p in [cell] + named(parts)) if k}
 
 
 def http_url(value):

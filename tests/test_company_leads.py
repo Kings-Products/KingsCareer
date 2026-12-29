@@ -135,6 +135,11 @@ class Leads(Case):
         self.assertEqual(json.loads((self.queue / "café-zorvanta-ltda.json").read_text())["website"],
                          "https://zorvanta.example.com")
 
+    def test_a_shared_country_or_social_page_does_not_make_two_companies_one(self):
+        self.card("Zorvanta | Brasil", website="https://instagram.com/zorvanta")
+        self.card("Quillomar | Brasil", website="https://instagram.com/quillomar")
+        self.assertEqual(self.run_leads()[0], ["Zorvanta", "Quillomar"])
+
     def test_non_latin_names_keep_their_own_key(self):
         names = ["株式会社ゾルバンタ", "ゾルバンダ", "Квиломар", "뭉게별랩", "زورفانتاستيشن"]
         for name in names:
