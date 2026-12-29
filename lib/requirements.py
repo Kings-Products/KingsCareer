@@ -38,7 +38,8 @@ AUTOMATIONS = {
     "job-apply": ("Applies to the roles waiting in your queue.", APPLY + ("queue",), ANSWERS),
     "tailored-cv": ("Adjusts your CV to one posting.", ("cv_texts", "cv_match"), ("experience", "vocabulary")),
     "cv-build": ("Builds your CV as a PDF.", ("cv_texts",), ()),
-    "application-email": ("Sends an application by email.", ("email_text", "cv_file"), ("send_command",)),
+    "application-email": ("Sends an application by email.", ("email_text", "cv_file"),
+                          ("send_command", "salary", "authorization", "availability")),
     "linkedin-invite": ("Sends LinkedIn invitations.", ("invite_text", "invite_who"),
                         ("invite_budget", "linkedin_plan")),
     "linkedin-dm": ("Sends LinkedIn messages to your connections.", ("dm_text",), ()),
@@ -50,7 +51,8 @@ AUTOMATIONS = {
     "opportunity-log": ("Saves a job posting to your pipeline.", (), ()),
     "interview-prep": ("Prepares you for a test or an interview.", (), ("experience", "stories")),
     "reply-drafter": ("Writes a reply to a recruiter for you to approve.", (), ("name", "salary", "availability")),
-    "platform-profile": ("Fills your profile on a job platform.", ("name", "email", "experience"), ("phone", "cv_file")),
+    "platform-profile": ("Fills your profile on a job platform.", ("name", "email", "experience"),
+                         ("phone", "cv_file", "salary", "authorization", "availability")),
     "blind-review": ("Gives a recruiter's cold opinion of your profile, CV or messages.", (),
                      ("target", "linkedin_url", "cv_file", "reviews_folder")),
     "after-sweep": ("Starts the next jobs when a search ends.",
@@ -499,7 +501,7 @@ class Profile:
 
     def prefilled(self, item):
         """The questions of an item that still hold an answer an older template shipped."""
-        if item not in SECTIONS or "rules" in self.notion["pages"]:
+        if item not in SECTIONS:
             return []
         return [r[0] for r in self.answers(SECTIONS[item]) if tuple(r[:2]) in PREFILLED]
 

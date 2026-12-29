@@ -51,7 +51,9 @@ also what an automated approval step is most likely to block as a real-world tra
 - **Mentioning the post** ("I saw your post…") follows `rules.md` → Outreach → "Mention the posting
   in the note or email?"; empty → no: the role goes in the subject and the body is the presentation.
 - When the posting asks for specifics (location, visa status, rate, availability), add **one
-  short block** with those answers, taken from `answers.md`. A requirement the candidate lacks
+  short block** with those answers, taken from `answers.md`. An answer `requirements.py` lists as
+  `prefilled` is not the person's (`ats-apply` §3, *Voluntary and personal questions*): with the person present,
+  confirm it once; unattended, don't send: the role is left `waiting`. A requirement the candidate lacks
   and the posting marks as mandatory: name it honestly in one sentence, or leave it out — never
   claim it.
 - A line the template notes mark as **dynamic** (e.g. the skills line): keep its default and add

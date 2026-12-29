@@ -372,6 +372,14 @@ class OldAnswers(Case):
         _, out, _ = self.run_it("ats-apply")
         self.assertIn("old pre-filled answers to confirm: Authorized to work in your country", out)
 
+    def test_an_email_and_a_platform_profile_list_them_too(self):
+        for name in ("application-email", "platform-profile"):
+            self.assertIn("Authorized to work in your country", self.listed(name))
+
+    def test_old_rows_left_beside_rules_kept_in_notion_are_listed(self):
+        (self.folder / "notion.json").write_text(json.dumps({"pages": {"rules": "def"}}))
+        self.assertIn("Authorized to work in your country", self.listed())
+
     def test_one_is_listed_even_beside_a_real_answer(self):
         self.value("answers.md", "Authorized to work in the US", "no")
         self.assertIn("Authorized to work in your country", self.listed())

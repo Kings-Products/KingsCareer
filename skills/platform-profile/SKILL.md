@@ -70,7 +70,7 @@ Build one value list, section by section, from the map:
 | Education, licences, certificates | `facts.md` |
 | Skills | `facts.md` → skills, written with the **platform's own labels** (the option text, not a synonym); respect the platform's limit, most relevant to the target role first |
 | Languages and levels | `facts.md`; map the levels to the platform's scale and say the mapping |
-| Rate, salary, availability, notice, work authorization | `answers.md`, converted to the field's currency and unit (hourly vs monthly vs yearly) |
+| Rate, salary, availability, notice, work authorization | `answers.md`, converted to the field's currency and unit (hourly vs monthly vs yearly). One that `requirements.py` lists as `prefilled` is not the person's: `ats-apply` §3, *Voluntary and personal questions* |
 | Headline, bio, "about" | the profile's approved text when it has one; otherwise a draft from `facts.md` → summary, **shown to the user** before it is saved |
 | Anything with no basis in the profile | stays empty and goes to the user's list |
 

@@ -161,7 +161,7 @@ email, country, phone) unless `rules.md` → Autonomy says to ask first; the pas
 privacy checkboxes, the create-account click and the e-mail confirmation stay with the user — tell
 them exactly those steps. The agent never logs in; called too early it only returns `pending: login`.
 
-Call `form-filler` with `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS` (path + the resolved answers for
+Call `form-filler` with `URL`, `PLAYBOOK`, `FACTS`, `ANSWERS` (path, the `prefilled` list, whether the person is present, and the resolved answers for
 this form), `FILES`, and `SUBMIT: no`: the agent fills and verifies everything and stops with the
 submit button visible. **The final click is made here, in the main session**, after reading the
 agent's report — so the user's approval (the profile's autonomy, or a per-click permission
