@@ -78,10 +78,12 @@ class DiscoveryLog(unittest.TestCase):
                 self.role("Umbrella", "umbrella", skip=True), {"company": "No Page Co", "recruiting": True}]},
             {"slug": "bob", "name": "Bob", "roles": [self.role("ACME", "acme")]})
         said = self.cli("roles", self.log, exp, "--sources", sources, "--exclude", "globex", "--out", self.dir / "out.json").stdout
-        for part in ("roles 7", "kept 3", "not_recruiting 1", "skipped 1", "no_page 1", "dup_profiles 1",
-                     "excluded 1", "known 1", "new 1", "-> 1 pages to read"):
+        for part in ("roles 7", "kept 4", "other_field 1", "skipped 1", "no_page 1", "dup_profiles 1",
+                     "excluded 1", "known 1", "new 2", "-> 2 pages to read"):
             self.assertIn(part, said)
-        self.assertEqual(self.out(), [{"linkedin": "https://www.linkedin.com/company/acme/", "name": "Acme Inc."}])
+        self.assertEqual(self.out(), [{"linkedin": "https://www.linkedin.com/company/acme/", "name": "Acme Inc."},
+                                      {"linkedin": "https://www.linkedin.com/company/hooli/", "name": "Hooli"}])
+        self.assertEqual(self.company("hooli")["from_recruiters"], "ana")
         self.assertEqual(self.company("acme")["from_recruiters"], "ana,bob")
         self.assertEqual(self.company("initech")["stage"], "known")
         self.assertEqual({r["slug"]: r["read_on"] != "" for r in self.rows("recruiters.tsv")}, {"ana": True, "bob": True})
@@ -98,6 +100,22 @@ class DiscoveryLog(unittest.TestCase):
         self.cli("roles", self.log, exp, "--sources", sources, "--out", self.dir / "out.json")
         self.assertEqual(self.company("acme")["stage"], "new")
         self.assertEqual(self.company("initech")["stage"], "new")
+
+    def test_roles_does_not_take_a_name_inside_another_companys_address_for_the_company(self):
+        for text in ("| Other Name | https://www.acme.es/jobs |", "[Other Name](https://acme.es)", "Other Name: acme.es/jobs",
+                     "| Other Name | https://boards.example.com/acme |"):
+            with self.subTest(text):
+                sources = self.write("sources.md", text)
+                log = self.dir / ("log-%d" % abs(hash(text)))
+                exp = self.roles_file({"slug": "ana", "roles": [self.role("Acme", "acme-argentina")]})
+                said = self.cli("roles", log, exp, "--sources", sources, "--out", self.dir / "out.json").stdout
+                self.assertIn("known 0, excluded 0, new 1", said)
+
+    def test_roles_still_knows_a_company_named_next_to_its_address_or_named_like_one(self):
+        sources = self.write("sources.md", "| [Acme](https://jobs.example.com/1) | on |\n| Globex.com | on |\n")
+        exp = self.roles_file({"slug": "ana", "roles": [self.role("Acme", "acme"), self.role("Globex.com", "globex")]})
+        self.cli("roles", self.log, exp, "--sources", sources, "--out", self.dir / "out.json")
+        self.assertEqual([self.company(c)["stage"] for c in ("acme", "globex")], ["known", "known"])
 
     def test_roles_without_a_sources_page_treats_every_company_as_new(self):
         exp = self.roles_file({"slug": "ana", "roles": [self.role("Acme", "acme")]})

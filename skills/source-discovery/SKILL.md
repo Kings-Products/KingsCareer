@@ -81,7 +81,8 @@ starts at §3. The same rule applies: `rules.md` → Discovery must be `yes`.
 
 ## 3. Experience — every employer
 
-Groups of up to ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, in parallel. Each reader
+Groups of up to ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, **one reader at a time**, with
+`PACE` = the seconds between pages of `rules.md` → Discovery → *Pace of LinkedIn reading* (empty → 45). Each reader
 records **every** employer of the recruiter (not only the current one), with role, dates and
 whether the role was recruiting. Opens nothing but the experience pages.
 
@@ -98,16 +99,16 @@ python3 -I scripts/discovery_log.py roles "$LOG" exp-*.json --sources <sources p
   --exclude "<excluded companies, comma-separated>" --out companies-new.json
 ```
 
-It keeps employers where the person worked in recruiting, drops schools, freelance and the
-person's own business, merges the same company found through several profiles, drops what the log
-already has and what the sources page names, and saves **every** company link in the log. Report
-the counts it prints.
+It keeps **every** employer, also the ones where the person worked in another field, drops schools,
+freelance and the person's own business, merges the same company found through several profiles, drops what the log
+already has and what the sources page names, and saves **every** company link in the log. An employer
+with no LinkedIn page has no link to save: it is only counted (`no_page`). Report the counts it prints.
 
 ## 5. Websites
 
 Groups of ~25 links from `companies-new.json`, one `linkedin-reader` per group, `MODE: company`,
-**at most 4 readers at a time** (same anchor-tab rule): nine company readers in parallel got HTTP 429
-from LinkedIn after two pages each (13/11/2026). Then:
+**one reader at a time**, with the same `PACE` and the same anchor-tab rule: nine company readers in
+parallel got HTTP 429 from LinkedIn after two pages each (13/11/2026). Then:
 
 ```bash
 python3 -I scripts/discovery_log.py sites "$LOG" comp-*.json --sources <sources page> --out leads.json

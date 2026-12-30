@@ -26,6 +26,7 @@ Commands (every one prints a short summary; JSON goes to the file given):
 import argparse
 import csv
 import datetime
+import functools
 import json
 import re
 import sys
@@ -36,6 +37,7 @@ RECRUITER_COLS = ["slug", "name", "headline", "found_on", "read_on", "status"]
 COMPANY_COLS = ["company_id", "name", "website", "industry", "size", "from_recruiters",
                 "first_seen", "stage", "note"]
 SUFFIXES = r"\b(inc|llc|ltd|ltda|s\.?a\.?|sa|gmbh|corp|corporation|co|company|group|grupo|plc|ag|bv|srl|sas)\b\.?"
+ADDRESS = re.compile(r"https?://[^\s)>\]|]+|(?<![\w.])(?:[\w-]+\.)+[a-z]{2,}\b(?:/[^\s)>\]|]*)?", re.I)
 TODAY = datetime.date.today().isoformat()
 
 
@@ -75,8 +77,16 @@ def norm(name):
     return re.sub(r"[^\w]+", " ", s).strip()
 
 
+@functools.lru_cache(maxsize=4)
+def page_names(page, addresses):
+    return norm(page if addresses else ADDRESS.sub(" ", page))
+
+
 def on_page(name, page):
+    """Whether the page names the company. A name inside an address is another company's site (acme.es is not
+    Acme Argentina), so addresses only count for a company whose own name is one (Booking.com)."""
     n = norm(name)
+    page = page_names(page, ADDRESS.search(name or "") is not None)
     return len(n) >= 3 and re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", page) is not None
 
 
@@ -86,7 +96,7 @@ def domain(url):
 
 
 def page_text(path):
-    return norm(Path(path).read_text()) if path else ""
+    return Path(path).read_text() if path else ""
 
 
 def cmd_people(a):
@@ -116,7 +126,7 @@ def cmd_roles(a):
     companies = load(log / "companies.tsv", COMPANY_COLS, "company_id")
     page = page_text(a.sources)
     exclude = [norm(x) for x in (a.exclude or "").split(",") if x.strip()]
-    counts = {"roles": 0, "kept": 0, "not_recruiting": 0, "skipped": 0, "no_page": 0,
+    counts = {"roles": 0, "kept": 0, "other_field": 0, "skipped": 0, "no_page": 0,
               "dup_profiles": 0, "dup_log": 0, "known": 0, "excluded": 0, "new": 0}
     new = {}
     for data in read_json(a.files):
@@ -136,14 +146,12 @@ def cmd_roles(a):
                 if role.get("skip"):
                     counts["skipped"] += 1
                     continue
-                if role.get("recruiting") is False:
-                    counts["not_recruiting"] += 1
-                    continue
                 cid = company_id(role.get("linkedin"))
                 if not cid:
                     counts["no_page"] += 1
                     continue
                 counts["kept"] += 1
+                counts["other_field"] += role.get("recruiting") is False
                 if cid in new:
                     counts["dup_profiles"] += 1
                     new[cid]["from"].add(slug)
