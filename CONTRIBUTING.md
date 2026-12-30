@@ -106,6 +106,7 @@ the cost are in [`evals/README.md`](evals/README.md#running).
 ## Bugs and security
 
 [Open an issue](https://github.com/Kings-Products/KingsCareer/issues/new) with what you did, what you expected and what happened.
+A security problem never goes in an issue: see [SECURITY.md](./SECURITY.md).
 
 ## License
 
