@@ -247,14 +247,23 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 1. Merge the cards; the same role reached through two sources is one role (keep both sources).
    Copies of one role per country or city (same text, each with its own job id) are also one
    role, with every country and link kept.
-   **One role per posting date.** A role whose record was made on an earlier day (an earlier run), open or
-   closed, is not reopened nor extended: the posting found today is recorded again as its own entry, which
-   names the earlier one as a republication. Only copies found the same day join one record.
+   **A role with an open record is not new.** The same role as a record of an earlier day:
+   - one of its records is open, and not every one of that record's links answers closed → the card joins the oldest
+     such record, which gains its links and countries. No new record, never queued;
+   - every record is closed or expired, or open only on paper (none of its links is open: it is set to closed)
+     → a new record naming all of them, reported as **reopened**;
+   - any of its records, open or closed, has an application that was sent (not one queued, to decide or
+     blocked) → **already applied**, never queued.
+
+   The create script applies it to a Notion pipeline. In a markdown one: an open row → the new link goes into
+   that row's Note, no new row; only closed rows → a new row whose Note says `reopened` and names them; an
+   Applications row of the role → already applied.
    **Same origin, same job.** The origin is the page where a person really applies: the employer's hiring system or
    its own site, never the aggregator that pointed there. A card is compared by its origin, so a job seen through
    three aggregators is one record. An origin already recorded is never recorded twice: the record gains the new
    link and, when it was closed and the posting answers open again, it is reopened. Two origins with their own ids
-   are two jobs, even with the same text (copies per country found the same day still share one record).
+   on one day are two jobs, even with the same text (copies per country still share one record), unless the role
+   has an earlier record: then the second joins the record the first one made.
    **No way to apply, no record.** A posting whose origin nobody could reach (a CAPTCHA, a dead Apply button, a paid
    plan) is listed in the report with the reason. A free account or a login at the origin is not a block: the job is
    recorded as any other, and the user signs in when applying.
@@ -277,7 +286,9 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    on the exclusion list goes.
 5. **A card that may duplicate a role is decided by its text.** The candidates a script points at (never a card already `verdict: "skip"`) go to
    the [`sweep-verifier`](../../agents/sweep-verifier.md) agent, which reads the texts (never only the
-   titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps.
+   titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps. With a
+   Notion pipeline, `create_opportunities.py <run> --join` then joins the roles with an open record, so they get no
+   briefing.
 
 6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
    the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
@@ -332,7 +343,9 @@ Sources read: <read>/<active>   (active sources whose last run is this run's dat
 New and relevant: <n>
   <company> — <role> | <location / eligibility> | <pay> | <posted> | <source> | <link>
 For you to decide: <n>      (one line each, with the doubt: mixed specialties, eligibility, seniority)
-Already in the pipeline: <n> (names only)
+Reopened: <n>               (same line as a new one; its records had closed)
+Already in the pipeline: <n> (names only; the cards joined to an open record too)
+Already applied: <n>        (company — role | the application's date and status)
 Discarded: <n> by reason   (US-only, other country, junior, specialty, closed)
 Dropped by their description: <n> (no target term; the sum of script_cards.py, every `check` and the briefers' `not-target`; only with Check-the-description terms)
 Not read back: <name> — say "sweep only <name> since <SINCE>" (only when the search changed)
@@ -381,6 +394,10 @@ blocked counts): not after a partial run ("only <name>"), one the user stopped, 
 sources out. Without it the next run looks back again.
 
 ## 6. Hand off
+
+A role with an application (a card with `applied`, or a markdown Applications row) is never queued: open
+that application only to say its date and status. In doubt whether an application is of the same role → *For you
+to decide* with the reason, never `Queued` nor a run file.
 
 The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `application-email` when the card already has the channel). Roles to keep only as a record go to

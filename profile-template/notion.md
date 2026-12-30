@@ -105,7 +105,7 @@ and write the ids above. Names are yours (the **Names** table below maps them); 
 | Seniority | select | `Junior`, `Mid`, `Senior` (and `Staff`, `Lead` if you track them) |
 | Technologies | multi-select | The tools and skills of your field; the agents never add one |
 | Sector | select | The agents add options |
-| Application | relation → Applications | Two-way |
+| Application | relation → Applications | Two-way. The sweep reads it, so a role already applied to is never queued; optional |
 
 **Applications** (required)
 
@@ -193,7 +193,7 @@ your databases' real names (in any language); the rules below use the left colum
 | Opportunity title | `Title` |
 | Opportunity posted date | `Posted on` |
 | Opportunity status · checked date | `Status` · `Checked on` |
-| Opportunity → Application relation | `Application` |
+| Opportunity → Application relation (the scripts read `notion.json` → `names.opportunities.properties.application`, not this row; default `Application`) | `Application` |
 | Application title | `Title` |
 | Application → Opportunity relation | `Opportunity` |
 | Application → Process relation | `Process` |

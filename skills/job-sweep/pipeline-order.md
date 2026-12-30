@@ -41,9 +41,10 @@ not-recorded.tsv   postings nobody can apply to, with the reason (for the report
 | 7 | Fold and refine | `scripts/notion/fold_cards.py <run>`, then `refine_cards.py <run>` | cards with `"aggregator": true` | folded copies, `cards-known/`, `cards-not-target/`, `cards-suspect/` |
 | 7b | Titles decided by their description, first pass | `scripts/target_rule.py check <run>`, in the background, ended before step 8 starts (only with **Check-the-description terms**) | cards still `check_description: true` | the certain ones resolved: kept, or `verdict: "skip"` (`not-target`), filed and moved to `cards-rejected/`; `scripts/check-dropped-titles.tsv` |
 | 8 | Verify by text | [`sweep-verifier`](../../agents/sweep-verifier.md) | every card that has `candidates` and isn't `verdict: "skip"` | `verdict`, `merge_into`, `reason`, `previous`, the employer named; `verify/<list>.done` |
+| 8b | Join the open roles | `scripts/notion/create_opportunities.py <run> --join` | `notion` pipeline | the cards whose role has an open page are joined to it (`same-origin`, `created`): no briefing for them |
 | 9 | Origin and briefing | [`posting-briefer`](../../agents/posting-briefer.md), one card each: cards with `origin.status` = `agent` open the browser (up to 4 at a time, each in its own tab), the others don't (many at once) | every `new` card | `apply`; `link` and `via` when it found the origin; the "enriched" fields. `verdict` = `same-origin` when that origin is already recorded |
 | 9b | Titles decided by their description, last pass | `scripts/target_rule.py check <run> --final` (only with **Check-the-description terms**) | cards still `check_description: true` | the mark resolved: kept, `verdict: "skip"` (`not-target`) or `to_decide`; the count for the report |
-| 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; `created` in each card; `held.tsv` (a card still `check_description: true` included), `not-recorded.tsv` |
+| 10 | Create | `scripts/notion/create_opportunities.py <run>` | `notion` pipeline | pages; links and reopened status on the `same-origin` ones; roles with an open page joined to it; `applied` on roles with an application; `created` in each card; `held.tsv` (a card still `check_description: true` included), `not-recorded.tsv` |
 | 10b | File the rejected | `scripts/rejected.py collect <run>` | any pipeline | rows in the profile's `rejected.md`; `cards-rejected/` |
 | 11 | Report, record, hand off; `scripts/target_rule.py swept <run>` when every source due was read | the session | | SKILL §5 and §6; `search-state.json` in the profile folder |
 | 12 | Source leads | `skills/source-check/scripts/company_leads.py <run>/cards` | a **Source queue** and **Check new sources after a sweep** `on` | a lead per new employer in the queue (SKILL §7) |
@@ -59,16 +60,17 @@ pipeline the same order holds with what the format has:
 | 6, 7 | `mode_level.py` and `fold_cards.py` are Notion scripts: the verifier and the analyst fill the mode and level, and merge copies |
 | 7b | The same `target_rule.py check <run>`, ended before step 8 |
 | 8 | Same agent, same rules, compared with the pipeline's rows |
+| 8b | None: a role with an open row is handled at step 10 |
 | 9 | Same agent, with `scripts/known_links.py` as its `KNOWN`; there is no page to write. A `same-origin` card updates its row's status when the job had closed |
 | 9b | The same `target_rule.py check <run> --final` |
-| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5), never for a card still `check_description: true`; the session then sets `created` on the card |
+| 10 | `pipeline-keeper`, `EVENT: opportunity`, one row per card (SKILL §5), never for a card still `check_description: true`; a role with an open row gets the link in that row's Note instead (SKILL §4); the session then sets `created` on the card |
 | 10b | The same `rejected.py collect <run>` |
 
 ## Duplicates
 
 The script **points**, the verifier **decides**: the script's candidates are posting-id and
 company+role matches; the verifier reads the texts. The rules (a posting's own id, never the company
-name alone; same origin, same job; one role per posting date; copies per country are one role) are SKILL §4 and the verifier's
+name alone; same origin, same job; a role with an open record is not new; copies per country are one role) are SKILL §4 and the verifier's
 agent file, once each.
 
 ## Rejected postings
@@ -123,7 +125,7 @@ A resumed run:
 2. Finds the earliest step whose marks are missing and goes on from there, keeping what is on disk:
    steps 0 to 2, 4a, 4b and 5 to 7 are cheap and safe to run again; 3 launches sweepers only for groups with no
    `.done`; 7b runs again; 8 verifiers only for lists with no `.done`; 9 briefers only for `new` cards without
-   `apply`; 9b, 10 and 10b run again.
+   `apply`; 8b, 9b, 10 and 10b run again.
 3. Builds the sources' last-run update from **every** `groups/*.sources.json` of both parts: a source
    whose group left no such file was not read and gets no date.
 

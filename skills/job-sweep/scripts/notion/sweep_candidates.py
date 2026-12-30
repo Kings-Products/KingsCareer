@@ -14,9 +14,9 @@ an existing page or another card of the same run with the same link key, the sam
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
 a level word or a place: "[Platform] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
 or any other page of the same named company. A card with an empty list is new for sure; the `sweep-verifier` agent only compares
-the cards that have candidates. Each page candidate carries its `created` date: roles are grouped by day, so a page
-created on the run's date can absorb the card (a country copy to merge), and an earlier one only becomes the card's
-`previous` (a republication gets its own page). Prints a summary: how many cards, how many with candidates.
+the cards that have candidates. Each page candidate carries its `created` date: a page created on the run's date can
+absorb the card (a country copy to merge), and an earlier one goes to the card's `previous`, for the create script
+to join or record again. Prints a summary: how many cards, how many with candidates.
 
 The posting texts of existing pages are fetched once, in parallel, before the comparison (a first pass only
 collects which pages it will need), and cached in <run>/bodies/.

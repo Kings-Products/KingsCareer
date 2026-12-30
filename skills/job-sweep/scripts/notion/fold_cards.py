@@ -10,9 +10,9 @@ Opportunities table already has. Two rules, both on the company key + the role w
   1. Same role twice in the run → one card; the others become its `copies` (country/city + link) and move
      to <run>/cards-folded/.
   2. Same role already a page in the same country, created on the run's date → the card moves to
-     <run>/cards-known/, listed in known-by-role.tsv with the page. Roles are grouped by day: a page created
-     on an earlier date doesn't absorb the card, which stays a new role with `previous` naming that page
-     (the new page mentions it as a republication). A page of that role in another country is left to the
+     <run>/cards-known/, listed in known-by-role.tsv with the page. Pages of earlier dates don't absorb it
+     here: the card stays, with `previous` naming every one of them, and the create script decides between
+     joining the open one and recording it again. A page of that role in another country is left to the
      `sweep-verifier` agent (it may be a country copy to merge).
 A card that names no company yet is never folded nor matched to a page here: the `sweep-verifier` agent names it and decides.
 A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
@@ -128,18 +128,19 @@ def main():
         countries = set(card.get("pais") or []) | {c.get("pais") for c in card.get("copies") or []}
         match = [p for p in pages.get(key(card), []) if any(c and c in p["country"] for c in countries)]
         today = [p for p in match if p["created"] == day]
+        before = sorted((p for p in match if p["created"] < day), key=lambda p: p["created"])
         if today and not confirmed(card):
             known.append((os.path.basename(path), today[0]["id"], today[0]["title"]))
             move(run, path, "cards-known")
-        elif match and not card.get("previous"):
-            card["previous"] = max(match, key=lambda p: p["created"])["id"]
+        elif before and not card.get("previous"):
+            card["previous"] = [p["id"] for p in before]
             earlier += 1
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(card, f, ensure_ascii=False, indent=1)
     with open(os.path.join(run, "known-by-role.tsv"), "a", encoding="utf-8") as f:
         f.writelines(f"{a}\t{b}\t{c}\n" for a, b, c in known)
     print(f"{len(cards)} aggregator cards: {folded} folded into copies, {len(known)} already pages "
-          f"(known-by-role.tsv), {len(kept) - len(known)} left for the `sweep-verifier` agent ({earlier} republish an earlier page)")
+          f"(known-by-role.tsv), {len(kept) - len(known)} left for the `sweep-verifier` agent ({earlier} with earlier pages)")
 
 
 if __name__ == "__main__":

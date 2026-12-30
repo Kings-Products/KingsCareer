@@ -34,7 +34,7 @@ PROPERTIES = {
         "model": ("Model", "select"), "location": ("Location", "rich_text"),
         "country": ("Country", "multi_select"), "currency": ("Currency", "select"), "pay": ("Pay", "rich_text"),
         "seniority": ("Seniority", "select"), "technologies": ("Technologies", "multi_select"),
-        "sector": ("Sector", "select"),
+        "sector": ("Sector", "select"), "application": ("Application", "relation"),
     },
     "sources": {
         "name": ("Source", "title"), "url": ("URL", "url"), "activation": ("Active", "select"),
@@ -58,6 +58,8 @@ PROPERTIES = {
         "opportunities": ("Opportunities", "relation"),
     },
 }
+# Properties a database may do without: a script only reads them. Checked when the profile names them.
+OPTIONAL_PROPERTIES = {("opportunities", "application")}
 # Properties a database cannot do without, besides its title.
 REQUIRED = {"reports": ("job", "status", "started", "phase")}
 
@@ -200,8 +202,10 @@ class Db:
         self.plain_text = db == "sources"
         self.props = dict(PROPERTIES[db])
         self.explicit = set()
+        self.mapped = set()
         for key, value in _section(db, config, "properties", PROPERTIES[db]).items():
             name, kind = PROPERTIES[db][key]
+            self.mapped.add(key)
             if value is None:
                 if key in ("title", "name"):
                     raise SchemaError(f"names.{db}.properties.{key}: the title property cannot be null")
@@ -258,6 +262,14 @@ class Db:
             found = (live_properties or {}).get(name) if name else None
             if found and self.flexible(key) and found.get("type") in FLEX:
                 self.props[key] = (name, found["type"])
+
+    def applied_off(self, live):
+        """The line to print when a data source has no relation the already-applied check can read, else None."""
+        name, kind = self.props["application"]
+        if name is None or ((live.get("properties") or {}).get(name) or {}).get("type") == kind:
+            return None
+        return ("already-applied check off: set names.opportunities.properties.application in notion.json to the "
+                "relation from Opportunities to Applications")
 
     def enabled(self):
         return [k for k, (name, _) in self.props.items() if name is not None]
@@ -369,6 +381,8 @@ class Db:
         for key in self.enabled():
             name, kind = self.props[key]
             prop = have.get(name)
+            if (self.db, key) in OPTIONAL_PROPERTIES and key not in self.mapped and (prop or {}).get("type") != kind:
+                continue
             if prop is None:
                 found.append(f"key '{key}': no property named '{name}' (set names.{self.db}.properties.{key})")
                 missing = True
