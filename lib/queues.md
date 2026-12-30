@@ -35,7 +35,7 @@ open ─► work on a batch ─► more ─┬─► `new` or `pending` ─► w
 - An item is settled when it leaves the queue or is marked `tried`. `close` refuses while one is not.
 - `close` failed (exit 1) → run it again before the report; still failing → `stop`, and say it in the report.
 - `--take-over`, in `open`: only when the user says the other run is dead. It frees itself 4 hours after its last look.
-- A job whose name is not the usual one says it with `--job <name>` in `open`, `more` and `close`.
+- A job whose name is not the usual one says it with `--job <name>` in `open`, `more`, `close` and `stop`.
 - The command can't run (denied, no `python3`) → list the queue by hand before each batch and once more before the
   report, and say so in the report.
 

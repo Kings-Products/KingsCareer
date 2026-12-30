@@ -51,8 +51,9 @@ with its link and channel — and its opportunity page when the pipeline is `not
 `RUN/roles/<slug>.json` per role, the same role in two files once. The file stays in the queue: a run that dies leaves
 its roles there for the next one. **Take each role out of the file's `roles` as it ends**, and delete the file with its last one.
 
-**A role leaves the queue right before its final click**, never after: out of its file, or `set <id> Blocked` with the
-command (its real outcome is set next, as §4 says). A run that dies at that moment then never sends it twice.
+**A role leaves the queue right before it is sent** (the final click, or the send command), never after: write
+`"result": "blocked"` with `"detail": "check whether it was sent"` in its role file, then take it out of every queue file that has it, or `set <id> Blocked` with the
+command (its real outcome replaces both next, as §4 says). A run that dies at that moment then never sends it twice.
 
 A role file may also carry `ready`: what a session already prepared for that role, so nothing is built twice —
 `cv` (the tailored CV's path), `text` (a free-text answer already written) and `state` (how far the
