@@ -35,25 +35,26 @@ A slug resolved once belongs in the profile's site notes for that company, so th
 
 ```js
 const people = new Map();
-const linesOf = el => el.innerText.split('\n').map(s => s.trim()).filter(Boolean);
+const noise = /^(connect|message|follow|following|pending)$|^·|mutual connection|degree connection/i;
+const linesOf = el => el.innerText.split('\n').map(s => s.trim()).filter(l => l && !noise.test(l));
 const alone = el => new Set([...el.querySelectorAll('a[href*="/in/"]')].map(x => x.pathname)).size === 1;
 for (const a of document.querySelectorAll('main a[href*="/in/"]')) {
   const slug = decodeURIComponent(a.pathname.match(/\/in\/([^/]+)/)[1]);
   let card = a.closest('main li');
   if (!card || !alone(card)) {  // climb to the block with the degree and the headline, never up to the page itself
     card = a;
-    while (!(/·\s*\d/.test(card.innerText) && linesOf(card).length > 2) && !card.parentElement.matches('main') && alone(card.parentElement))
+    while (!(/·\s*\d/.test(card.innerText) && linesOf(card).length > 1) && !card.parentElement.matches('main') && alone(card.parentElement))
       card = card.parentElement;
   }
-  const lines = linesOf(card);
   const degree = (card.innerText.match(/·\s*(\d)/) || [])[1];
-  const text = lines.filter(l => !/^(connect|message|follow|following|pending)$|^·|mutual connection/i.test(l));
+  // no degree: the block may be the page itself, so the person is listed by slug only, to be checked by hand
+  const text = degree || card.matches('li') ? linesOf(card) : ['', ''];
   if (!people.has(slug) && text.length) people.set(slug, {name: text[0], degree, headline: text[1] || '', slug});
 }
 [...people.values()]
 ```
 
-Adjust the filter words to the interface language. Human Resources also holds people who don't recruit: filter by
+Adjust `noise` to the interface language. Human Resources also holds people who don't recruit: filter by
 headline. The counter at the top says how many matched: report it with the number read.
 
 **The filter isn't there** (a small company, a changed page) → the people search:

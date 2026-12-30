@@ -187,7 +187,8 @@ file is clear, and the role ended `sent`. Otherwise skip it without a mention.
 3. Companies on the profile's exclusion list are skipped without a mention. A LinkedIn warning stops the step and
    writes the pause file.
 
-The role file keeps the outcome in `discovery`: `{"recruiters": <n>, "handed": <n>}`, or `{"skipped": "<why>"}`.
+The role file keeps the outcome in `discovery`: `{"recruiters": [<slugs>], "handed": <n>}`, or `{"skipped": "<why>"}`.
+The slugs are written as soon as they are found, so a batch that stops halfway hands them over when it goes on.
 This step never changes the invitation of §4b: who is invited is `rules.md` → Outreach.
 
 ## 4d. After the applications — the confirmation e-mails

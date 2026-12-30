@@ -78,7 +78,7 @@ python3 -I scripts/discovery_log.py people "$LOG" search-*.json --out pending.js
 *Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about recruiting in the user's field and target regions, and vary the
 employers (five people from the same company read the same companies).
 
-**From an application.** `job-apply` §4c can hand over the slugs of one company's recruiters (found with
+**From an application.** `job-apply` §4c can hand over the slugs of the recruiters of the batch's companies (found with
 `linkedin-outreach/scripts/find-recruiters.md`): they replace the search above and the batch size, and the run
 starts at §3. The same rule applies: `rules.md` → Discovery must be `yes`.
 
