@@ -61,6 +61,9 @@ kings schedule add source-repair --on-demand --ai @<prompts>/source-repair.md
   slot for 12 hours; after that the next event frees it, says that the job never reported, starts what waited
   (a source check that waited that long goes before new applications).
 - A paused application run or source check keeps the slot until its resumed run ends.
+- **A list that grows while its job runs** is taken by that same run ([`lib/queues.md`](../lib/queues.md)). A scheduler that
+  keeps the request made meanwhile, as `kings schedule trigger` does, would then run the job once more for nothing:
+  name in the index's **Job caught-up command** what drops that request, e.g. `kings schedule caught-up {job}`.
 - The start command must return once the job is started. An answer that says `disabled` or `not started` counts
   as a failure, even with exit code 0.
 - Don't also schedule `job-apply` or `source-check` by the clock: a run the chain didn't start is not in the slot.

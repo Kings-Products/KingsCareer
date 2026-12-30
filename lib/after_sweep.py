@@ -296,6 +296,12 @@ class Chain:
                 self.state["sources"] = True  # and the other way round
             self.fill()
 
+    def answered(self, kind):
+        """The job in the slot is about to read its queue again: what was asked for until now needs no other run."""
+        with self.slot():
+            if self.state["job"] == kind:
+                self.state[kind] = False
+
     def line(self):
         said = list(self.said) or ["nothing to start"]
         missing = [name for key, name in SWITCHES.items() if key not in self.profile.rows]

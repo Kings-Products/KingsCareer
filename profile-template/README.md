@@ -134,6 +134,7 @@ plugin's `schedules/README.md` → *The chain after a sweep*.
 | Apply to the roles that fit after a sweep (`job-apply`, when the Application queue has roles) | `off` |
 | Check new sources after a sweep (the employers of the postings found go to the Source queue as leads, and `source-check` validates them after the last sweep; needs a Source queue) | `off` |
 | Job start command (starts a scheduled job by name, `{job}` replaced, run without a shell; `none` → the chain only says what would start) | `none` (e.g. `kings schedule trigger {job}`) |
+| Job caught-up command (for a scheduler that runs a job once more when it was started while running: drops that request, `{job}` replaced, because the run already takes what arrived; `none` → at worst an extra, empty run) | `none` (e.g. `kings schedule caught-up {job}`) |
 | Last sweep of the day (the job after which new sources are checked; `none` → every sweep) | `none` (e.g. `job-sweep-linkedin`) |
 | Repair scripts after these sweeps (job names, comma separated; `none` → every sweep) | `none` (e.g. `job-sweep`) |
 

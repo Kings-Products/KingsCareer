@@ -120,11 +120,13 @@ same company twice; one whose site was down comes back after 30 days. A company 
 
 ## 3c. Run the queue
 
-When asked to process the queue, or as a scheduled job (which never asks a question):
+When asked to process the queue, or as a scheduled job (which never asks a question). The run ends when the queue is
+empty, not when the first list is done: the `sources` queue of [`lib/queues.md`](../../lib/queues.md).
 
-1. List the queue folder's `*.json` files (not `failed/`, nor `progress-[0-9].json`; `checked.tsv` is not a lead). Files in `<queue>/results/` are a run that stopped before
+1. `python3 -I <plugin>/lib/queues.py open sources` gives the leads (`new`). Asked in a conversation, `python3 -I <plugin>/lib/queues.py live sources`
+   first: `live` → a run is already on it and takes them; say so and stop. Files in `<queue>/results/` are a run that stopped before
    recording: record them first (step 3); one already marked `recorded` only needs
-   its lead file deleted, but with `wants_script` and no `script` its script comes first (§4b). No lead files and no results → say so in one line and stop.
+   its lead file deleted, but with `wants_script` and no `script` its script comes first (§4b). No leads and no results → `close sources`, say so in one line and stop.
 2. **Validate.** Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
    validators in batches of ~20 leads each (`LEADS`), then the browser pass only for the leads that pass
    left as `needs-browser`, one `SOURCE` per validator, **up to 4 at a time**, each in its own tab.
@@ -156,7 +158,10 @@ When asked to process the queue, or as a scheduled job (which never asks a quest
    until the end of the run, so the progress counts below stay true; delete `results/` only when every
    result is recorded. A scheduled run stores the scripts and leaves them **pending approval** (§4b): it
    never approves one and never `check`s one, and the report names them for the user.
-4. A run never ends with validated leads unrecorded, unless it is out of time: then `results/` stays as
+4. **Then the leads that arrived meanwhile:** `python3 -I <plugin>/lib/queues.py more sources` after each batch; its `new` goes through
+   steps 2 and 3 in this same run. `still_waiting` was tried already and stays for the next run. When nothing is
+   `new`, `python3 -I <plugin>/lib/queues.py close sources`: `"closed": false` → work on its `new` and close again; `true` → the report.
+5. A run never ends with validated leads unrecorded, unless it is out of time: then `stop sources`, `results/` stays as
    it is and the next run starts by recording it (step 1), and the report says how many wait.
 
 **Progress.** The [run report](../../lib/report/README.md) (a profile with a report command of its own uses that one instead): `start source-check` when `KINGS_JOB_REF` is unset,
@@ -304,7 +309,8 @@ The sweep's runner leaves one file per broken script in the profile's **Repair q
 An `aggregator <slug>` source is never there: its script is the plugin's (the contract's forms). Never replace
 that line with a script of your own to work around a failure.
 
-1. List the folder (not `failed/`). Empty → say so in one line and stop. Otherwise write one
+1. `python3 -I <plugin>/lib/queues.py open repair` gives the scripts (`new`; the `repair` queue of
+   [`lib/queues.md`](../../lib/queues.md)). Empty → `close repair`, say so in one line and stop. Otherwise write one
    `<run folder>/<queue file name>` per script, `{"name", "problem"}`: it is what a profile that shows the
    progress counts. The validator's `OUT` (step 3) is another folder, so it never writes over these files. Add `"result"` to a script's file **as soon as that script is settled**
    (`came back`, `repaired`, `waiting for approval`, `agent`, `off`, `not settled`, `needs the user`), never all
@@ -334,6 +340,8 @@ that line with a script of your own to work around a failure.
    script that reads well now counts as repaired. A script waiting for approval is not run, so it
    can't be confirmed yet: report it as "repaired, waiting for approval" and leave its queue file in place. The confirmation adds
    `"confirmed": true` (or `false`, with the `result` corrected) to the script's file in the run folder.
+6. `python3 -I <plugin>/lib/queues.py close repair`: `"closed": false` → its `new` goes through steps 1 to 5 in this run, then close
+   again; `true` → the report. `still_waiting` stays for the next run.
 
 **Progress.** The [run report](../../lib/report/README.md) (a profile with a report command of its own uses that one instead), job `source-repair`, on the run folder of step 1, as in
 §3c: `start` when `KINGS_JOB_REF` is unset, `stage <n>`, `watch <run folder>` in the background, `finish` when
