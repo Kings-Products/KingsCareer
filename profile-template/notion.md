@@ -193,7 +193,7 @@ your databases' real names (in any language); the rules below use the left colum
 | Opportunity title | `Title` |
 | Opportunity posted date | `Posted on` |
 | Opportunity status · checked date | `Status` · `Checked on` |
-| Opportunity → Application relation | `Application` |
+| Opportunity → Application relation (the scripts read `notion.json` → `names.opportunities.properties.application`, not this row; default `Application`) | `Application` |
 | Application title | `Title` |
 | Application → Opportunity relation | `Opportunity` |
 | Application → Process relation | `Process` |

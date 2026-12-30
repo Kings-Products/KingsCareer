@@ -9,8 +9,8 @@
                             offline, link only: prints "KNOWN <link> <title>" for each link whose key is already the
                             Link or Post of a page, or that an earlier run read and rejected (rejected.py), "NEW <link>"
                             otherwise. A sweeper runs it before fetching a posting's text, so a posting already
-                            handled costs nothing. The Link of a closed page answers NEW: the posting may have
-                            opened again, and the create step reopens that page
+                            handled costs nothing. The links of a closed page answer NEW, an aggregator's
+                            excepted: the posting may have opened again, and the create step reopens that page
   vagas_index.py --check <title> <link> [country] [local]
                             offline lookup in the written index: prints "DUPLICATE <title>" (exit 1) or "NEW" (exit 0)
 
@@ -31,6 +31,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import data_source, profile_dir, schema  # noqa: E402
 from link_keys import company_key, link_key, role_key  # noqa: E402,F401  (other scripts import them from here)
 from rejected import job_key, ledger  # noqa: E402
+from origin import only_reposts  # noqa: E402
+import page_links  # noqa: E402
 
 
 def out_path():
@@ -98,25 +100,7 @@ def get(path):
 
 
 def table_links(page_id):
-    """URLs in the links-by-country table of a page (its heading starts like the configured one); [] when none."""
-    stem = " ".join(schema("opportunities").text("links").lower().split()[:2])
-    blocks = get(f"v1/blocks/{page_id}/children?page_size=100").get("results", [])
-    after_heading = False
-    for b in blocks:
-        rich = b.get(b["type"], {}).get("rich_text", [])
-        if b["type"].startswith("heading_"):
-            after_heading = stem in "".join(r.get("plain_text", "") for r in rich).lower()
-        elif after_heading and b["type"] == "table":
-            rows = get(f"v1/blocks/{b['id']}/children?page_size=100").get("results", [])
-            links = []
-            for row in rows:
-                for cell in row.get("table_row", {}).get("cells", []):
-                    for r in cell:
-                        url = (r.get("href") or "") or (re.search(r"https?://\S+", r.get("plain_text", "")) or [""])[0]
-                        if url:
-                            links.append(url)
-            return links
-    return []
+    return page_links.table_links(page_id, get)
 
 
 def copy_links(pages):
@@ -139,7 +123,8 @@ def known_links():
         lines = index.readlines()
     for line in lines:
         f = line.rstrip("\n").split("\t")
-        # An aggregator's link of a closed page stays known: aggregators keep showing closed postings.
+        # An aggregator's link of a closed page stays known: aggregators keep showing closed postings. The index
+        # keeps only those in the table links of a closed page.
         reopened = len(f) > 9 and f[9] == "closed"
         for key in ("" if reopened else f[6], link_key(f[3]), *(f[8].split() if len(f) > 8 else [])):
             if key:
@@ -182,7 +167,9 @@ def index_items():
                       "local": names.get(p, "location"), "status": names.get(p, "status", required=False),
                       "created": local_date(page["created_time"]),
                       "lkey": link_key(link), "rkey": role_key(title), "ckey": company_key(title, company),
-                      "copies": " ".join(k for k in (link_key(u) for u in copies.get(page["id"], [])) if k)})
+                      "copies": " ".join(k for k in (link_key(u) for u in copies.get(page["id"], [])) if k),
+                      "boards": " ".join(k for k in (link_key(u) for u in copies.get(page["id"], [])
+                                                     if only_reposts(u)) if k)})
     return items
 
 
@@ -198,6 +185,9 @@ def main():
     closed = {names.option("status", key) for key in ("closed", "expired")}
     for item in items:
         item["open"] = "closed" if item["status"] in closed else "open"
+        if item["open"] == "closed":
+            # Only an aggregator's link stays known: another one of a closed page may be live again.
+            item["copies"] = item["boards"]
     with open(out_path(), "w", encoding="utf-8") as f:
         for i in items:
             f.write("\t".join(i[k].replace("\t", " ") for k in

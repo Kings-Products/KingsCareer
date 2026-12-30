@@ -27,8 +27,12 @@ def check(fetch, ids, names=None, only=None):
             lines.append(f"{db}: no id in notion.json -> data_sources.{db} (skipped)")
             continue
         checked += 1
+        note = None
         try:
-            problems = Db(db, names).problems(fetch(source))
+            live = fetch(source)
+            problems = Db(db, names).problems(live)
+            if db == "opportunities":
+                note = Db(db, names).applied_off(live)
         except SchemaError as error:
             problems = [str(error)]
         except RuntimeError as error:
@@ -39,6 +43,8 @@ def check(fetch, ids, names=None, only=None):
             lines += [f"  - {p}" for p in problems]
         else:
             lines.append(f"{db} ({source}): ok")
+        if note:
+            lines.append(f"  - {note}")
     if not checked:
         ok = False
         lines.append(f"no database id set: fill data_sources in {os.path.join(career_profile.profile_dir(), 'notion.json')}")

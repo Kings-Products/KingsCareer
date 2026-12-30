@@ -40,18 +40,18 @@ import json
 import os
 import re
 import sys
-from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "opportunity-log", "scripts"))
-from vagas_index import index_items, link_key, local_date, run_date  # noqa: E402
+from vagas_index import company_key, index_items, link_key, local_date, role_key, run_date  # noqa: E402
 from link_keys import same_job  # noqa: E402
 import notion_blocks  # noqa: E402  (the shared Markdown to Notion converter)
 from notion_blocks import bullet, paragraph, rich  # noqa: E402,F401  (other scripts import them from here)
 
 from notion_api import api  # noqa: E402
 from career_profile import data_source, schema  # noqa: E402
-from notion_schema import normalize_card  # noqa: E402
+from notion_schema import SchemaError, normalize_card  # noqa: E402
+from page_links import add_links, links_section, site, swap_link, table_links  # noqa: E402
 import rejected  # noqa: E402
 import status_check  # noqa: E402
 import target_rule  # noqa: E402
@@ -91,19 +91,6 @@ def description_blocks(card):
             continue
         blocks.append(bullet(line[2:]) if line.startswith(("- ", "* ", "• ")) else paragraph(line))
     return blocks
-
-
-def cell(text, url=None):
-    return [{"type": "text", "text": {"content": text[:1900], "link": {"url": url} if url else None}}]
-
-
-def links_section(rows, texts):
-    table_rows = [{"type": "table_row", "table_row": {"cells": [cell(texts.text("links_place")), cell(texts.text("links_link"))]}}]
-    table_rows += [{"type": "table_row", "table_row": {"cells": [cell(where), cell(link[-60:], link)]}}
-                   for where, link in rows if link]
-    return [heading(texts.text("links")),
-            paragraph(texts.text("links_note")),
-            {"type": "table", "table": {"table_width": 2, "has_column_header": True, "children": table_rows}}]
 
 
 def properties(card):
@@ -203,27 +190,12 @@ def create(card):
     return {"id": page["id"], "url": page["url"]}
 
 
-def site(url):
-    return urlsplit(url).netloc.removeprefix("www.")
-
-
 def still_open(card):
     """The posting itself answers open now, by the status check's own rules (its ATS's API, or its page). A link that
     may still be an aggregator's proves nothing: those keep showing closed postings."""
     if card.get("apply") != "ok" and (card.get("origin") or {}).get("status") not in ("found", "direct"):
         return False
-    return status_check.verdict({"title": card["title"], "link": card["link"]})[0] == "open"
-
-
-def add_links(page_id, rows, names):
-    """Rows added to the page's links table; the table is made when the page has none."""
-    blocks = api(f"/v1/blocks/{page_id}/children?page_size=100")["results"]
-    table = next((b for b in blocks if b["type"] == "table"), None)
-    if table:
-        api(f"/v1/blocks/{table['id']}/children", "PATCH", {"children": [
-            {"type": "table_row", "table_row": {"cells": [cell(where), cell(url[-60:], url)]}} for where, url in rows]})
-    else:
-        api(f"/v1/blocks/{page_id}/children", "PATCH", {"children": links_section(rows, names)})
+    return status_check.safe_verdict({"title": card["title"], "link": card["link"]})[0] == "open"
 
 
 def card_links(card):
@@ -250,8 +222,8 @@ def shut(names):
 
 def same_origin(card, item, joined=False, state=None):
     """The posting, or with `joined` its role, is already a page: remember the links that led to it. The same posting
-    reopens a closed page when it is open again. A joined page gains the card's countries, and takes its link when
-    the page's own could not be confirmed (`state`) while the card's answers open."""
+    reopens a closed page when it is open again, and a joined page gains the card's countries. The card's link, when
+    it answers open, becomes the Link of a reopened page, and of a joined one whose own could not be confirmed."""
     names = names_of_opportunities()
     known = {item["lkey"], link_key(item["post"]), *item["copies"].split()}
     rows = {link_key(u): (where, u) for where, u in card_links(card) if link_key(u or "") and link_key(u) not in known}
@@ -260,30 +232,32 @@ def same_origin(card, item, joined=False, state=None):
         done["same_role"] = True
     if DRY:
         return {**done, "links_added": len(rows)}
-    swap = joined and state == "unverified" and still_open(card)
-    if swap:
+    reopen = not joined and item["status"] in shut(names) and still_open(card)
+    swap = reopen or (joined and state == "unverified" and still_open(card))
+    props = {}
+    if swap and link_key(card["link"]) != item["lkey"]:
         rows.pop(link_key(card["link"]), None)
         if item["link"] and item["lkey"] not in item["copies"].split():
             rows[item["lkey"]] = (site(item["link"]), item["link"])
-    done["links_added"] = len(rows)
-    if rows:
-        add_links(item["id"], list(rows.values()), names)
-        item["copies"] = " ".join([item["copies"], *rows]).strip()
+        props.update(names.payload("link", card["link"]))
+        item["link"], item["lkey"] = card["link"], link_key(card["link"])
     if joined:
         countries = [c for c in item["country"].split(",") if c]
         new = [c for c in card_countries(card) if c not in countries]
-        props = names.payload("checked_on", datetime.date.today().isoformat())
+        props.update(names.payload("checked_on", datetime.date.today().isoformat()))
         if new:
             props.update(names.payload("country", countries + new))
             item["country"] = ",".join(countries + new)
-        if swap:
-            props.update(names.payload("link", card["link"]))
-            item["link"], item["lkey"] = card["link"], link_key(card["link"])
-        if props:
-            api(f"/v1/pages/{item['id']}", "PATCH", {"properties": props})
-    elif item["status"] in shut(names) and still_open(card):
+    # The properties go first: a run stopped between the two writes finds the rows still to add.
+    if props:
+        api(f"/v1/pages/{item['id']}", "PATCH", {"properties": props})
+    if reopen:
         set_status(item, "active", names)
         done["reopened"] = True
+    done["links_added"] = len(rows)
+    if rows:
+        add_links(item["id"], list(rows.values()), names, api)
+        item["copies"] = " ".join([item["copies"], *rows]).strip()
     return done
 
 
@@ -298,35 +272,72 @@ def republished_from(page_id, names):
 
 
 def role_pages(page_ids, by_id, lines):
-    """The role's pages, oldest first: the given ones and every page their "Republished from" lines lead to. A page
+    """The role's pages, oldest first: the given ones, every page their "Republished from" lines lead to, and the
+    later ones of the same company and role whose own line names one of them (a title alone proves nothing). A page
     the index lacks is left out. `lines` keeps what each page's line said, so a page is read once per run."""
-    found, queue = {}, list(page_ids)
+    found = {}
+
+    def line(page_id):
+        if DRY:
+            return []
+        if page_id not in lines:
+            lines[page_id] = republished_from(page_id, names_of_opportunities())
+        return lines[page_id]
+
+    queue = list(page_ids)
     while queue:
-        page_id = queue.pop(0)
-        if page_id in found or page_id not in by_id:
-            continue
-        found[page_id] = by_id[page_id]
-        if not DRY:
-            if page_id not in lines:
-                lines[page_id] = republished_from(page_id, names_of_opportunities())
-            queue += lines[page_id]
+        while queue:
+            page_id = queue.pop(0)
+            if page_id not in found and page_id in by_id:
+                found[page_id] = by_id[page_id]
+                queue += line(page_id)
+        roles = {(page["ckey"], page["rkey"]) for page in found.values() if page.get("ckey")}
+        queue = [i for i, page in by_id.items() if not DRY and i not in found
+                 and (page.get("ckey"), page.get("rkey")) in roles and set(line(i)) & set(found)]
     return sorted(found.values(), key=lambda page: page["created"])
 
 
+def set_link(item, url, names):
+    """Another link of the page, confirmed open, takes the place of its closed Link."""
+    swap_link(item["id"], item["link"], url, names, api)
+    item["copies"] = " ".join([item["copies"], item["lkey"]]).strip()
+    item["link"], item["lkey"] = url, link_key(url)
+
+
 def open_page(pages):
-    """(the oldest page still open, its posting's verdict), or (None, None). A page open only on paper, its posting
-    answering closed, is closed on the way. A dry run takes the status as it is."""
+    """(the oldest page still open, its posting's verdict), or (None, None). A page open only on paper, none of its
+    links answering open, is closed on the way, unless its status is one of the user's own. A dry run takes the
+    status as it is."""
     names = names_of_opportunities()
+    ours = {"", *(names.option("status", key) for key in ("active", "not-checked"))}
     for page in pages:
         if page["status"] in shut(names):
             continue
         if DRY:
             return page, None
-        state = status_check.verdict({"title": page["title"], "link": page["link"], "post": page["post"]})[0]
-        if state != "closed":
+        record = {"title": page["title"], "link": page["link"], "post": page["post"]}
+        state, _, url = status_check.page_verdict(record, lambda: table_links(page["id"], api))
+        if url:
+            set_link(page, url, names)
+        if state != "closed" or page["status"] not in ours:
             return page, state
         set_status(page, "closed", names)
     return None, None
+
+
+def sent(application_id, cache):
+    """Whether an application record means the role was applied to: one still waiting to be sent doesn't. One that
+    can't be read counts."""
+    if DRY:
+        return True
+    if application_id not in cache:
+        try:
+            names = schema("applications")
+            status = names.get(api(f"/v1/pages/{application_id}")["properties"], "status", required=False)
+            cache[application_id] = names.option_key("status", status) not in ("queued", "to-decide", "blocked")
+        except (Exception, SchemaError):
+            cache[application_id] = True
+    return cache[application_id]
 
 
 def merge(card):
@@ -335,7 +346,7 @@ def merge(card):
     where = card.get("local") or ", ".join(card.get("pais") or []) or "-"
     if DRY:
         return {"id": target, "url": "", "merged": True}
-    add_links(target, [(where, card["link"])] + [(site(u), u) for u in card.get("via") or []], names)
+    add_links(target, [(where, card["link"])] + [(site(u), u) for u in card.get("via") or []], names, api)
     page = api(f"/v1/pages/{target}")
     countries = names.get(page["properties"], "country")
     new = [c for c in countries_of(card.get("pais") or []) if c not in countries]
@@ -406,6 +417,9 @@ def main():
         if problems:
             raise SystemExit("opportunities database does not match the configured names (run notion_check.py):\n  "
                              + "\n  ".join(problems))
+        off = names_of_opportunities().applied_off(live)
+        if off:
+            print(off)
     page_by_link = {}
     items = index_items()
     for item in items:
@@ -415,7 +429,7 @@ def main():
     day = run_date(run)
     created_on = {item["id"]: item["created"] for item in items}
     by_id = {item["id"]: item for item in items}
-    lines = {}
+    lines, applications = {}, {}
     applications_exist = any(item.get("application") for item in items)
     done = failed = held = refused = 0
     dropped = rejected.ledger(day)
@@ -430,6 +444,13 @@ def main():
         if card["verdict"] == "merge" and merge_target_date(card["merge_into"], created_on) != day:
             card["previous"] = list(dict.fromkeys(previous_ids(card) + [card.pop("merge_into")]))
             card["verdict"] = "new"
+            if join_only and not DRY:
+                # The briefer takes a "new" card: the join pass saves the change even when the card doesn't join.
+                with open(path, encoding="utf-8") as f:
+                    raw = json.load(f)
+                raw.pop("merge_into", None)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({**raw, "verdict": "new", "previous": card["previous"]}, f, ensure_ascii=False, indent=1)
         item = claimed = None
         if card["verdict"] != "merge":
             item = by_id.get(card.get("merge_into")) or page_of(card, page_by_link)
@@ -460,17 +481,23 @@ def main():
                 joined, state = False, None
                 if item or card["verdict"] == "merge":
                     named = [item["id"] if item else card["merge_into"], *previous_ids(card)]
-                    # Only the applications are wanted here: with none in the pipeline, no page is read.
-                    pages = role_pages(named, by_id, lines) if applications_exist else []
+                    closed_match = bool(item) and item["status"] in shut(names_of_opportunities())
+                    # Otherwise only the applications are wanted: with none in the pipeline, no page is read.
+                    pages = role_pages(named, by_id, lines) if applications_exist or closed_match else []
+                    if closed_match:
+                        other, state = open_page(pages)
+                        item, joined = other or item, bool(other)
                 else:
                     pages = role_pages(previous_ids(card), by_id, lines)
                     item, state = open_page(pages)
                     joined = bool(item)
-                    if join_only and not joined:
+                    # A page that can't be confirmed and a card that can't either wait for the briefer.
+                    if join_only and (not joined or state == "unverified" and not still_open(card)):
                         continue
                     if previous_ids(card):
                         card["previous"] = [p["id"] for p in pages]
-                applied = list(dict.fromkeys(a for p in pages for a in p.get("application") or []))
+                applied = list(dict.fromkeys(a for p in pages for a in p.get("application") or []
+                                             if sent(a, applications)))
                 card.pop("applied", None)
                 if applied:
                     card["applied"] = applied
@@ -492,6 +519,7 @@ def main():
                     # Another card of this run may lead to the same posting: it joins this page.
                     page = {"id": card["created"]["id"], "title": card["title"], "url": card["created"]["url"],
                             "lkey": key, "post": card.get("post") or "", "status": "", "created": day,
+                            "ckey": company_key(card["title"], card.get("empresa") or ""), "rkey": role_key(card["title"]),
                             "copies": " ".join(link_key(u) for u in card.get("via") or [])}
                     page_by_link.setdefault(key, []).append(page)
                     by_id[page["id"]] = page

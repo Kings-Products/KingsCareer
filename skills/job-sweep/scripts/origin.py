@@ -69,6 +69,13 @@ def host(url):
         return ""
 
 
+def only_reposts(url):
+    """The link is a board's copy of someone else's posting, open there long after it closed. A LinkedIn job is not:
+    people apply on it, and it says when it no longer takes applications."""
+    site = host(url)
+    return bool(BOARDS.search(site)) and not (site.endswith("linkedin.com") and "/jobs/" in url)
+
+
 def posting_url(url):
     """The posting itself: without the click's tracking and without the form's own step at the end."""
     parts = urlsplit(html.unescape(url))

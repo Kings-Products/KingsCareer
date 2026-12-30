@@ -47,8 +47,8 @@ or not (the sweep dedupes against it):
 
 `Opened | Item | Blocked by | Owner`
 
-**`status`** → find the row by `KEY` in `TABLE` and replace its `Status` (and `Next step` or
-`Note`, when given). A row that doesn't exist → `STATUS: NOT_FOUND`; don't create it.
+**`status`** → find the row by `KEY` in `TABLE` and replace its `Status` (and `Next step`, when
+given). A `Note` given is added after what the cell already holds, a link included; never replace it. A row that doesn't exist → `STATUS: NOT_FOUND`; don't create it.
 
 ## Rules
 

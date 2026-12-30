@@ -8,10 +8,12 @@ import sys
 import unittest
 from unittest import mock
 
-from notion_support import OPP_ID, ms, rt, select, title, url
+from notion_support import OPP_ID, ProfileCase, ms, rt, select, title, url
 
 import create_opportunities as create
 import fold_cards
+import notion_check
+import status_check
 import vagas_index
 from notion_schema import Db
 from test_same_origin import SweepCase, card, item
@@ -43,32 +45,52 @@ def again(**over):
     return card(**{"link": NEW, "via": [VIA], "previous": ["p2", "p1"], **over})
 
 
+def links_blocks(table_id):
+    """A page's links section, after a table of the posting's own that is not it."""
+    heading = {"type": "heading_2", "heading_2": {"rich_text": [{"plain_text": "Links by country"}]}}
+    return [{"type": "table", "id": "other"}, heading, {"type": "table", "id": table_id}]
+
+
 class SameRoleCase(SweepCase):
-    def create(self, items, lines=None, states=None, label="Republished from: ", dry=False, join=False):
-        """`lines`: page id -> the pages its "Republished from" line mentions; `states`: link -> posting verdict."""
+    def create(self, items, lines=None, states=None, label="Republished from: ", dry=False, join=False, tables=None,
+               apps=None):
+        """`lines`: page id -> the pages its "Republished from" line mentions; `states`: link -> posting verdict (or
+        an exception to raise); `tables`: page id -> the URLs of its links table; `apps`: application id -> status."""
         calls, self.checked = [], []
 
         def api(path, method="GET", body=None):
             self.assertFalse(dry, f"a dry run called {path}")
             calls.append((method, path, body))
-            page_id = path.split("/")[3] if path.startswith("/v1/blocks/") else None
-            if method == "GET" and page_id in (lines or {}):
-                text = [{"type": "text", "plain_text": label}]
-                text += [{"type": "mention", "mention": {"type": "page", "page": {"id": i}}} for i in lines[page_id]]
-                return {"results": [{"type": "paragraph", "paragraph": {"rich_text": text}}]}
-            return {"id": "new1", "url": "https://n/new1", "results": [], "properties": {"Country": ms([])}}
+            key = (path.split("/") + [""])[3].split("?")[0]
+            if method == "GET" and path.startswith("/v1/blocks/"):
+                if key.startswith("t-"):
+                    return {"results": [{"table_row": {"cells": [[{"href": u}]]}} for u in (tables or {})[key[2:]]]}
+                found = []
+                if key in (lines or {}):
+                    text = [{"type": "text", "plain_text": label}]
+                    text += [{"type": "mention", "mention": {"type": "page", "page": {"id": i}}} for i in lines[key]]
+                    found.append({"type": "paragraph", "paragraph": {"rich_text": text}})
+                return {"results": found + (links_blocks("t-" + key) if key in (tables or {}) else [])}
+            properties = {"Country": ms([])}
+            if key in (apps or {}):
+                properties["Status"] = select(apps[key])
+            return {"id": "new1", "url": "https://n/new1", "results": [], "properties": properties}
 
         def verdict(record):
             self.assertFalse(dry, "a dry run checked a posting")
             self.checked.append(record["link"])
-            return (states or {}).get(record["link"], "open"), ""
+            state = (states or {}).get(record["link"], "open")
+            if isinstance(state, Exception):
+                raise state
+            return state, ""
 
         out = io.StringIO()
         with mock.patch.object(create, "api", api), mock.patch.object(create, "index_items", lambda: items), \
                 mock.patch.object(create, "live_properties", lambda: {"properties": {}}), \
                 mock.patch.object(type(create.schema("opportunities")), "problems", lambda *a, **k: []), \
                 mock.patch.object(create.status_check, "verdict", verdict), \
-                mock.patch("sys.argv", ["c", self.run_dir] + (["--dry-run"] if dry else []) + (["--join"] if join else [])), contextlib.redirect_stdout(out):
+                mock.patch("sys.argv", ["c", self.run_dir] + (["--dry-run"] if dry else []) + (["--join"] if join else [])), \
+                contextlib.redirect_stdout(out):
             with self.assertRaises(SystemExit) as end:
                 create.main()
         create.LIVE, create.DRY = None, False
@@ -163,9 +185,8 @@ class JoinPassTest(SameRoleCase):
 
     def test_a_merge_into_an_earlier_page_joins_before_the_briefing(self):
         self.put(a=card(link=NEW, verdict="merge", merge_into="p1", apply=None, origin={"status": "agent", "why": ""}))
-        calls = self.create([old()], join=True, states={OLD: "unverified"})
+        self.create([old()], join=True)
         self.assertEqual(self.read("a")["created"]["id"], "p1")
-        self.assertNotIn(NEW, self.patched(calls, "/v1/pages/p1"))   # no confirmed origin: the Link stays
 
     def test_a_page_open_only_on_paper_is_closed_and_the_card_left_for_the_full_run(self):
         self.put(a=again(previous="p1"))
@@ -223,6 +244,180 @@ class AppliedTest(SameRoleCase):
                  page("today", MID, "2026-12-22")]
         self.create(pages, lines={"today": ["p2"]})
         self.assertEqual((self.read("a")["applied"], self.read("b")["applied"]), (["app1"], ["app1"]))
+
+
+class OtherLinksTest(SameRoleCase):
+    """A page closes only when none of its links is open."""
+
+    BOARD = "https://jobicy.com/jobs/9-nurse"
+    LINKEDIN = "https://www.linkedin.com/jobs/view/4481234567/"
+
+    def test_a_linkedin_job_counts_because_people_apply_there(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], states={OLD: "closed"}, tables={"p1": [self.LINKEDIN]})
+        self.assertFalse(self.pages_made(calls))
+        self.assertIn(self.LINKEDIN, self.patched(calls, "/v1/pages/p1"))
+
+    def test_an_open_link_of_the_table_keeps_the_page_open_and_takes_the_link(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], states={OLD: "closed"}, tables={"p1": [MID]})
+        self.assertFalse(self.pages_made(calls))
+        props = self.patched(calls, "/v1/pages/p1")
+        self.assertNotIn("Closed", props)
+        self.assertIn(MID, props)
+        self.assertIn(OLD, self.patched(calls, "/v1/blocks/t-p1/children"))
+
+    def test_with_every_link_closed_the_page_closes(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], states={OLD: "closed", MID: "closed"}, tables={"p1": [MID]})
+        self.assertIn("Closed", self.patched(calls, "/v1/pages/p1"))
+        self.assertEqual(len(self.pages_made(calls)), 1)
+
+    def test_an_aggregators_link_proves_nothing_and_an_unconfirmed_one_keeps_the_page(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], states={OLD: "closed"}, tables={"p1": [self.BOARD]})
+        self.assertNotIn(self.BOARD, self.checked)
+        self.assertIn("Closed", self.patched(calls, "/v1/pages/p1"))
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], states={OLD: "closed", MID: "unverified"}, tables={"p1": [MID]})
+        self.assertNotIn("Closed", self.patched(calls, "/v1/pages/p1"))
+        self.assertFalse(self.pages_made(calls))
+
+    def test_reopening_gives_the_page_the_open_link(self):
+        self.put(a=card(link=NEW, via=[]))
+        calls = self.create([old("Closed", copies=create.link_key(NEW))])
+        self.assertIn(NEW, self.patched(calls, "/v1/pages/p1"))
+
+    def test_a_status_of_the_users_own_is_not_closed(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old("Interviewing")], states={OLD: "closed"})
+        self.assertNotIn("Closed", json.dumps(calls))
+        self.assertEqual(self.read("a")["created"]["id"], "p1")
+
+    def test_a_check_that_raises_is_unconfirmed(self):
+        self.put(a=again(previous="p1"))
+        self.create([old()], states={OLD: ValueError("bad link"), NEW: ValueError("bad link")})
+        self.assertEqual(self.read("a")["created"]["id"], "p1")
+
+
+class JoinWritesTest(SameRoleCase):
+    def test_the_properties_go_before_the_links(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()])
+        paths = [c[1] for c in calls if c[0] == "PATCH"]
+        self.assertEqual(paths, ["/v1/pages/p1", "/v1/blocks/p1/children"])
+
+    def test_the_links_go_to_the_table_under_the_links_heading(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], tables={"p1": []})
+        self.assertIn(NEW, self.patched(calls, "/v1/blocks/t-p1/children"))
+
+    def test_an_old_link_already_in_the_table_is_not_added_again(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old(copies=create.link_key(OLD))], states={OLD: "unverified"})
+        self.assertNotIn(OLD, self.patched(calls, "/v1/blocks/p1/children"))
+
+    def test_the_join_pass_waits_for_the_briefer_when_neither_link_can_be_confirmed(self):
+        self.put(a=again(previous="p1", apply=None, origin={"status": "agent", "why": ""}))
+        before = self.read("a")
+        self.assertFalse([c for c in self.create([old()], states={OLD: "unverified"}, join=True) if c[0] != "GET"])
+        self.assertEqual(self.read("a"), before)
+
+    def test_the_join_pass_saves_a_merge_turned_new_that_did_not_join(self):
+        self.put(a=card(link=NEW, verdict="merge", merge_into="p1"))
+        self.create([old("Closed")], join=True)
+        done = self.read("a")
+        self.assertEqual((done["verdict"], done["previous"], "merge_into" in done), ("new", ["p1"], False))
+
+
+class LaterPagesTest(SameRoleCase):
+    def test_a_page_republished_from_the_chain_is_part_of_the_role(self):
+        for lines, joined in (({"p2": ["p1"]}, "p2"), ({}, None)):
+            with self.subTest(lines=lines):
+                self.put(a=again(previous="p1"))
+                self.create([old("Closed"), mid()], lines=lines)
+                done = self.read("a")["created"]
+                self.assertEqual(done["id"] if done.get("same_role") else None, joined)
+
+    def test_a_match_on_a_closed_page_joins_the_open_one(self):
+        self.put(a=card(link=OLD, via=[]))
+        calls = self.create([old("Closed"), mid()], lines={"p2": ["p1"]})
+        self.assertNotIn("Active", self.patched(calls, "/v1/pages/p1"))
+        done = self.read("a")["created"]
+        self.assertEqual((done["id"], done["same_role"]), ("p2", True))
+
+
+class SentApplicationTest(SameRoleCase):
+    def test_only_a_sent_application_is_applied(self):
+        for status, applied in (("Queued", None), ("To decide", None), ("Blocked", None), ("Applied", ["app1"]),
+                                ("Rejected", ["app1"])):
+            with self.subTest(status=status):
+                self.put(a=again(previous="p1", applied=["stale"]))
+                self.create([old(application=["app1"])], apps={"app1": status})
+                self.assertEqual(self.read("a").get("applied"), applied)
+
+    def test_a_missing_relation_is_said(self):
+        self.put(a=card())
+        self.create([])
+        self.assertIn("names.opportunities.properties.application", self.out)
+        lines, _ = notion_check.check(lambda source: {"properties": {}}, {"opportunities": OPP_ID}, only=["opportunities"])
+        self.assertIn("already-applied check off", "\n".join(lines))
+
+
+class StatusCheckTest(ProfileCase):
+    RECORD = {"id": "p1", "notion": True, "title": "Acme → Nurse", "link": OLD, "status": "active"}
+
+    def api(self, path, method="GET", body=None):
+        if method == "PATCH":
+            self.patches.append((path, json.dumps(body)))
+            return {}
+        if path.startswith("/v1/blocks/t-"):
+            return {"results": [{"table_row": {"cells": [[{"href": MID}]]}}]}
+        if path.startswith("/v1/blocks/"):
+            return {"results": links_blocks("t-p1")}
+        return {"properties": {"Status": select("Active"), "Link": url(OLD)}}
+
+    def run_cli(self, *args):
+        with mock.patch("notion_api.api", self.api), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(status_check, "verdict", lambda r, **k: ("closed" if r["link"] == OLD else "open", "e")):
+            status_check.main(list(args))
+
+    def path(self, name, record=None):
+        path = os.path.join(self.tmp, name)
+        if record:
+            with open(path, "w") as f:
+                json.dump(record if name.endswith(".json") else record[0], f)
+        return path
+
+    def test_check_and_apply_keep_the_page_and_change_its_link(self):
+        self.patches = []
+        self.run_cli("check", self.path("pages.json", [self.RECORD]), "--out", self.path("r.jsonl"))
+        with open(self.path("r.jsonl")) as f:
+            result = json.load(f)
+        self.assertEqual((result["verdict"], result["open_link"]), ("open", MID))
+        self.run_cli("apply", self.path("r.jsonl"), "--yes")
+        written = json.dumps(self.patches)
+        self.assertNotIn("Closed", written)
+        self.assertIn(MID, written)
+
+    def test_a_closed_verdict_written_by_hand_asks_the_other_links(self):
+        self.patches = []
+        self.run_cli("apply", self.path("r.jsonl", [{**self.RECORD, "verdict": "closed", "evidence": "browser 1x"}]), "--yes")
+        self.assertNotIn("Closed", json.dumps(self.patches))
+
+
+class KnownLinksTest(ProfileCase):
+    def test_only_an_aggregators_link_of_a_closed_page_stays_known(self):
+        board, linkedin = "https://jobicy.com/jobs/9-nurse", "https://www.linkedin.com/jobs/view/4481234567/"
+        row = {"id": "p1", "created_time": "2026-01-01T12:00:00Z", "last_edited_time": "t",
+               "properties": {"Title": title("Acme → Nurse"), "Company": rt("Acme"), "Link": url(OLD), "Post": url(""),
+                              "Country": ms([]), "Location": rt(""), "Status": select("Closed")}}
+        with mock.patch.object(vagas_index, "rows", lambda: [row]), mock.patch("sys.argv", ["v"]), \
+                mock.patch.object(vagas_index, "copy_links", lambda pages: {"p1": [MID, board, linkedin]}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            vagas_index.main()
+        known = vagas_index.known_links()
+        self.assertEqual([create.link_key(u) in known for u in (board, MID, linkedin)], [True, False, False])
 
 
 class DryRunTest(SameRoleCase):

@@ -23,8 +23,8 @@ of the Opportunities and Applications tables: read the row and open its link for
 ## Rules
 
 1. **Compare by text, not by title.** A recruiting agency or a work marketplace reuses one title for
-   different roles, and one employer reposts a role with a new job id. Same duties, requirements and
-   place → the same role. A shared title with different text → different roles.
+   different roles, and one employer reposts a role with a new job id. Same duties and
+   requirements → the same role; place or work mode alone don't make it another (rule 4). A shared title with different text → different roles.
 2. **The same link or posting id** as a candidate → `duplicate`: delete the card file.
 3. **The same role, and the candidate's page was created on `RUN_DATE`** (its `created`) — a copy for
    another country or city → `merge`, `merge_into` = that page's id. The create script adds the copy's

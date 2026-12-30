@@ -263,6 +263,14 @@ class Db:
             if found and self.flexible(key) and found.get("type") in FLEX:
                 self.props[key] = (name, found["type"])
 
+    def applied_off(self, live):
+        """The line to print when a data source has no relation the already-applied check can read, else None."""
+        name, kind = self.props["application"]
+        if name and ((live.get("properties") or {}).get(name) or {}).get("type") == kind:
+            return None
+        return ("already-applied check off: set names.opportunities.properties.application in notion.json to the "
+                "relation from Opportunities to Applications")
+
     def enabled(self):
         return [k for k, (name, _) in self.props.items() if name is not None]
 

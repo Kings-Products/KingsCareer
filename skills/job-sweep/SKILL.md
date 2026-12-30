@@ -248,11 +248,12 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    Copies of one role per country or city (same text, each with its own job id) are also one
    role, with every country and link kept.
    **A role with an open record is not new.** The same role as a record of an earlier day:
-   - one of its records is open, and that record's posting doesn't answer closed → the card joins the oldest
+   - one of its records is open, and not every one of that record's links answers closed → the card joins the oldest
      such record, which gains its links and countries. No new record, never queued;
-   - every record is closed or expired, or open only on paper (its posting answers closed: it is set to closed)
+   - every record is closed or expired, or open only on paper (none of its links is open: it is set to closed)
      → a new record naming all of them, reported as **reopened**;
-   - any of its records, open or closed, has an application → **already applied**, never queued.
+   - any of its records, open or closed, has an application that was sent (not one queued, to decide or
+     blocked) → **already applied**, never queued.
 
    The create script applies it to a Notion pipeline. In a markdown one: an open row → the new link goes into
    that row's Note, no new row; only closed rows → a new row whose Note says `reopened` and names them; an

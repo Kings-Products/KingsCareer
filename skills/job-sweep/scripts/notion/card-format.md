@@ -98,8 +98,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
 - `created`: the page the card ended in. `same_origin`: an existing page, no new one; `same_role` too when the card
   joined the open page of its role; `reopened`: the role is back after its pages closed (a new page, or a closed one
   set to active).
-- `applied`: written by the create script, the application pages of the role (`names.opportunities.properties.
-  application`, a relation; a database without it writes none).
+- `applied`: written by the create script, the application pages of the role that were sent
+  (`names.opportunities.properties.application`, a relation; without it the check is off and the script says so).
 - `notes`: one line from the verifier, the fact that decided the verdict.
 - `copies`: other countries or cities of the same role found in the same run, already folded into this card.
 - `restricao`: never empty, never `-`. One line, in the profile's summary language (rules.md → Targeting →
