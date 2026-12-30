@@ -20,7 +20,7 @@ answer; a scheduled run has nobody to answer, so what it needs must be allowed *
 | Notion connector | `opportunity-log`, `process-log`, the Notion pipeline of a sweep | Connect Notion in claude.ai. Allow the tools the agents list: `notion-search`, `notion-fetch`, `notion-create-pages`, `notion-update-page`, `notion-move-pages` (as `mcp__claude_ai_Notion__<tool>`) |
 | Notion CLI (`ntn`), logged in | The Notion scripts of a sweep (`sources.py`, `apply_queue.py`, `status_check.py` on Notion) and the pre-setup hook. A markdown profile never calls it | Install and log in once in a terminal. The scripts run it themselves, so they need the script rules below, not a rule for `ntn` |
 | Mail, read: Gmail connector | `inbox-triage`, `process-log`, `opportunity-log`, `morning-brief` | Allow only the read tools: `mcp__claude_ai_Gmail__search_threads`, `mcp__claude_ai_Gmail__get_thread`, `mcp__claude_ai_Gmail__get_message`. Do not allow `send_message`, `create_draft`, `reply` or `forward`: sending goes through the profile's own send command, which attaches the CV |
-| Bash and `python3` 3.9+ | The plugin's scripts: `requirements.py`, `sources_run.py`, `ats_list.py`, `status_check.py`, `fetch_posting.py`, `linkedin_pause.py`, `apply_queue.py`, `cv_build.py`, the Notion scripts, and the profile's own commands (send, CV match, sources) | One `Bash(...)` rule per script and subcommand, see [Rules, one by one](#rules-one-by-one). Never `Bash(python3 -I *)` or `Bash(curl *)`: they allow any code and any destination |
+| Bash and `python3` 3.9+ | The plugin's scripts: `requirements.py`, `queues.py`, `sources_run.py`, `ats_list.py`, `status_check.py`, `fetch_posting.py`, `linkedin_pause.py`, `apply_queue.py`, `cv_build.py`, the Notion scripts, and the profile's own commands (send, CV match, sources) | One `Bash(...)` rule per script and subcommand, see [Rules, one by one](#rules-one-by-one). Never `Bash(python3 -I *)` or `Bash(curl *)`: they allow any code and any destination |
 | Playwright (optional) | Source scripts that need a rendered page | Install it for the same `python3` the runner uses: the runner runs scripts with `python3 -I`, so a Playwright installed for another interpreter is not found and the source falls back to a browser agent. Install with that interpreter (`python3 -m pip install playwright`, then `python3 -m playwright install chromium`) |
 | `reverse-api-engineer` (optional) | `source-check`: the last try to find a source's API before it is left to the browser | Install it yourself (`uv tool install reverse-api-engineer`, a release after 0.19.0, with Node.js 20.19+, Google Chrome and a signed-in Claude Code or an API key); no skill installs or updates it. For unattended runs add `Bash(python3 -I <plugin>/skills/source-check/scripts/reverse_api.py *)`: that script always holds the tool in its sandbox, so never allow `reverse-api-engineer` itself. Each run is a model session with its cost. The call it finds is tested with `curl`, so a run that denies `curl` skips this step. The captured traffic is deleted; the tool's own history and the session transcript (`~/.reverse-api`, `~/.claude/projects`) stay on your machine |
 | Subagents (Agent tool) | Every skill that hands work to an agent | `Agent(<agent name>)` per agent, e.g. `Agent(source-sweeper)`. Check `/permissions` and `claude doctor` before relying on the form `kings-career:<name>` |
@@ -75,6 +75,7 @@ runner uses (`command -v python3`); write both forms, because a run may call eit
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py report *)",
       "Bash(python3 -I <plugin>/lib/report/report.py *)",
       "Bash(python3 -I <plugin>/lib/requirements.py *)",
+      "Bash(python3 -I <plugin>/lib/queues.py *)",
       "Bash(python3 -I <plugin>/lib/linkedin_pause.py status)",
       "Bash(python3 -I <plugin>/lib/linkedin_pause.py write *)",
       "ClaudeInChromeDomain(www.linkedin.com)", "ClaudeInChromeDomain(boards.greenhouse.io)",
@@ -107,6 +108,10 @@ leave them out when your scheduled runs should only store a script and leave it 
     `automatic` approves **every** script in the scripts folder, including the ones a pull brings from a
     Notion database someone else can edit: use it only when you are the only one who edits that database.
   - **`requirements.py`** (the first step of most skills) only reads the profile and prints what is missing.
+  - **`queues.py`** (the start, each batch and the end of a run that works through a queue) reads the queue and writes
+    only its state and the chain's in the profile's `.cache/`. It also runs two commands your index names: the Application queue
+    command (`list`) and the Job caught-up command. When a conversation leaves a queue, it also starts the job a sweep
+    asked for meanwhile, with your Job start command. `after_sweep.py ask` runs only in conversations: it needs no rule.
   - **`company_leads.py`** (the last step of a sweep, when the profile checks new sources, and `checked` in a
     queue run) only writes lead files and `checked.tsv` in the Source queue folder. The rule has a `*`, so it also allows another `--queue`.
   - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session

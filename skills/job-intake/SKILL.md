@@ -96,6 +96,12 @@ an essay; don't inflate.
 when the author is `2nd`/`3rd`, queue the invitation through `linkedin-outreach`; when `1st`,
 nothing — they're already connected.
 
+**A run is already applying.** With an Application queue in the index, `python3 -I <plugin>/lib/queues.py live applications` before the route.
+`free` → the route above, as always. `live` → a second form would fight for the browser: record the opportunity (§6), add
+the role to the queue as `job-sweep` §6 does, and only then ask `live` again. Still `live` → say that the run takes it, and
+the route ends there. `free` (it ended meanwhile) → `python3 -I <plugin>/lib/after_sweep.py ask --queue applications` starts
+the job when the browser is free; it says the setting is off or there is no start command → run `job-apply` here.
+
 ## 6. Record
 
 The application: in a `notion` pipeline, `opportunity-log` for the posting, with the screener's

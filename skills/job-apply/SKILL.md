@@ -26,18 +26,34 @@ companies the user wants to **approve before applying**), `facts.md`, `answers.m
 
 ## 2. Take the queue
 
+The `applications` queue of [`lib/queues.md`](../../lib/queues.md). The run ends when the queue is empty, not when the
+first list is done:
+
+- `python3 -I <plugin>/lib/queues.py open applications` gives what waits (`new`): the records, or the files; a
+  scheduled run adds `--scheduled`. Exit 3 → another run is applying: add the roles you were given to the queue
+  (`job-sweep` §6), then ask `live applications`: `live` → say so and stop; `free` → `open` again.
+- **After each role**, `python3 -I <plugin>/lib/queues.py more applications`: its `new` joins this run, as the role files below;
+  its `pending` are roles you already have. A record that stays `Queued` after its turn: `queues.py tried applications <id>`.
+- Before the report (§5), after the invitations and the e-mails, `python3 -I <plugin>/lib/queues.py close applications`:
+  `"closed": false` → apply to what it gives and close again; `true` → the report.
+- The run can't go on (no browser) → `python3 -I <plugin>/lib/queues.py stop applications`.
+- A run that goes on with released roles (§2b) doesn't open the queue.
+
 **With an Application queue command** (the plugin's reference implementation, for a Notion Applications
-database: [`scripts/apply_queue.py`](scripts/apply_queue.py)), the roles are `<command> list` (status `Queued`; `To decide`
+database: [`scripts/apply_queue.py`](scripts/apply_queue.py)), the roles are what its `list` gives (status `Queued`; `To decide`
 and `Blocked` records are not taken). Each record has the role fields of `job-sweep` §6 plus its
 `id`; there is nothing to claim — the status is the claim. Still one `RUN/roles/<slug>.json` per
 role, carrying the `id`. The outcome of a role is reported on its record, as §4 says. **Without
 it**, the folder flow below.
 
 Every file in the queue has the shape `job-sweep` §6 defines (a `sweep` id and its `roles`, each
-with its link and channel — and its opportunity page when the pipeline is `notion`). **Claim** the
-files first: move them
-into this run's folder (`RUN`), so a second run started meanwhile never reads them again. Then one
-`RUN/roles/<slug>.json` per role, the same role in two files once.
+with its link and channel — and its opportunity page when the pipeline is `notion`). Write one
+`RUN/roles/<slug>.json` per role, the same role in two files once. The file stays in the queue: a run that dies leaves
+its roles there for the next one. **Take each role out of the file's `roles` as it ends**, and delete the file with its last one.
+
+**A role leaves the queue right before it is sent** (the final click, or the send command), never after: write
+`"result": "blocked"` with `"detail": "check whether it was sent"` in its role file, then take it out of every queue file that has it, or `set <id> Blocked` with the
+command (its real outcome replaces both next, as §4 says). A run that dies at that moment then never sends it twice.
 
 A role file may also carry `ready`: what a session already prepared for that role, so nothing is built twice —
 `cv` (the tailored CV's path), `text` (a free-text answer already written) and `state` (how far the
@@ -178,8 +194,11 @@ file is clear, and the role ended `sent`. Otherwise skip it without a mention.
 
 1. Find who recruits at the role's company: [`find-recruiters.md`](../linkedin-outreach/scripts/find-recruiters.md)
    (the People tab; no profile is opened).
-2. Keep their slugs, and **after the last role of the batch** hand all of them to one `source-discovery` run **from its
-   experience stage** (a background subagent). No other LinkedIn page is opened until it ends.
+2. Keep their slugs, and **after the last role of the batch** write all of them to one file of the `recruiters` queue
+   ([`lib/queues.md`](../../lib/queues.md)), `<Discovery log>/handed/<run>.json` (`{"slugs": [...], "from": "<run>"}`).
+   Then `python3 -I <plugin>/lib/queues.py live recruiters`: `free` → start one `source-discovery` run **from its
+   experience stage** (a background subagent); `live` → the one that is running takes them. No **Discovery log** in the index →
+   give the slugs to the run directly. No other LinkedIn page is opened until it ends.
    It reads their employers, dedupes against the log and the sources page, and hands the new companies to
    `source-check`. The run never invites, follows or messages anyone. In a scheduled run, with a
    **Source queue** in the index and **Check new sources after a sweep** `on`, tell it to queue them instead of

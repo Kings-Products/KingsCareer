@@ -78,9 +78,14 @@ python3 -I scripts/discovery_log.py people "$LOG" search-*.json --out pending.js
 *Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about recruiting in the user's field and target regions, and vary the
 employers (five people from the same company read the same companies).
 
-**From an application.** `job-apply` §4c can hand over the slugs of the recruiters of the batch's companies (found with
-`linkedin-outreach/scripts/find-recruiters.md`): they replace the search above and the batch size, and the run
-starts at §3. The same rule applies: `rules.md` → Discovery must be `yes`.
+**From an application.** `job-apply` §4c leaves the slugs of the recruiters of the batch's companies (found with
+`linkedin-outreach/scripts/find-recruiters.md`) in the `recruiters` queue ([`lib/queues.md`](../../lib/queues.md)): files of
+`<LOG>/handed/`. **Every run starts with** `python3 -I <plugin>/lib/queues.py open recruiters` (`--scheduled` inside a scheduled
+run; exit 3 → another run is reading: stop). When it gives files, their people replace the search above and the batch size,
+and the run starts at §3. After §4, delete the files whose people were read; `python3 -I <plugin>/lib/queues.py more recruiters` gives
+the ones that arrived, read in this same run. Before the report, `python3 -I <plugin>/lib/queues.py close recruiters`:
+`"closed": false` → read what it gives too. A LinkedIn warning leaves the files where they are: `stop recruiters`, and
+the next run takes them. The same rule applies: `rules.md` → Discovery must be `yes`.
 
 ## 3. Experience — every employer
 
