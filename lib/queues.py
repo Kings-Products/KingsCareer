@@ -39,7 +39,7 @@ from after_sweep import Profile, fcntl  # noqa: E402
 
 CAUGHT_UP = "job caught-up command"
 STATE = Path(".cache") / "queues"
-LIVE_HOURS = 4  # longer than any batch; a run that crashed stops holding new items after it
+LIVE_HOURS = after_sweep.LIVE_HOURS
 # chain: the name `after_sweep.py` gives the queue's job in the browser slot. handled: how an item leaves the queue.
 QUEUES = {
     "applications": {
@@ -47,7 +47,7 @@ QUEUES = {
         "added_by": "`job-sweep`, `job-intake`, you",
         "worked_by": "`job-apply`", "job": "job-apply", "chain": "apply",
         "row": "Application queue", "command_row": "Application queue command",
-        "handled": "Its file moves to the run's folder, or its record changes status"},
+        "handled": "It leaves its file, or its record changes status, right before it is sent or when it ends"},
     "sources": {
         "waits": "Companies and sites to check as job sources",
         "added_by": "`job-sweep`, `job-apply`, `source-discovery`, `source-check`, you",
@@ -114,13 +114,13 @@ def state_of(name, profile):
 
 
 def read_state(path):
-    """`given`: the keys this run has. `tried`: {key: stamp}. `owed`: it took on work it was not started for."""
+    """`given`: the keys this run has. `tried`: {key: stamp}. `owed`: the keys that arrived during the run, unsettled."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return {"open": data["open"] is True, "looked": float(data["looked"]), "given": list(data["given"]),
-                "tried": dict(data["tried"]), "scheduled": data["scheduled"] is True, "owed": data["owed"] is True}
+                "tried": dict(data["tried"]), "scheduled": data["scheduled"] is True, "owed": list(data["owed"])}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"open": False, "looked": 0.0, "given": [], "tried": {}, "scheduled": False, "owed": False}
+        return {"open": False, "looked": 0.0, "given": [], "tried": {}, "scheduled": False, "owed": []}
 
 
 def is_live(state):
@@ -160,7 +160,8 @@ def look(name, profile, action, job=None, scheduled=False, take_over=False):
             # Its scheduler runs a job once at a time: a scheduled run that finds another one is that one, resumed.
             if is_live(state) and not take_over and not (scheduled and state["scheduled"]):
                 raise Busy(f"another run is on {name} (last look {clock(state['looked'])})")
-            state.update({"given": [], "tried": {}, "scheduled": scheduled, "owed": False})
+            owed = state["owed"] if scheduled and is_live(state) and state["scheduled"] else []
+            state.update({"given": [], "tried": {}, "scheduled": scheduled, "owed": owed})
         elif not state["open"]:
             raise RuntimeError("no run is open on it: `open` first")
         # Closed before the look: who adds an item from here on finds the queue free and starts the job.
@@ -171,21 +172,36 @@ def look(name, profile, action, job=None, scheduled=False, take_over=False):
         waiting = items_of(name, profile)
     except Exception:
         with state_of(name, profile) as state:
-            state.update({"open": action != "open", "owed": True})
+            state.update({"open": action != "open", "owed": state["owed"] + ["?"]})  # its request is gone
         raise
     with state_of(name, profile) as state:
-        given = set(state["given"])
+        given, arrived = set(state["given"]), set(state["owed"])
         state["tried"] = {k: stamp for k, stamp in state["tried"].items() if k in waiting and waiting[k][1] == stamp}
         found = {"new": [], "pending": [], "tried": []}
         for key, (item, _) in waiting.items():
             kind = "tried" if key in state["tried"] else "pending" if key in given else "new"
             found[kind].append(item)
+            if kind == "new" and action != "open":
+                arrived.add(key)
         state["given"] = [key for key in waiting if key not in state["tried"]]
         left = bool(found["new"] or found["pending"])
         state["open"] = action != "close" or left
-        state["owed"] = left and (state["owed"] or (action != "open" and bool(found["new"])))
+        state["owed"] = [key for key in state["given"] if key in arrived]
         state["looked"] = time.time()
-        return dict(found, closed=not state["open"])
+        answer, freed = dict(found, closed=not state["open"]), not state["open"] and not state["scheduled"]
+    if freed:
+        free(name, profile, job)
+    return answer
+
+
+def free(name, profile, job=None):
+    """A conversation's run left the queue: what the chain held back for it can start."""
+    kind = QUEUES[name]["chain"]
+    if kind:
+        chain = after_sweep.Chain(profile, {**after_sweep.JOBS, kind: job or QUEUES[name]["job"]})
+        chain.release(kind)
+        if chain.said:
+            print("queues: " + "; ".join(chain.said), file=sys.stderr)
 
 
 def mark_tried(name, profile, items):
@@ -250,7 +266,9 @@ def main(argv=None):
         return 0
     if a.action == "stop":
         with state_of(a.queue, profile) as state:
-            state["open"] = False
+            state["open"], freed = False, state["open"] and not state["scheduled"]
+        if freed:
+            free(a.queue, profile, a.job)
         print("stopped")
         return 0
     if a.action == "live":

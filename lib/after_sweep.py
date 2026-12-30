@@ -56,6 +56,8 @@ SWITCHES = {REPAIR: "Repair the source scripts after a sweep",
 STATE = Path(".cache") / "after-sweep.json"
 QUEUES = Path(".cache") / "queues"  # the state of each queue's run, written by queues.py
 QUEUES_OF = {"apply": ("applications", "recruiters"), "sources": ("sources",)}
+LIVE_HOURS = 4  # a queue's run that never closed: longer than any batch
+JOBS = {"apply": "job-apply", "sources": "source-check"}
 SLOT_HOURS = 12  # a job that never reported its end stops holding the browser slot
 SETTING = {"apply": APPLY, "sources": SOURCES}
 REFUSED = re.compile(r"\bdisabled\b|\bnot started\b", re.I)  # a scheduler may say so and still exit 0
@@ -245,14 +247,17 @@ class Chain:
                 self.fail(f"{self.jobs['apply']} not started: {error}")
         return self.roles
 
-    def fill(self):
+    def fill(self, only=None):
         """Start what waits, if the slot is free: applications first, unless the source check is overdue."""
         order = ("sources", "apply") if self.overdue else ("apply", "sources")
         for kind in order:
-            if self.state["job"] or not self.state[kind]:
+            if self.state["job"] or not self.state[kind] or only not in (None, kind):
                 continue
             if not self.profile.on(SETTING[kind]):
                 self.state[kind] = False
+                continue
+            if self.held(kind):
+                self.said.append(f"{self.jobs[kind]} waits for a conversation working on its queue")
                 continue
             count = self.count_roles() if kind == "apply" else waiting_files(
                 self.profile.folder_of("source queue"), results=True)
@@ -291,8 +296,9 @@ class Chain:
                     self.state["started"] = time.time()
                 return
             self.expire(ending=kind)
-            if not self.dry_run and self.end_run(kind):
-                self.state[kind] = True  # it died holding work that came while it ran, whose request it had dropped
+            # It died holding work that came while it ran, or it found a conversation on its queue.
+            if (not self.dry_run and self.end_run(kind)) or self.held(kind):
+                self.state[kind] = True
             if self.state["job"] == kind:
                 self.state["job"] = None
             elif kind == "apply" and self.state["job"] == "sources":
@@ -301,23 +307,51 @@ class Chain:
                 self.state["sources"] = True  # and the other way round
             self.fill()
 
+    @contextlib.contextmanager
+    def run_of(self, name):
+        """The state of a queue's run (queues.py), under its lock, written back when it changed. {} without one."""
+        path = self.profile.folder / QUEUES / f"{name}.json"
+        if not path.exists():
+            yield {}
+            return
+        with open(path.with_suffix(".lock"), "a") as lock:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+                state = state if isinstance(state, dict) else {}
+            except (OSError, ValueError):
+                state = {}
+            before = json.dumps(state)
+            yield state
+            if json.dumps(state) != before:
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, path)
+
+    def held(self, kind):
+        """True while a conversation works on the queue: a job started now would find it taken and end."""
+        with self.run_of(QUEUES_OF[kind][0]) as state:
+            looked = state.get("looked")
+            return (state.get("open") is True and state.get("scheduled") is False
+                    and isinstance(looked, (int, float)) and time.time() - looked < LIVE_HOURS * 3600)
+
     def end_run(self, kind):
         """Close the queues of a scheduled run that ended without closing them. True when it owes a run."""
         owed = False
         for name in QUEUES_OF[kind]:
-            path = self.profile.folder / QUEUES / f"{name}.json"
-            try:
-                state = json.loads(path.read_text(encoding="utf-8"))
-                if state["scheduled"] is not True:
-                    continue  # a conversation's run, still going
-                owed = owed or (name == QUEUES_OF[kind][0] and state["owed"] is True)
-                state.update({"open": False, "owed": False})
-            except (OSError, ValueError, KeyError, TypeError):
-                continue
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, path)
+            with self.run_of(name) as state:
+                if state.get("scheduled") is True:  # else a conversation's run, still going
+                    owed = owed or (name == QUEUES_OF[kind][0] and bool(state.get("owed")))
+                    state.update({"open": False, "owed": []})
         return owed
+
+    def release(self, kind):
+        """A conversation left the queue: start its job when a sweep asked for it meanwhile."""
+        if self.live:
+            with self.slot():
+                if self.state[kind]:
+                    self.fill(only=kind)
 
     def ask(self, kind):
         if not self.profile.on(SETTING[kind]):
@@ -349,9 +383,9 @@ def main(argv=None):
     ap.add_argument("--queue", choices=("applications", "sources"), help="what was added to (with `ask`)")
     ap.add_argument("--job", help="the sweep job's name (with `sweep`)")
     ap.add_argument("--status", default="ok", help="ok or paused: how that job ended")
-    ap.add_argument("--apply-job", default="job-apply")
+    ap.add_argument("--apply-job", default=JOBS["apply"])
     ap.add_argument("--repair-job", default="source-repair")
-    ap.add_argument("--sources-job", default="source-check")
+    ap.add_argument("--sources-job", default=JOBS["sources"])
     ap.add_argument("--dry-run", action="store_true", help="start nothing, say what would start")
     a = ap.parse_args(argv)
     if a.event == "sweep" and not a.job:

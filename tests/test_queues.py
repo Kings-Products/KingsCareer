@@ -224,10 +224,10 @@ class Requests(Case):
         (self.folder / "down").unlink()
         self.assertTrue(json.loads(self.run_it("close", "applications"))["closed"])
 
-    def end(self):
+    def end(self, *args):
         """The finish hook of the source check."""
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            queues.after_sweep.main(["sources"])
+            queues.after_sweep.main(["sources", *args])
         return out.getvalue()
 
     def chain(self):
@@ -248,11 +248,77 @@ class Requests(Case):
         self.assertNotIn("started", self.end())
         self.assertEqual(self.live(), "free")
 
-    def test_the_end_of_a_job_never_closes_the_run_of_a_conversation(self):
+    def test_what_arrived_and_was_done_owes_nothing(self):
         self.chain()
-        self.look("open")
-        self.end()
+        self.add("a")
+        self.look("open", "sources", "--scheduled")
+        self.add("b")
+        self.look("more")
+        self.done("b")
+        self.look("more")
+        self.assertNotIn("started", self.end())
+
+    def test_a_debt_is_paid_once(self):
+        self.chain()
+        self.look("open", "sources", "--scheduled")
+        self.add("a")
+        self.look("more")
+        self.assertIn("started", self.end())
+        self.assertNotIn("started", self.end())  # the new run died before `open`
+
+    def test_a_run_that_goes_on_after_a_pause_keeps_its_debt(self):
+        self.chain()
+        self.look("open", "sources", "--scheduled")
+        self.add("a")
+        self.look("more")
+        self.look("open", "sources", "--scheduled")
+        self.assertIn("started", self.end())
+
+    def test_a_look_that_failed_after_its_request_was_dropped_is_owed(self):
+        self.chain()
+        self.look("open", "sources", "--scheduled")
+        self.add("a")
+        with mock.patch.object(queues, "items_of", side_effect=RuntimeError("down")):
+            self.run_it("more", "sources", code=1)
+        self.assertIn("started", self.end())
+
+    def test_a_dry_run_changes_no_queue(self):
+        self.chain()
+        self.look("open", "sources", "--scheduled")
+        self.end("--dry-run")
         self.assertEqual(self.live(), "live")
+
+    def test_the_applications_hook_frees_the_recruiters_without_owing_a_run(self):
+        self.index(("Job start command", f"`{sys.executable} -c pass {{job}}`"),
+                   ("Apply to the roles that fit after a sweep", "`on`"))
+        self.add("role", folder="roles")
+        self.look("open", "recruiters", "--scheduled")
+        self.add("people", folder="log/handed")
+        self.look("more", "recruiters")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            queues.after_sweep.main(["apply"])
+        self.assertNotIn("started", out.getvalue())
+        self.assertEqual(self.live("recruiters"), "free")
+
+    def test_a_job_refused_by_a_conversation_starts_when_the_conversation_ends(self):
+        self.chain()
+        for leave in ("close", "stop"):
+            self.add("a")
+            self.look("open")
+            self.assertIn("waits for a conversation", self.end())
+            self.assertEqual(self.live(), "live")
+            if leave == "close":
+                self.run_it("tried", "sources", "a.json")
+            self.run_it(leave, "sources")
+            self.assertIn("started source-check", self.err.getvalue(), leave)
+            (self.folder / ".cache/after-sweep.json").unlink()
+
+    def test_a_conversation_that_ends_starts_nothing_nobody_asked_for(self):
+        self.chain()
+        self.add("a")
+        self.look("open")
+        self.run_it("stop", "sources")
+        self.assertNotIn("started", self.err.getvalue())
 
     def test_ask_goes_through_the_browser_slot(self):
         self.chain()

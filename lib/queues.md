@@ -5,7 +5,7 @@ empty**. What arrives while it runs is done in the same run, with one report and
 
 | Queue | What waits | Who adds | Who works on it | How an item leaves | Where (row of the index) |
 | --- | --- | --- | --- | --- | --- |
-| `applications` | Roles to apply to | `job-sweep`, `job-intake`, you | `job-apply` | Its file moves to the run's folder, or its record changes status | Application queue or Application queue command |
+| `applications` | Roles to apply to | `job-sweep`, `job-intake`, you | `job-apply` | It leaves its file, or its record changes status, right before it is sent or when it ends | Application queue or Application queue command |
 | `sources` | Companies and sites to check as job sources | `job-sweep`, `job-apply`, `source-discovery`, `source-check`, you | `source-check` §3c | Its file is deleted once the result is recorded; after 3 failed tries it moves to `failed/` | Source queue |
 | `repair` | Source scripts that stopped reading | The script runner (`sources_run.py`) | `source-check` §4c | The runner deletes its file when the script reads well; after 3 tries it moves to `failed/` | Repair queue |
 | `recruiters` | Lists of recruiters whose employers are to be read | `job-apply` §4c, you | `source-discovery` | Its file is deleted once its people are in the log | Discovery log → `handed/` |

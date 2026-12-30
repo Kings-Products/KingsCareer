@@ -18,7 +18,7 @@ own: these files are read by nothing until you schedule them.
 | [`morning-brief.md`](morning-brief.md) | `inbox-triage`, then a short brief: today's events, emails that need an answer, processes, follow-ups, the latest sweep | A read-only mail tool (or nothing: the brief is built from the pipeline alone) | Daily, early; optionally again mid-afternoon |
 
 The sweep and the application are separate runs on purpose: each has its own report, a sweep that found
-nothing to apply to ends there, and the application run is **never retried automatically** — a retry
+nothing to apply to ends there, and the application run is **never retried automatically** (it starts again only for roles that arrived while it ran) — a retry
 could send twice.
 
 ## The chain after a sweep

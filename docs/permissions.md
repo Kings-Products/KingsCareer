@@ -110,7 +110,8 @@ leave them out when your scheduled runs should only store a script and leave it 
   - **`requirements.py`** (the first step of most skills) only reads the profile and prints what is missing.
   - **`queues.py`** (the start, each batch and the end of a run that works through a queue) reads the queue and writes
     only its state and the chain's in the profile's `.cache/`. It also runs two commands your index names: the Application queue
-    command (`list`) and the Job caught-up command.
+    command (`list`) and the Job caught-up command. When a conversation leaves a queue, it also starts the job a sweep
+    asked for meanwhile, with your Job start command. `after_sweep.py ask` runs only in conversations: it needs no rule.
   - **`company_leads.py`** (the last step of a sweep, when the profile checks new sources, and `checked` in a
     queue run) only writes lead files and `checked.tsv` in the Source queue folder. The rule has a `*`, so it also allows another `--queue`.
   - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session
