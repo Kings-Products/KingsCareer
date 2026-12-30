@@ -103,7 +103,8 @@ class DiscoveryLog(unittest.TestCase):
 
     def test_roles_does_not_take_a_name_inside_another_companys_address_for_the_company(self):
         for text in ("| Other Name | https://www.acme.es/jobs |", "[Other Name](https://acme.es)", "Other Name: acme.es/jobs",
-                     "| Other Name | https://boards.example.com/acme |"):
+                     "| Other Name | https://boards.example.com/acme |", "Other Name: api.example.com:443/acme",
+                     "Other Name: api.example.com?board=acme", "Other Name: POST `/wday/cxs/acme/careers/jobs`"):
             with self.subTest(text):
                 sources = self.write("sources.md", text)
                 log = self.dir / ("log-%d" % abs(hash(text)))
@@ -116,6 +117,28 @@ class DiscoveryLog(unittest.TestCase):
         exp = self.roles_file({"slug": "ana", "roles": [self.role("Acme", "acme"), self.role("Globex.com", "globex")]})
         self.cli("roles", self.log, exp, "--sources", sources, "--out", self.dir / "out.json")
         self.assertEqual([self.company(c)["stage"] for c in ("acme", "globex")], ["known", "known"])
+
+    def test_roles_knows_a_name_glued_to_an_address_and_one_with_dots(self):
+        for text, name in (('{"url":"https://jobs.example.com/1","name":"Acme"}', "Acme"), ("https://jobs.example.com/1,Acme,on", "Acme"),
+                           ("| Acme S.A. | https://acme.es |", "Acme"), ("| Acme | acme.es |", "Acme S.A."),
+                           ("Globex/Acme/Hooli", "Acme")):
+            with self.subTest(text):
+                sources = self.write("sources.md", text)
+                exp = self.roles_file({"slug": "ana", "roles": [self.role(name, "acme")]})
+                said = self.cli("roles", self.dir / ("log-%d" % abs(hash(text))), exp, "--sources", sources,
+                                "--out", self.dir / "out.json").stdout
+                self.assertIn("known 1", said)
+
+    def test_roles_leaves_a_source_titled_with_a_domain_to_the_domain_check(self):
+        """"Globex" may or may not be the source "globex.com": its page is read, and `sites` compares the domains."""
+        sources = self.write("sources.md", "| globex.com | https://www.globex.com/jobs |")
+        self.cli("roles", self.log, self.roles_file({"slug": "ana", "roles": [self.role("Globex", "globex")]}),
+                 "--sources", sources, "--out", self.dir / "out.json")
+        self.assertEqual(self.company("globex")["stage"], "new")
+        read = self.write("c.json", {"companies": [{"linkedin": "https://www.linkedin.com/company/globex/", "name": "Globex",
+                                                    "website": "https://globex.com"}]})
+        self.cli("sites", self.log, read, "--sources", sources, "--out", self.dir / "leads.json")
+        self.assertEqual(self.company("globex")["stage"], "known")
 
     def test_roles_without_a_sources_page_treats_every_company_as_new(self):
         exp = self.roles_file({"slug": "ana", "roles": [self.role("Acme", "acme")]})

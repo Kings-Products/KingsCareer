@@ -35,14 +35,19 @@ A slug resolved once belongs in the profile's site notes for that company, so th
 
 ```js
 const people = new Map();
+const linesOf = el => el.innerText.split('\n').map(s => s.trim()).filter(Boolean);
+const alone = el => new Set([...el.querySelectorAll('a[href*="/in/"]')].map(x => x.pathname)).size === 1;
 for (const a of document.querySelectorAll('main a[href*="/in/"]')) {
   const slug = decodeURIComponent(a.pathname.match(/\/in\/([^/]+)/)[1]);
-  let card = a;  // climb while the block still holds this one person only
-  while (card.parentElement && new Set([...card.parentElement.querySelectorAll('a[href*="/in/"]')].map(x => x.pathname)).size === 1)
-    card = card.parentElement;
-  const lines = card.innerText.split('\n').map(s => s.trim()).filter(Boolean);
+  let card = a.closest('main li');
+  if (!card || !alone(card)) {  // climb to the block with the degree and the headline, never up to the page itself
+    card = a;
+    while (!(/·\s*\d/.test(card.innerText) && linesOf(card).length > 2) && !card.parentElement.matches('main') && alone(card.parentElement))
+      card = card.parentElement;
+  }
+  const lines = linesOf(card);
   const degree = (card.innerText.match(/·\s*(\d)/) || [])[1];
-  const text = lines.filter(l => !/^(connect|message|follow)|^·|mutual connection/i.test(l));
+  const text = lines.filter(l => !/^(connect|message|follow|following|pending)$|^·|mutual connection/i.test(l));
   if (!people.has(slug) && text.length) people.set(slug, {name: text[0], degree, headline: text[1] || '', slug});
 }
 [...people.values()]

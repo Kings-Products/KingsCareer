@@ -45,6 +45,9 @@ log**), `rules.md` (the exclusion list: companies whose people the user never co
 never recorded). This skill needs `python3` (3.9+) for its log script; without it, stop and say so — the
 dedupe is never done by hand.
 
+`PACE` = the seconds between pages of `rules.md` → Discovery → *Pace of LinkedIn reading* (empty → 45): every
+`linkedin-reader` call gets it, in the three modes, and only one reader runs at a time.
+
 `LOG` = the Discovery log folder; `run stats` shows what earlier rounds left:
 
 ```bash
@@ -82,7 +85,7 @@ starts at §3. The same rule applies: `rules.md` → Discovery must be `yes`.
 ## 3. Experience — every employer
 
 Groups of up to ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, **one reader at a time**, with
-`PACE` = the seconds between pages of `rules.md` → Discovery → *Pace of LinkedIn reading* (empty → 45). Each reader
+`PACE`. Each reader
 records **every** employer of the recruiter (not only the current one), with role, dates and
 whether the role was recruiting. Opens nothing but the experience pages.
 

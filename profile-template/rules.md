@@ -88,7 +88,7 @@ With **Check-the-description terms**:
 | Approve new and changed source scripts | `ask` (default: each one waits for your yes, scheduled runs leave it pending) / `automatic` — scripts an agent writes are tested, approved and run without asking, scheduled runs included. It means code written from web pages runs with your access, with nobody reading it first. It also means that after every pull **every** script in the scripts folder is approved, including the ones pulled from a Notion database someone else can edit: use it only when you are the only one who edits that database |
 | Respect robots.txt (`source-check`, scripts) | `no` (default) / `yes` — `no` or empty: robots.txt is advisory, never a reason to skip a source; `yes`: a path it disallows for `*` is not read and the source is recorded off as `robots` |
 | Recruiters per discovery batch | `20` (default; the skill reads at most this many when the rule above is `yes`) |
-| Pace of LinkedIn reading | `45 seconds between pages, 4 minutes between companies` (default) — used when reading recruiters and company pages, one page at a time. Faster can make LinkedIn sign you out or restrict the account |
+| Pace of LinkedIn reading | `45 seconds between pages, 4 minutes between companies` (default) — for reading recruiters and company pages, one page at a time; the second number is the wait between two companies whose recruiters are searched. A sweep's job search has its own pace. Faster can make LinkedIn sign you out or restrict the account |
 | After each application, find the company's recruiters and hand their employers to `source-discovery` (`job-apply` §4c) | `no` (default) / `yes` — only works when the first rule above is `yes`; empty → `no` |
 
 ## Applications

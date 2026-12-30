@@ -74,15 +74,18 @@ Never click the paperclip: it opens the system's file picker, which nothing here
 
 ```js
 const sl = ms => new Promise(r => setTimeout(r, ms));
-const ed = document.querySelector('.msg-form__contenteditable');
+const EDITOR = '.msg-form__contenteditable';
+const shadow = document.querySelector('#interop-outlet')?.shadowRoot;  // the composer may live in here
+const root = shadow?.querySelector(EDITOR) ? shadow : document;
+const ed = root.querySelector(EDITOR);
 const lines = [ /* rendered template, one entry per line, '' for a blank line */ ];
 ed.focus();
 lines.forEach((l, i) => { if (l) document.execCommand('insertText', false, l);
   if (i < lines.length - 1) document.execCommand('insertParagraph'); });
 await sl(500);
-document.querySelector('button.msg-form__send-button').click();
+root.querySelector('button.msg-form__send-button').click();
 await sl(2500);
-document.querySelector('.msg-s-message-list').innerText.slice(-300);
+root.querySelector('.msg-s-message-list').innerText.slice(-300);
 ```
 
 Keep each JS call short: a long loop over many people exceeds the tool timeout and, in a

@@ -37,7 +37,10 @@ RECRUITER_COLS = ["slug", "name", "headline", "found_on", "read_on", "status"]
 COMPANY_COLS = ["company_id", "name", "website", "industry", "size", "from_recruiters",
                 "first_seen", "stage", "note"]
 SUFFIXES = r"\b(inc|llc|ltd|ltda|s\.?a\.?|sa|gmbh|corp|corporation|co|company|group|grupo|plc|ag|bv|srl|sas)\b\.?"
-ADDRESS = re.compile(r"https?://[^\s)>\]|]+|(?<![\w.])(?:[\w-]+\.)+[a-z]{2,}\b(?:/[^\s)>\]|]*)?", re.I)
+# A URL, a bare host with what follows it (acme.es:443/jobs, acme.es?x=1), or a path of two parts or more (/wday/acme).
+END = r"[^\s()<>\[\]|\"`,]"
+ADDRESS = re.compile(rf"https?://{END}+|(?<![\w.-])(?:[\w-]+\.)+[a-z]{{2,}}\b(?::\d+)?(?:[/?#]{END}*)?"
+                     rf"|(?<![\w/])/[\w.%~{{}}-]+/{END}*", re.I)
 TODAY = datetime.date.today().isoformat()
 
 
