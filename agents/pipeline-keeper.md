@@ -48,7 +48,8 @@ or not (the sweep dedupes against it):
 `Opened | Item | Blocked by | Owner`
 
 **`status`** → find the row by `KEY` in `TABLE` and replace its `Status` (and `Next step`, when
-given). A `Note` given is added after what the cell already holds, a link included; never replace it. A row that doesn't exist → `STATUS: NOT_FOUND`; don't create it.
+given). A `Note` given is added after what the cell already holds, a link included; never replace it. A `LINK` given
+(`opportunities` only) replaces the row's `Link` cell: the caller sends only a link it saw open. A row that doesn't exist → `STATUS: NOT_FOUND`; don't create it.
 
 ## Rules
 

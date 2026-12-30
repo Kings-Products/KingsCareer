@@ -262,7 +262,8 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    its own site, never the aggregator that pointed there. A card is compared by its origin, so a job seen through
    three aggregators is one record. An origin already recorded is never recorded twice: the record gains the new
    link and, when it was closed and the posting answers open again, it is reopened. Two origins with their own ids
-   on one day are two jobs, even with the same text (copies per country still share one record).
+   on one day are two jobs, even with the same text (copies per country still share one record), unless the role
+   has an earlier record: then the second joins the record the first one made.
    **No way to apply, no record.** A posting whose origin nobody could reach (a CAPTCHA, a dead Apply button, a paid
    plan) is listed in the report with the reason. A free account or a login at the origin is not a block: the job is
    recorded as any other, and the user signs in when applying.

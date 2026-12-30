@@ -51,7 +51,7 @@ for folder in (os.path.join(HERE, "..", "..", "job-sweep", "scripts", "notion"),
 import linkedin_pause  # noqa: E402
 from career_profile_path import profile_dir  # noqa: E402
 from link_keys import DEVELOPER, RUNGS, link_key  # noqa: E402
-from origin import only_reposts  # noqa: E402
+from origin import applies_there  # noqa: E402
 
 UA = "Mozilla/5.0 (compatible; kings-career-status-check)"
 # Full sentences about this job: they close a record even when the role's title is still on the page.
@@ -362,23 +362,24 @@ def safe_verdict(record, **options):
 
 
 def spare(record, found, evidence, table, **options):
-    """(verdict, evidence, the link that replaces the page's or None) once the other links of a page whose Link is
-    closed or expired were asked. `table` answers them; an aggregator's proves nothing."""
+    """(verdict, evidence, the link that replaces the page's or None, the links left unconfirmed) once the other links
+    of a page whose Link is closed or expired were asked. `table` answers them; only one that applies_there counts."""
     if found not in ("closed", "expired"):
-        return found, evidence, None
-    unsure = None
+        return found, evidence, None, []
+    unsure, unsure_links = None, []
     try:
         for url in table():
-            if only_reposts(url) or link_key(url) == link_key(record.get("link")):
+            if not applies_there(url, record.get("title") or "") or link_key(url) == link_key(record.get("link")):
                 continue
             state, why = safe_verdict({**record, "link": url, "post": ""}, **options)
             if state == "open":
-                return "open", f"open at another link of the page: {why}", url
+                return "open", f"open at another link of the page: {why}", url, []
             if state == "unverified":
                 unsure = f"another link of the page is unconfirmed: {why}"
+                unsure_links.append(url)
     except Exception as error:
         unsure = "links table not read " + repr(error)[:150]
-    return ("unverified", unsure, None) if unsure else (found, evidence, None)
+    return ("unverified", unsure, None, unsure_links) if unsure else (found, evidence, None, [])
 
 
 def page_verdict(record, table, **options):
@@ -393,8 +394,8 @@ def notion_db():
 
 
 def notion_links(record):
-    """The links table of a Notion record; [] for a markdown row."""
-    if not record.get("notion"):
+    """The links table of a Notion record; [] for a markdown row, whose id is no page id."""
+    if not re.fullmatch(r"[0-9a-f]{32}", str(record.get("id")).replace("-", ""), re.I):
         return []
     from notion_api import api
     from page_links import table_links
@@ -414,7 +415,7 @@ def export_notion():
                    {"page_size": 100, "filter": flt, **({"start_cursor": cursor} if cursor else {})})
         for page in data["results"]:
             props = page["properties"]
-            rows.append({"id": page["id"], "notion": True, "title": db.get(props, "title"), "link": db.get(props, "link"),
+            rows.append({"id": page["id"], "title": db.get(props, "title"), "link": db.get(props, "link"),
                          "post": db.get(props, "post", required=False), "created": db.get(props, "posted_on", required=False),
                          "status": db.option_key(status_key, db.get(props, status_key))})
         if not data.get("has_more"):
@@ -491,9 +492,10 @@ def cmd_check(args):
     write = threading.Lock()
 
     def work(record):
-        found, evidence, link = page_verdict(record, lambda: notion_links(record), phrases=phrases,
-                                             expire_after=args.expire_after)
-        result = {**record, "verdict": found, "evidence": evidence, **({"open_link": link} if link else {})}
+        found, evidence, link, unsure = page_verdict(record, lambda: notion_links(record), phrases=phrases,
+                                                     expire_after=args.expire_after)
+        result = {**record, "verdict": found, "evidence": evidence, **({"open_link": link} if link else {}),
+                  **({"unsure_links": unsure} if unsure else {})}
         line = json.dumps(result, ensure_ascii=False)
         with write, open(args.out, "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -533,8 +535,12 @@ def cmd_apply(args):
     for r in records:
         if not transition(r):
             continue
-        # A verdict written by hand (the browser pass) has only seen the Link.
-        found, _, link = spare(r, r["verdict"], r.get("evidence"), lambda: notion_links(r))
+        found, link = r["verdict"], None
+        # A verdict written by hand (the browser pass) has only seen the Link, unless it says it saw them all.
+        if not (found == "closed" and r.get("links_checked") is True):
+            found, _, link, unsure = spare(r, found, r.get("evidence"), lambda: notion_links(r))
+            if unsure:
+                print(f"kept open {r['id']}: other links unconfirmed: {' '.join(unsure)}")
         r = {**r, "verdict": found, "open_link": link or r.get("open_link")}
         target = transition(r)
         if not target:

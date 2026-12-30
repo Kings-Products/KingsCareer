@@ -47,7 +47,7 @@ HIRING = re.compile(
 BOARDS = re.compile(
     r"(^|\.)(himalayas\.app|mobile\.career|rysein\.com|remoteyeah\.com|remotefirstjobs\.com|remoteok\.(com|io)|jobicy\.com|"
     r"weworkremotely\.com|builtin\.com|mytechjobs\.com\.br|torre\.ai|jobgether\.com|working-?nomads\.com|remotive\.com|"
-    r"arbeitnow\.(com|co\.uk)|4dayweek\.io|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
+    r"arbeitnow\.[a-z.]+|4dayweek\.io|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
     r"ziprecruiter\.com|dice\.com|simplyhired\.com|whatjobs\.com|jobleads\.com|echojobs\.io|dailyremote\.com|"
     r"welcometothejungle\.com|wellfound\.com|cord\.com|getonbrd\.com|justjoin\.it|jobsrmine\.com|quickhire\.me|"
     r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|jobs\.workable\.com|"
@@ -67,13 +67,6 @@ def host(url):
         return urlsplit(url or "").netloc.lower().split(":")[0].removeprefix("www.")
     except ValueError:  # a malformed address in a page
         return ""
-
-
-def only_reposts(url):
-    """The link is a board's copy of someone else's posting, open there long after it closed. A LinkedIn job is not:
-    people apply on it, and it says when it no longer takes applications."""
-    site = host(url)
-    return bool(BOARDS.search(site)) and not (site.endswith("linkedin.com") and "/jobs/" in url)
 
 
 def posting_url(url):
@@ -177,6 +170,15 @@ def owns(title, site):
     company, arrow, _ = title.partition("\u2192")
     words = [w for w in re.findall(r"[a-z0-9]+", company.lower()) if len(w) > 2]
     return bool(arrow and words) and words[0] in re.split(r"[^a-z0-9]+", site)
+
+
+def applies_there(url, title):
+    """Whether this address answering open proves the role is open: a hiring system, a LinkedIn job or the employer's
+    own site. Anything else may be a board's copy, which outlives the posting."""
+    site = host(url)
+    if site == "linkedin.com" or site.endswith(".linkedin.com"):
+        return "/jobs/" in url
+    return not BOARDS.search(site) and (bool(HIRING.search(site)) or owns(title, site))
 
 
 def names_role(title, url, markup):

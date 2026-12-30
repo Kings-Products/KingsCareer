@@ -53,13 +53,15 @@ def links_blocks(table_id):
 
 class SameRoleCase(SweepCase):
     def create(self, items, lines=None, states=None, label="Republished from: ", dry=False, join=False, tables=None,
-               apps=None):
+               apps=None, fail=None):
         """`lines`: page id -> the pages its "Republished from" line mentions; `states`: link -> posting verdict (or
         an exception to raise); `tables`: page id -> the URLs of its links table; `apps`: application id -> status."""
         calls, self.checked = [], []
 
         def api(path, method="GET", body=None):
             self.assertFalse(dry, f"a dry run called {path}")
+            if method == "PATCH" and path == fail:
+                raise RuntimeError("write refused")
             calls.append((method, path, body))
             key = (path.split("/") + [""])[3].split("?")[0]
             if method == "GET" and path.startswith("/v1/blocks/"):
@@ -94,7 +96,7 @@ class SameRoleCase(SweepCase):
             with self.assertRaises(SystemExit) as end:
                 create.main()
         create.LIVE, create.DRY = None, False
-        self.assertEqual(end.exception.code, 0)
+        self.assertEqual(end.exception.code, 1 if fail else 0)
         self.out = out.getvalue()
         return calls
 
@@ -283,6 +285,25 @@ class OtherLinksTest(SameRoleCase):
         self.assertNotIn("Closed", self.patched(calls, "/v1/pages/p1"))
         self.assertFalse(self.pages_made(calls))
 
+    def test_only_an_address_where_one_applies_keeps_a_page_open(self):
+        for link, kept in (("https://unlisted-board.example/jobs/9", False),
+                           ("https://acme.wd1.myworkdayjobs.com/x/job/y_R-9", True),
+                           ("https://careers.acme.com/jobs/9", True),
+                           ("https://www.linkedin.com/jobs/view/4499999999/", True)):
+            with self.subTest(link=link):
+                self.put(a=again(previous="p1"))
+                calls = self.create([old()], states={OLD: "closed"}, tables={"p1": [link]})
+                props = self.patched(calls, "/v1/pages/p1")
+                self.assertEqual(("Closed" in props, link in props), (not kept, kept))
+
+    def test_a_board_is_never_the_employers_own_site(self):
+        self.assertFalse(create.status_check.applies_there("https://talent.com/view?id=9", "Talent Partners → Nurse"))
+
+    def test_a_status_of_the_users_own_takes_the_open_link(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old("Interviewing")], states={OLD: "closed"})
+        self.assertIn(NEW, self.patched(calls, "/v1/pages/p1"))
+
     def test_reopening_gives_the_page_the_open_link(self):
         self.put(a=card(link=NEW, via=[]))
         calls = self.create([old("Closed", copies=create.link_key(NEW))])
@@ -300,12 +321,29 @@ class OtherLinksTest(SameRoleCase):
         self.assertEqual(self.read("a")["created"]["id"], "p1")
 
 
+class SameRunTest(SameRoleCase):
+    def test_a_second_card_of_the_role_joins_the_page_the_first_made(self):
+        self.put(a=again(previous="p1"), b=again(previous="p1", link=NEW + "1", via=[]))
+        calls = self.create([old("Closed")], lines={"new1": ["p1"]})
+        self.assertEqual(len(self.pages_made(calls)), 1)
+        done = self.read("b")["created"]
+        self.assertEqual((done["id"], done["same_role"]), ("new1", True))
+
+
 class JoinWritesTest(SameRoleCase):
     def test_the_properties_go_before_the_links(self):
         self.put(a=again(previous="p1"))
         calls = self.create([old()])
         paths = [c[1] for c in calls if c[0] == "PATCH"]
         self.assertEqual(paths, ["/v1/pages/p1", "/v1/blocks/p1/children"])
+
+    def test_a_failed_table_write_leaves_the_old_link_for_the_rerun(self):
+        self.put(a=again(previous="p1"))
+        calls = self.create([old()], states={OLD: "unverified"}, fail="/v1/blocks/p1/children")
+        self.assertEqual(self.patched(calls, "/v1/pages/p1"), "[]")
+        calls = self.create([old()], states={OLD: "unverified"})
+        self.assertIn(OLD, self.patched(calls, "/v1/blocks/p1/children"))
+        self.assertIn(NEW, self.patched(calls, "/v1/pages/p1"))
 
     def test_the_links_go_to_the_table_under_the_links_heading(self):
         self.put(a=again(previous="p1"))
@@ -363,24 +401,35 @@ class SentApplicationTest(SameRoleCase):
         lines, _ = notion_check.check(lambda source: {"properties": {}}, {"opportunities": OPP_ID}, only=["opportunities"])
         self.assertIn("already-applied check off", "\n".join(lines))
 
+    def test_a_relation_switched_off_on_purpose_is_not_said(self):
+        self.assertIsNone(Db("opportunities", {"opportunities": {"properties": {"application": None}}}).applied_off({}))
+
 
 class StatusCheckTest(ProfileCase):
-    RECORD = {"id": "p1", "notion": True, "title": "Acme → Nurse", "link": OLD, "status": "active"}
+    ID = "33333333-3333-3333-3333-333333333333"
+    RECORD = {"id": ID, "title": "Acme → Nurse", "link": OLD, "status": "active"}
 
     def api(self, path, method="GET", body=None):
         if method == "PATCH":
             self.patches.append((path, json.dumps(body)))
             return {}
         if path.startswith("/v1/blocks/t-"):
+            self.table_reads += 1
             return {"results": [{"table_row": {"cells": [[{"href": MID}]]}}]}
         if path.startswith("/v1/blocks/"):
             return {"results": links_blocks("t-p1")}
         return {"properties": {"Status": select("Active"), "Link": url(OLD)}}
 
-    def run_cli(self, *args):
-        with mock.patch("notion_api.api", self.api), contextlib.redirect_stdout(io.StringIO()), \
-                mock.patch.object(status_check, "verdict", lambda r, **k: ("closed" if r["link"] == OLD else "open", "e")):
+    def run_cli(self, *args, other="open"):
+        out = io.StringIO()
+        with mock.patch("notion_api.api", self.api), contextlib.redirect_stdout(out), \
+                mock.patch.object(status_check, "verdict", lambda r, **k: ("closed" if r["link"] == OLD else other, "e")):
             status_check.main(list(args))
+        return out.getvalue()
+
+    def setUp(self):
+        super().setUp()
+        self.patches, self.table_reads = [], 0
 
     def path(self, name, record=None):
         path = os.path.join(self.tmp, name)
@@ -390,7 +439,6 @@ class StatusCheckTest(ProfileCase):
         return path
 
     def test_check_and_apply_keep_the_page_and_change_its_link(self):
-        self.patches = []
         self.run_cli("check", self.path("pages.json", [self.RECORD]), "--out", self.path("r.jsonl"))
         with open(self.path("r.jsonl")) as f:
             result = json.load(f)
@@ -401,9 +449,23 @@ class StatusCheckTest(ProfileCase):
         self.assertIn(MID, written)
 
     def test_a_closed_verdict_written_by_hand_asks_the_other_links(self):
-        self.patches = []
         self.run_cli("apply", self.path("r.jsonl", [{**self.RECORD, "verdict": "closed", "evidence": "browser 1x"}]), "--yes")
         self.assertNotIn("Closed", json.dumps(self.patches))
+
+    def test_an_unconfirmed_link_is_named_and_keeps_the_page_open(self):
+        self.run_cli("check", self.path("pages.json", [self.RECORD]), "--out", self.path("r.jsonl"), other="unverified")
+        with open(self.path("r.jsonl")) as f:
+            result = json.load(f)
+        self.assertEqual((result["verdict"], result["unsure_links"]), ("unverified", [MID]))
+        closed = self.path("c.jsonl", [{**self.RECORD, "verdict": "closed", "evidence": "browser 1x"}])
+        self.assertIn(MID, self.run_cli("apply", closed, "--yes", other="unverified"))
+        self.assertEqual(self.patches, [])
+
+    def test_links_checked_closes_without_asking_the_table_again(self):
+        line = {**self.RECORD, "verdict": "closed", "evidence": "browser 1x", "links_checked": True}
+        self.run_cli("apply", self.path("r.jsonl", [line]), "--yes", other="unverified")
+        self.assertEqual(self.table_reads, 0)
+        self.assertIn("Closed", json.dumps(self.patches))
 
 
 class KnownLinksTest(ProfileCase):

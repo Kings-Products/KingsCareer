@@ -266,7 +266,7 @@ class Db:
     def applied_off(self, live):
         """The line to print when a data source has no relation the already-applied check can read, else None."""
         name, kind = self.props["application"]
-        if name and ((live.get("properties") or {}).get(name) or {}).get("type") == kind:
+        if name is None or ((live.get("properties") or {}).get(name) or {}).get("type") == kind:
             return None
         return ("already-applied check off: set names.opportunities.properties.application in notion.json to the "
                 "relation from Opportunities to Applications")

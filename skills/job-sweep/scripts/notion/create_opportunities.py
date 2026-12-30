@@ -233,12 +233,15 @@ def same_origin(card, item, joined=False, state=None):
     if DRY:
         return {**done, "links_added": len(rows)}
     reopen = not joined and item["status"] in shut(names) and still_open(card)
-    swap = reopen or (joined and state == "unverified" and still_open(card))
-    props = {}
+    swap = reopen or (joined and state in ("unverified", "closed") and still_open(card))
+    props, kept = {}, 0
     if swap and link_key(card["link"]) != item["lkey"]:
         rows.pop(link_key(card["link"]), None)
         if item["link"] and item["lkey"] not in item["copies"].split():
-            rows[item["lkey"]] = (site(item["link"]), item["link"])
+            # Before the Link is overwritten: a run stopped here would otherwise lose the old one.
+            add_links(item["id"], [(site(item["link"]), item["link"])], names, api)
+            item["copies"] = " ".join([item["copies"], item["lkey"]]).strip()
+            kept = 1
         props.update(names.payload("link", card["link"]))
         item["link"], item["lkey"] = card["link"], link_key(card["link"])
     if joined:
@@ -254,7 +257,7 @@ def same_origin(card, item, joined=False, state=None):
     if reopen:
         set_status(item, "active", names)
         done["reopened"] = True
-    done["links_added"] = len(rows)
+    done["links_added"] = kept + len(rows)
     if rows:
         add_links(item["id"], list(rows.values()), names, api)
         item["copies"] = " ".join([item["copies"], *rows]).strip()
@@ -316,7 +319,7 @@ def open_page(pages):
         if DRY:
             return page, None
         record = {"title": page["title"], "link": page["link"], "post": page["post"]}
-        state, _, url = status_check.page_verdict(record, lambda: table_links(page["id"], api))
+        state, _, url, _ = status_check.page_verdict(record, lambda: table_links(page["id"], api))
         if url:
             set_link(page, url, names)
         if state != "closed" or page["status"] not in ours:
@@ -492,7 +495,7 @@ def main():
                     item, state = open_page(pages)
                     joined = bool(item)
                     # A page that can't be confirmed and a card that can't either wait for the briefer.
-                    if join_only and (not joined or state == "unverified" and not still_open(card)):
+                    if join_only and (not joined or state in ("unverified", "closed") and not still_open(card)):
                         continue
                     if previous_ids(card):
                         card["previous"] = [p["id"] for p in pages]
@@ -519,6 +522,7 @@ def main():
                     # Another card of this run may lead to the same posting: it joins this page.
                     page = {"id": card["created"]["id"], "title": card["title"], "url": card["created"]["url"],
                             "lkey": key, "post": card.get("post") or "", "status": "", "created": day,
+                            "link": card.get("link") or "", "country": ",".join(card_countries(card)),
                             "ckey": company_key(card["title"], card.get("empresa") or ""), "rkey": role_key(card["title"]),
                             "copies": " ".join(link_key(u) for u in card.get("via") or [])}
                     page_by_link.setdefault(key, []).append(page)
