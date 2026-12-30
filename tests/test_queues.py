@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,6 +19,8 @@ CAUGHT_UP = """import pathlib, sys
 folder = pathlib.Path(__file__).parent
 with open(folder / "caught", "a") as f:
     f.write(sys.argv[1] + "\\n")
+state = folder / ".cache/queues/sources.json"
+(folder / "seen").write_text(state.read_text() if state.exists() else "")
 late = folder / "late"
 if late.exists():  # an item that arrives between the request being dropped and the look
     late.rename(folder / "sources" / "late.json")
@@ -61,8 +64,16 @@ class Case(unittest.TestCase):
         return out.getvalue()
 
     def look(self, action, queue="sources", *more):
+        """(new, pending, tried, closed), by the names of the files."""
         found = json.loads(self.run_it(action, queue, *more))
-        return [Path(p).stem for p in found["new"]], [Path(p).stem for p in found["still_waiting"]], found["closed"]
+        return tuple([Path(p).stem for p in found[k]] for k in ("new", "pending", "tried")) + (found["closed"],)
+
+    def done(self, *names):
+        for name in names:
+            (self.folder / "sources" / f"{name}.json").unlink()
+
+    def state(self, queue="sources"):
+        return json.loads((self.folder / f".cache/queues/{queue}.json").read_text())
 
     def live(self, queue="sources"):
         return self.run_it("live", queue).split()[0]
@@ -71,35 +82,50 @@ class Case(unittest.TestCase):
 class Working(Case):
     def test_goes_on_until_the_queue_is_empty(self):
         self.add("a", "b")
-        self.assertEqual(self.look("open"), (["a", "b"], [], False))
-        (self.folder / "sources/a.json").unlink()
+        self.assertEqual(self.look("open"), (["a", "b"], [], [], False))
+        self.done("a")
         self.add("c")
-        self.assertEqual(self.look("more"), (["c"], ["b"], False))
-        self.assertEqual(self.look("more"), ([], ["b", "c"], False))
-        self.assertEqual(self.look("close"), ([], ["b", "c"], True))
+        self.assertEqual(self.look("more"), (["c"], ["b"], [], False))
+        self.done("b", "c")
+        self.assertEqual(self.look("close"), ([], [], [], True))
+
+    def test_never_closes_with_work_not_done(self):
+        self.add("a", "b")
+        self.look("open")
+        self.done("a")
+        self.assertEqual(self.look("close"), ([], ["b"], [], False))
+        self.assertEqual(self.live(), "live")
+
+    def test_a_tried_item_stays_and_does_not_hold_the_run(self):
+        self.add("a")
+        path = json.loads(self.run_it("open", "sources"))["new"][0]
+        self.run_it("tried", "sources", path)
+        self.assertEqual(self.look("close"), ([], [], ["a"], True))
+        self.assertEqual(self.look("open"), (["a"], [], [], False))
+
+    def test_a_tried_item_written_again_is_new(self):
+        self.add("a")
+        self.look("open")
+        self.run_it("tried", "sources", "a.json")
+        os.utime(self.folder / "sources/a.json", (1, 1))
+        self.assertEqual(self.look("close"), (["a"], [], [], False))
+
+    def test_tried_says_what_is_not_in_the_queue(self):
+        self.look("open")
+        self.assertIn("nothing.json", self.run_it("tried", "sources", "nothing.json"))
 
     def test_the_last_look_takes_what_just_arrived_and_the_run_goes_on(self):
         self.look("open")
         self.add("a")
-        self.assertEqual(self.look("close"), (["a"], [], False))
+        self.assertEqual(self.look("close"), (["a"], [], [], False))
         self.assertEqual(self.live(), "live")
-        (self.folder / "sources/a.json").unlink()
-        self.assertEqual(self.look("close"), ([], [], True))
+        self.done("a")
+        self.assertEqual(self.look("close"), ([], [], [], True))
         self.assertEqual(self.live(), "free")
 
-    def test_an_item_that_came_back_is_new_again(self):
-        self.add("a")
-        self.look("open")
-        (self.folder / "sources/a.json").unlink()
-        self.look("more")
-        self.add("a")
-        self.assertEqual(self.look("more"), (["a"], [], False))
-
-    def test_a_new_run_gets_what_the_last_one_left(self):
-        self.add("a")
-        self.look("open")
-        self.look("close")
-        self.assertEqual(self.look("open"), (["a"], [], False))
+    def test_looking_with_no_run_open_is_an_error(self):
+        self.run_it("more", "sources", code=1)
+        self.assertIn("`open` first", self.err.getvalue())
 
     def test_only_leads_are_items(self):
         self.add("a", ".hidden", "progress-2")
@@ -132,10 +158,27 @@ class Live(Case):
         with mock.patch.object(queues.time, "time", return_value=later):
             self.assertEqual(self.live(), "free")
 
-    def test_a_second_run_is_warned(self):
+    def test_a_second_run_is_refused_and_given_nothing(self):
+        self.add("a")
         self.look("open")
-        self.look("open")
-        self.assertIn("never closed", self.err.getvalue())
+        for more in ((), ("--scheduled",)):
+            self.assertEqual(self.run_it("open", "sources", *more, code=3), "")
+        self.assertEqual(self.look("more"), ([], ["a"], [], False))
+        self.assertEqual(self.look("open", "sources", "--take-over"), (["a"], [], [], False))
+
+    def test_a_scheduled_run_goes_on_after_its_own_pause_and_a_conversation_waits(self):
+        self.add("a")
+        self.look("open", "sources", "--scheduled")
+        self.assertEqual(self.look("open", "sources", "--scheduled"), (["a"], [], [], False))
+        self.run_it("open", "sources", code=3)
+
+    def test_the_time_counts_from_the_last_look(self):
+        start = time.time()
+        with mock.patch.object(queues.time, "time", return_value=start - queues.LIVE_HOURS * 3600):
+            self.look("open")
+        self.assertEqual(self.live(), "free")
+        self.look("more")
+        self.assertEqual(self.live(), "live")
 
     def test_a_damaged_state_is_a_free_queue(self):
         (self.folder / ".cache/queues").mkdir(parents=True)
@@ -157,7 +200,8 @@ class Requests(Case):
     def test_the_request_is_dropped_before_the_look_never_after(self):
         self.look("open")
         (self.folder / "late").write_text("{}")
-        self.assertEqual(self.look("close"), (["late"], [], False))
+        self.assertEqual(self.look("close"), (["late"], [], [], False))
+        self.assertFalse(json.loads((self.folder / "seen").read_text())["open"])  # an adder already found it free
 
     def test_a_failed_command_never_stops_the_run(self):
         (self.folder / "broken").touch()
@@ -169,15 +213,69 @@ class Requests(Case):
         self.look("open", "recruiters")
         self.assertEqual(self.caught(), [])
 
+    def test_a_queue_that_cannot_be_read_keeps_its_request(self):
+        self.index(("Application queue command", f"`{sys.executable} command.py`"))
+        (self.folder / "records.json").write_text("[]")
+        self.look("open", "applications")
+        (self.folder / "down").touch()
+        self.run_it("close", "applications", code=1)
+        self.assertEqual(self.caught(), ["job-apply"])  # only the one of `open`
+        self.assertEqual(self.live("applications"), "live")
+        (self.folder / "down").unlink()
+        self.assertTrue(json.loads(self.run_it("close", "applications"))["closed"])
+
+    def end(self):
+        """The finish hook of the source check."""
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            queues.after_sweep.main(["sources"])
+        return out.getvalue()
+
+    def chain(self):
+        self.index(("Job start command", f"`{sys.executable} -c pass {{job}}`"), ("Check new sources after a sweep", "`on`"))
+
+    def test_a_scheduled_run_that_died_with_what_arrived_is_asked_for_again(self):
+        self.chain()
+        self.look("open", "sources", "--scheduled")
+        self.add("a")
+        self.look("more")
+        self.assertIn("started source-check", self.end())
+        self.assertEqual(self.live(), "free")
+
+    def test_a_scheduled_run_that_died_with_its_first_list_is_not(self):
+        self.chain()
+        self.add("a")
+        self.look("open", "sources", "--scheduled")
+        self.assertNotIn("started", self.end())
+        self.assertEqual(self.live(), "free")
+
+    def test_the_end_of_a_job_never_closes_the_run_of_a_conversation(self):
+        self.chain()
+        self.look("open")
+        self.end()
+        self.assertEqual(self.live(), "live")
+
+    def test_ask_goes_through_the_browser_slot(self):
+        self.chain()
+        self.add("a")
+        state = self.folder / ".cache/after-sweep.json"
+        state.parent.mkdir()
+        state.write_text(json.dumps({"job": "apply", "started": time.time(), "apply": False, "sources": False}))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(queues.after_sweep.main(["ask", "--queue", "sources"]), 0)
+            self.assertIn("source-check waits for job-apply", out.getvalue())
+            self.assertEqual(queues.after_sweep.main(["ask", "--queue", "applications"]), 1)
+            self.assertIn("is off", out.getvalue())
+        self.assertTrue(json.loads(state.read_text())["sources"])
+
     def test_the_chain_forgets_what_its_running_job_already_takes(self):
         self.index(("Job start command", "`start {job}`"))
         state = self.folder / ".cache/after-sweep.json"
         state.parent.mkdir()
         state.write_text(json.dumps({"job": "sources", "started": time.time(), "apply": True, "sources": True}))
-        self.look("more")
+        self.look("open")
         self.assertEqual({k: json.loads(state.read_text())[k] for k in ("job", "apply", "sources")},
                          {"job": "sources", "apply": True, "sources": False})
-        self.look("more", "applications")  # not in the slot: its request stays
+        self.look("open", "applications")  # not in the slot: its request stays
         self.assertTrue(json.loads(state.read_text())["apply"])
 
 
@@ -207,6 +305,22 @@ class Command(Case):
     def test_an_answer_that_is_not_a_list_is_an_error(self):
         (self.folder / "records.json").write_text("nothing queued")
         self.run_it("open", "applications", code=1)
+
+    def test_an_id_is_marked_tried(self):
+        self.records("1", "2")
+        self.run_it("open", "applications")
+        self.run_it("tried", "applications", "1")
+        found = json.loads(self.run_it("close", "applications"))
+        self.assertEqual(([r["id"] for r in found["pending"]], [r["id"] for r in found["tried"]]), (["2"], ["1"]))
+
+
+class Console(Case):
+    def test_a_name_the_console_cannot_write_is_still_given(self):
+        self.add("東京")
+        done = subprocess.run([sys.executable, str(ROOT / "lib/queues.py"), "open", "sources"], capture_output=True,
+                              env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("東京", done.stdout.decode("utf-8"))
 
 
 class Map(Case):

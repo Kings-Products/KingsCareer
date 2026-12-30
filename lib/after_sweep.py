@@ -4,6 +4,7 @@
   after_sweep.py sweep --job <name> [--status ok|paused]   a sweep job ended (its finish hook)
   after_sweep.py apply [--status ok|paused]                the application job ended (its finish hook)
   after_sweep.py sources [--status ok|paused]              the source check ended (its finish hook)
+  after_sweep.py ask --queue applications|sources          something was added to a queue nobody is working on
   options: --dry-run · --apply-job, --repair-job, --sources-job <name> (job-apply, source-repair, source-check)
 
 The settings are rows of the profile's index ("What runs after a sweep" in the template), all off without a row.
@@ -53,6 +54,8 @@ SWITCHES = {REPAIR: "Repair the source scripts after a sweep",
             APPLY: "Apply to the roles that fit after a sweep",
             SOURCES: "Check new sources after a sweep"}
 STATE = Path(".cache") / "after-sweep.json"
+QUEUES = Path(".cache") / "queues"  # the state of each queue's run, written by queues.py
+QUEUES_OF = {"apply": ("applications", "recruiters"), "sources": ("sources",)}
 SLOT_HOURS = 12  # a job that never reported its end stops holding the browser slot
 SETTING = {"apply": APPLY, "sources": SOURCES}
 REFUSED = re.compile(r"\bdisabled\b|\bnot started\b", re.I)  # a scheduler may say so and still exit 0
@@ -288,12 +291,41 @@ class Chain:
                     self.state["started"] = time.time()
                 return
             self.expire(ending=kind)
+            if not self.dry_run and self.end_run(kind):
+                self.state[kind] = True  # it died holding work that came while it ran, whose request it had dropped
             if self.state["job"] == kind:
                 self.state["job"] = None
             elif kind == "apply" and self.state["job"] == "sources":
                 self.state["apply"] = True  # an application run that found the source check running stood down
             elif kind == "sources" and self.state["job"] == "apply":
                 self.state["sources"] = True  # and the other way round
+            self.fill()
+
+    def end_run(self, kind):
+        """Close the queues of a scheduled run that ended without closing them. True when it owes a run."""
+        owed = False
+        for name in QUEUES_OF[kind]:
+            path = self.profile.folder / QUEUES / f"{name}.json"
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if state["scheduled"] is not True:
+                    continue  # a conversation's run, still going
+                owed = owed or (name == QUEUES_OF[kind][0] and state["owed"] is True)
+                state.update({"open": False, "owed": False})
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        return owed
+
+    def ask(self, kind):
+        if not self.profile.on(SETTING[kind]):
+            self.fail(f"{self.jobs[kind]} not started: {SWITCHES[SETTING[kind]]} is off")
+            return
+        with self.slot():
+            self.expire()
+            self.state[kind] = True
             self.fill()
 
     def answered(self, kind):
@@ -313,7 +345,8 @@ class Chain:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("event", choices=("sweep", "apply", "sources"), help="which job ended")
+    ap.add_argument("event", choices=("sweep", "apply", "sources", "ask"), help="which job ended, or `ask`")
+    ap.add_argument("--queue", choices=("applications", "sources"), help="what was added to (with `ask`)")
     ap.add_argument("--job", help="the sweep job's name (with `sweep`)")
     ap.add_argument("--status", default="ok", help="ok or paused: how that job ended")
     ap.add_argument("--apply-job", default="job-apply")
@@ -323,6 +356,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.event == "sweep" and not a.job:
         ap.error("sweep needs --job <name>")
+    if a.event == "ask" and not a.queue:
+        ap.error("ask needs --queue applications|sources")
     paused = a.status == "paused"
     if paused:
         # The queues are written as the job ends: the resumed run's own finish goes on from here.
@@ -338,6 +373,8 @@ def main(argv=None):
     try:
         if a.event == "sweep":
             chain.after_sweep(a.job, a.repair_job)
+        elif a.event == "ask":
+            chain.ask("apply" if a.queue == "applications" else "sources")
         else:
             chain.job_ended(a.event, paused)
     except OSError as error:

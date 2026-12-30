@@ -29,12 +29,13 @@ companies the user wants to **approve before applying**), `facts.md`, `answers.m
 The `applications` queue of [`lib/queues.md`](../../lib/queues.md). The run ends when the queue is empty, not when the
 first list is done:
 
-- `python3 -I <plugin>/lib/queues.py open applications` gives what waits (`new`): the records, or the files to claim. Asked in a
-  conversation, `python3 -I <plugin>/lib/queues.py live applications` first: `live` → another run is applying, so add the
-  roles to the queue (`job-sweep` §6), say so and stop.
-- **After each role**, `python3 -I <plugin>/lib/queues.py more applications`: its `new` joins this run, as the role files below.
+- `python3 -I <plugin>/lib/queues.py open applications` gives what waits (`new`): the records, or the files to claim; a
+  scheduled run adds `--scheduled`. Exit 3 → another run is applying: add the roles you were given to the queue
+  (`job-sweep` §6), say so and stop.
+- **After each role**, `python3 -I <plugin>/lib/queues.py more applications`: its `new` joins this run, as the role files below;
+  its `pending` are roles you already have. A record that stays `Queued` after its turn: `queues.py tried applications <id>`.
 - Before the report (§5), after the invitations and the e-mails, `python3 -I <plugin>/lib/queues.py close applications`:
-  `"closed": false` → apply to its `new` and close again; `true` → the report.
+  `"closed": false` → apply to what it gives and close again; `true` → the report.
 - The run can't go on (no browser) → put claimed files back and `python3 -I <plugin>/lib/queues.py stop applications`.
 - A run that goes on with released roles (§2b) doesn't open the queue.
 
@@ -193,7 +194,8 @@ file is clear, and the role ended `sent`. Otherwise skip it without a mention.
 2. Keep their slugs, and **after the last role of the batch** write all of them to one file of the `recruiters` queue
    ([`lib/queues.md`](../../lib/queues.md)), `<Discovery log>/handed/<run>.json` (`{"slugs": [...], "from": "<run>"}`).
    Then `python3 -I <plugin>/lib/queues.py live recruiters`: `free` → start one `source-discovery` run **from its
-   experience stage** (a background subagent); `live` → the one that is running takes them. No other LinkedIn page is opened until it ends.
+   experience stage** (a background subagent); `live` → the one that is running takes them. No **Discovery log** in the index →
+   give the slugs to the run directly. No other LinkedIn page is opened until it ends.
    It reads their employers, dedupes against the log and the sources page, and hands the new companies to
    `source-check`. The run never invites, follows or messages anyone. In a scheduled run, with a
    **Source queue** in the index and **Check new sources after a sweep** `on`, tell it to queue them instead of

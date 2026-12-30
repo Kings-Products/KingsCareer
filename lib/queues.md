@@ -16,20 +16,25 @@ an entry of `QUEUES` in [`queues.py`](queues.py) and a row here: a test compares
 ## Working through a queue
 
 ```
-open ─► work on `new` ─► more ─┬─► something new ─► work on it ─► more
-                               └─► nothing ─► close ─┬─► "closed": false ─► work on `new` ─► close
-                                                     └─► "closed": true ─► report
+open ─► work on a batch ─► more ─┬─► `new` or `pending` ─► work on it ─► more
+                                 └─► nothing left ─► close ─┬─► "closed": false ─► work on it ─► close
+                                                            └─► "closed": true ─► report
 ```
 
 | Command | When |
 |---|---|
-| `open <queue>` | The run starts |
+| `open <queue>` | The run starts. A run its scheduler started adds `--scheduled`. Exit 3 → another run is on the queue and takes what waits: say so and stop |
 | `more <queue>` | After each batch (after each role, in the applications) |
-| `close <queue>` | Nothing is new, before the report. It looks one last time |
+| `tried <queue> <item>...` | An item was worked on and stays in the queue for the next run (it failed, it waits for an approval). Write what changes in its file first |
+| `close <queue>` | Nothing is left, before the report. It looks one last time |
 | `stop <queue>` | The run can't go on: no browser, a site's warning, out of time. What waits stays for the next run |
 | `live <queue>` | Before starting a run in a conversation, and after adding an item |
 
-- `new` is the work. `still_waiting` was tried in this run and stays for the next one: never work on it again now.
+- `new` and `pending` are the work: `new` just arrived, `pending` was already given and has no result yet. `tried` waits
+  for the next run: never work on it again now.
+- An item is settled when it leaves the queue or is marked `tried`. `close` refuses while one is not.
+- `close` failed (exit 1) → run it again before the report; still failing → `stop`, and say it in the report.
+- `--take-over`, in `open`: only when the user says the other run is dead. It frees itself 4 hours after its last look.
 - A job whose name is not the usual one says it with `--job <name>` in `open`, `more` and `close`.
 - The command can't run (denied, no `python3`) → list the queue by hand before each batch and once more before the
   report, and say so in the report.
@@ -37,11 +42,12 @@ open ─► work on `new` ─► more ─┬─► something new ─► work on 
 ## Adding to a queue
 
 1. **Write the item first**, in the shape the flow's skill defines.
-2. Then `live <queue>`: `live` → the run takes it, start nothing. `free` → start its job, or leave it for the next
-   scheduled run when the profile works that way.
+2. Then `live <queue>`: `live` → the run takes it, start nothing. `free` → start its job
+   (`python3 -I <plugin>/lib/after_sweep.py ask --queue applications` or `sources` respects the browser slot), or leave it
+   for the next scheduled run when the profile works that way.
 
 In the other order, an item could arrive after the run's last look with nobody left to work on it. A script that
-adds an item and asks the scheduler to start the job doesn't need `live`: the scheduler knows whether the job runs.
+adds an item and asks the scheduler to start the job doesn't need `live`: a job that finds another run on the queue stops.
 
 ## Lists that are not queues
 

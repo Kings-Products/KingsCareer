@@ -109,7 +109,7 @@ leave them out when your scheduled runs should only store a script and leave it 
     Notion database someone else can edit: use it only when you are the only one who edits that database.
   - **`requirements.py`** (the first step of most skills) only reads the profile and prints what is missing.
   - **`queues.py`** (the start, each batch and the end of a run that works through a queue) reads the queue and writes
-    only its state in the profile's `.cache/`. It also runs two commands your index names: the Application queue
+    only its state and the chain's in the profile's `.cache/`. It also runs two commands your index names: the Application queue
     command (`list`) and the Job caught-up command.
   - **`company_leads.py`** (the last step of a sweep, when the profile checks new sources, and `checked` in a
     queue run) only writes lead files and `checked.tsv` in the Source queue folder. The rule has a `*`, so it also allows another `--queue`.

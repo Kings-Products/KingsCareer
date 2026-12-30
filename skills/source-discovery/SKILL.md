@@ -80,10 +80,11 @@ employers (five people from the same company read the same companies).
 
 **From an application.** `job-apply` §4c leaves the slugs of the recruiters of the batch's companies (found with
 `linkedin-outreach/scripts/find-recruiters.md`) in the `recruiters` queue ([`lib/queues.md`](../../lib/queues.md)): files of
-`<LOG>/handed/`. `python3 -I <plugin>/lib/queues.py open recruiters` gives them; they replace the search above and the batch size,
+`<LOG>/handed/`. **Every run starts with** `python3 -I <plugin>/lib/queues.py open recruiters` (`--scheduled` inside a scheduled
+run; exit 3 → another run is reading: stop). When it gives files, their people replace the search above and the batch size,
 and the run starts at §3. After §4, delete the files whose people were read; `python3 -I <plugin>/lib/queues.py more recruiters` gives
 the ones that arrived, read in this same run. Before the report, `python3 -I <plugin>/lib/queues.py close recruiters`:
-`"closed": false` → read its `new` too. A LinkedIn warning leaves the files where they are: `stop recruiters`, and
+`"closed": false` → read what it gives too. A LinkedIn warning leaves the files where they are: `stop recruiters`, and
 the next run takes them. The same rule applies: `rules.md` → Discovery must be `yes`.
 
 ## 3. Experience — every employer

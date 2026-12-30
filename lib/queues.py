@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """The plugin's queues: what waits in each one, and the one way a run works through it.
 
-  queues.py map [--json]     every queue: what waits, who adds, who works on it, where it lives in this profile
-  queues.py open <queue>     a run starts: everything that waits
-  queues.py more <queue>     what arrived since this run last looked; ask after every batch
-  queues.py close <queue>    the last look, before the report. Something arrived → it is given and the run goes on
-                             (`closed` is false: work on it and close again); nothing → the run is over
-  queues.py stop <queue>     the run can't go on (no browser, a site's warning, out of time): what waits stays for the next
-  queues.py live <queue>     `live since <time>` while a run works on the queue, else `free`
-  option: --job <name>       the scheduled job's name, when it isn't the default of the map
+  queues.py map [--json]             every queue: what waits, who adds, who works on it, where it is in this profile
+  queues.py open <queue>             a run starts: everything that waits. Exit 3 when another run is on the queue
+  queues.py more <queue>             what arrived since the last look; ask after every batch
+  queues.py tried <queue> <item>...  these were worked on and stay in the queue for the next run (a file or an id)
+  queues.py close <queue>            the last look, before the report. The run is over only with `"closed": true`
+  queues.py stop <queue>             the run can't go on (no browser, a site's warning, out of time)
+  queues.py live <queue>             `live since <time>` while a run works on the queue, else `free`
+  options: --scheduled, in `open`, for a run its scheduler started · --take-over, in `open`, when the other run is
+           known to be dead · --job <name>, the scheduled job's name when it isn't the default of the map
 
-`open`, `more` and `close` print `{"new": [...], "still_waiting": [...], "closed": false}`. `new` is the work.
-`still_waiting` was already given to this run and is still in the queue: it was tried and stays for the next run.
-An item that left the queue and came back is new again.
+`open`, `more` and `close` print `{"new", "pending", "tried", "closed"}`. `new` was not given before. `pending` was
+given and is still in the queue: work on it too. An item is settled when it leaves the queue or is marked `tried`;
+`close` refuses while anything is `new` or `pending`. A `tried` file that is written again is new.
 
 **Nothing is lost.** Before each look, the request the scheduler keeps for one more run is dropped (the index's
-**Job caught-up command**, and the one of `after_sweep.py`), because this look answers it. An item is written before its
-run is asked for, so what comes after the look leaves a new request, and the job runs once more. Whoever adds an item adds it first and
-asks `live` after: `live` → the run takes it; `free` → start the job.
+**Job caught-up command**, and the one of `after_sweep.py`), because this look answers it. What comes after leaves a new
+request. Whoever adds an item adds it first and asks `live` after: `live` → the run takes it; `free` → start the job.
+A scheduled run that died with items it took on the way is asked for again by the job's finish hook (`after_sweep.py`).
 
 The state is `.cache/queues/<queue>.json` in the profile. A run that never closed counts as live for 4 hours after its
 last look. queues.md, beside this file, explains the queues. Python 3.9+, standard library only.
@@ -69,23 +70,27 @@ QUEUES = {
 
 
 def items_of(name, profile):
-    """[(key, item)] waiting now. OSError or RuntimeError when the queue can't be read: never an empty list."""
+    """{key: (item, stamp)} waiting now. OSError or RuntimeError when the queue can't be read: never an empty one."""
     queue = QUEUES[name]
     command = profile.command(queue["command_row"].lower()) if "command_row" in queue else None
     if command:
         done = subprocess.run(command + ["list"], cwd=profile.folder, capture_output=True, text=True,
-                              timeout=after_sweep.TIMEOUT)
+                              encoding="utf-8", errors="replace", timeout=after_sweep.TIMEOUT)
         try:
             found = json.loads(done.stdout) if done.returncode == 0 else None
-            return [(str(item["id"]), item) for item in found]
+            return {str(item["id"]): (item, 0) for item in found}
         except (ValueError, KeyError, TypeError) as error:
             raise RuntimeError(f"the {queue['command_row']} did not answer `list` (exit {done.returncode}): "
                                f"{(done.stderr or done.stdout).strip()[-200:]}") from error
     folder = folder_of(name, profile)
     if folder is None:
         raise RuntimeError(f"the profile's index names no {queue['row']}")
-    return [(path.name, str(path)) for path in sorted(folder.glob("*.json"))
-            if not path.name.startswith(".") and not re.fullmatch(r"progress-\d\.json", path.name)]
+    found = {}
+    for path in sorted(folder.glob("*.json")):
+        if not path.name.startswith(".") and not re.fullmatch(r"progress-\d\.json", path.name):
+            with contextlib.suppress(FileNotFoundError):  # taken away since the listing
+                found[path.name] = (str(path), path.stat().st_mtime_ns)
+    return found
 
 
 def folder_of(name, profile):
@@ -109,11 +114,13 @@ def state_of(name, profile):
 
 
 def read_state(path):
+    """`given`: the keys this run has. `tried`: {key: stamp}. `owed`: it took on work it was not started for."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return {"open": data["open"] is True, "looked": float(data["looked"]), "given": list(data["given"])}
+        return {"open": data["open"] is True, "looked": float(data["looked"]), "given": list(data["given"]),
+                "tried": dict(data["tried"]), "scheduled": data["scheduled"] is True, "owed": data["owed"] is True}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"open": False, "looked": 0.0, "given": []}
+        return {"open": False, "looked": 0.0, "given": [], "tried": {}, "scheduled": False, "owed": False}
 
 
 def is_live(state):
@@ -141,13 +148,21 @@ def drop_requests(name, profile, job):
         print(f"queues: the Job caught-up command failed, so {job} may run once more: {error}", file=sys.stderr)
 
 
-def look(name, profile, action, job=None):
+class Busy(Exception):
+    """Another run is working on the queue."""
+
+
+def look(name, profile, action, job=None, scheduled=False, take_over=False):
+    if action != "more":  # a queue that can't be read must not cost its request; after `more` there is another look
+        items_of(name, profile)
     with state_of(name, profile) as state:
         if action == "open":
-            if is_live(state):
-                print(f"queues: an earlier run of {name} never closed (last look {clock(state['looked'])}); "
-                      "this one takes everything that waits", file=sys.stderr)
-            state["given"] = []
+            # Its scheduler runs a job once at a time: a scheduled run that finds another one is that one, resumed.
+            if is_live(state) and not take_over and not (scheduled and state["scheduled"]):
+                raise Busy(f"another run is on {name} (last look {clock(state['looked'])})")
+            state.update({"given": [], "tried": {}, "scheduled": scheduled, "owed": False})
+        elif not state["open"]:
+            raise RuntimeError("no run is open on it: `open` first")
         # Closed before the look: who adds an item from here on finds the queue free and starts the job.
         state["open"] = action != "close"
         state["looked"] = time.time()
@@ -155,18 +170,32 @@ def look(name, profile, action, job=None):
     try:
         waiting = items_of(name, profile)
     except Exception:
-        if action == "open":
-            with state_of(name, profile) as state:
-                state["open"] = False
+        with state_of(name, profile) as state:
+            state.update({"open": action != "open", "owed": True})
         raise
     with state_of(name, profile) as state:
         given = set(state["given"])
-        new = [item for key, item in waiting if key not in given]
-        state["given"] = [key for key, _ in waiting]
-        state["open"] = action != "close" or bool(new)
+        state["tried"] = {k: stamp for k, stamp in state["tried"].items() if k in waiting and waiting[k][1] == stamp}
+        found = {"new": [], "pending": [], "tried": []}
+        for key, (item, _) in waiting.items():
+            kind = "tried" if key in state["tried"] else "pending" if key in given else "new"
+            found[kind].append(item)
+        state["given"] = [key for key in waiting if key not in state["tried"]]
+        left = bool(found["new"] or found["pending"])
+        state["open"] = action != "close" or left
+        state["owed"] = left and (state["owed"] or (action != "open" and bool(found["new"])))
         state["looked"] = time.time()
-        return {"new": new, "still_waiting": [item for key, item in waiting if key in given],
-                "closed": not state["open"]}
+        return dict(found, closed=not state["open"])
+
+
+def mark_tried(name, profile, items):
+    """The items of `items` that are not in the queue."""
+    waiting = items_of(name, profile)
+    keys = [item if item in waiting else Path(item).name for item in items]
+    with state_of(name, profile) as state:
+        state["tried"].update({key: waiting[key][1] for key in keys if key in waiting})
+        state["given"] = [key for key in state["given"] if key not in state["tried"]]
+    return [key for key in keys if key not in waiting]
 
 
 def clock(seconds):
@@ -191,13 +220,20 @@ def table(profile=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("map", "open", "more", "close", "stop", "live"))
+    ap.add_argument("action", choices=("map", "open", "more", "tried", "close", "stop", "live"))
     ap.add_argument("queue", nargs="?", choices=tuple(QUEUES))
+    ap.add_argument("items", nargs="*", help="with `tried`: the files, or the ids of the queue command")
+    ap.add_argument("--scheduled", action="store_true")
+    ap.add_argument("--take-over", action="store_true")
     ap.add_argument("--job")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.action != "map" and not a.queue:
         ap.error(f"{a.action} needs a queue: {', '.join(QUEUES)}")
+    if (a.action == "tried") != bool(a.items):
+        ap.error("`tried` needs the items, and only `tried` takes them")
+    if hasattr(sys.stdout, "reconfigure"):  # a Windows console may not write every company's name
+        sys.stdout.reconfigure(encoding="utf-8")
     if a.action == "map" and a.json:
         print(json.dumps(QUEUES, ensure_ascii=False, indent=1))
         return 0
@@ -222,7 +258,15 @@ def main(argv=None):
         print(f"live since {clock(state['looked'])}" if is_live(state) else "free")
         return 0
     try:
-        print(json.dumps(look(a.queue, profile, a.action, a.job), ensure_ascii=False, indent=1))
+        if a.action == "tried":
+            gone = mark_tried(a.queue, profile, a.items)
+            print("tried" + (f"; not in the queue: {', '.join(gone)}" if gone else ""))
+            return 0
+        found = look(a.queue, profile, a.action, a.job, a.scheduled, a.take_over)
+        print(json.dumps(found, ensure_ascii=False, indent=1))
+    except Busy as busy:
+        print(f"queues: {busy}: it takes what waits. Start nothing", file=sys.stderr)
+        return 3
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(f"queues: {a.queue} can't be read: {error}", file=sys.stderr)
         return 1
