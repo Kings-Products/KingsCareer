@@ -175,7 +175,9 @@ def index_items():
     for page in pages:
         p = page["properties"]
         title, company, link = names.get(p, "title"), names.get(p, "company"), names.get(p, "link")
-        items.append({"id": page["id"], "title": title, "company": company,
+        application = (p.get(names.name("application")) or {}).get("relation") or []
+        items.append({"id": page["id"], "url": page.get("url") or "", "title": title, "company": company,
+                      "application": [r["id"] for r in application],
                       "link": link, "post": names.get(p, "post"), "country": ",".join(names.get(p, "country")),
                       "local": names.get(p, "location"), "status": names.get(p, "status", required=False),
                       "created": local_date(page["created_time"]),

@@ -1,6 +1,6 @@
 ---
 name: sweep-verifier
-description: Reads the sweep's cards that may duplicate a role already in the pipeline and decides each one from the posting's text, not its title — duplicate (delete the card), merge (a country or city copy of a role recorded today), or new (with the earlier page as `previous` when the same role was recorded on an earlier day) — and names the employer on every card it keeps. Writes only the card files. Called by the job-sweep skill after the candidates step, one list of cards per call.
+description: Reads the sweep's cards that may duplicate a role already in the pipeline and decides each one from the posting's text, not its title — duplicate (delete the card), merge (a country or city copy of a role recorded today), or new (with every earlier page of the same role in `previous`) — and names the employer on every card it keeps. Writes only the card files. Called by the job-sweep skill after the candidates step, one list of cards per call.
 tools: Read, Write, Edit, Bash
 model: sonnet
 ---
@@ -29,9 +29,11 @@ of the Opportunities and Applications tables: read the row and open its link for
 3. **The same role, and the candidate's page was created on `RUN_DATE`** (its `created`) — a copy for
    another country or city → `merge`, `merge_into` = that page's id. The create script adds the copy's
    link and country to that page.
-4. **The same role, and the candidate's page is from an earlier day** — open, closed or expired →
-   `new`, with `previous` = that page's id. An earlier page is never reopened or extended: the posting
-   found today is its own record that names the earlier one.
+4. **The same role on pages from earlier days** → `new`, with `previous` = the ids of **every** one of
+   them, open, closed or expired. Read each candidate page to its end, links table included: a role
+   listed as remote can be there as on-site in a city. A different work mode or city alone doesn't make
+   it another role. Check a `previous` already on the card the same way, and take out a page that is
+   another role. The create script decides between joining an open page and recording the role again.
 5. **Copies of one role inside the run** (several cards, same text, a country each) → keep one card and
    put the others in its `copies` (`pais`, `local`, `link`); delete the folded files.
 6. **No candidate is the same role** → `new`.
