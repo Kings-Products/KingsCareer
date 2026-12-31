@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Folds and drops aggregator cards a script can already decide, so the `sweep-verifier` agents only see the rest.
 
-Usage: fold_cards.py <run dir>      (after sweep_candidates.py; only cards with "aggregator": true)
+Usage: fold_cards.py <run dir>                   (after sweep_candidates.py; only cards with "aggregator": true)
+       fold_cards.py <run dir> --after-check     (after each `target_rule.py check`)
 
 An aggregator re-posts one role once per city and per feed, so a run brings dozens of copies of roles the
 Opportunities table already has. Two rules, both on the company key + the role with its place words removed
@@ -17,6 +18,8 @@ Opportunities table already has. Two rules, both on the company key + the role w
 A card that names no company yet is never folded nor matched to a page here: the `sweep-verifier` agent names it and decides.
 A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
 only the copies for other places fold. `same-origin` cards already have their page and are left alone.
+Copies whose description still had to be judged stay apart when their texts differ. `--after-check` folds them once the
+description of each one kept it, when the later steps say the same of both; it looks at no other card and at no page.
 Nothing is deleted: moved cards stay readable.
 """
 import collections
@@ -75,9 +78,18 @@ def one_posting(card, other):
 
 
 def settle(card, other):
-    """A card folded with one already on target is on target too."""
-    if card.get("check_description") and not other.get("check_description"):
+    """A card folded with one whose description was judged and kept is on target too. One without the mark was never judged."""
+    if card.get("check_description") and other.get("check_description") is False:
         card["check_description"] = False
+
+
+# What the steps after the first fold say of a card: copies that differ in one of these are not told by one card.
+LATER = ("verdict", "apply", "to_decide", "merge_into", "previous", "created")
+
+
+def judged(card):
+    """A card its description kept, still to be recorded."""
+    return card.get("check_description") is False and card.get("verdict") in (None, "", "new") and not card.get("created")
 
 
 def move(run, path, folder):
@@ -86,16 +98,17 @@ def move(run, path, folder):
 
 
 def main():
-    run = sys.argv[1]
+    run, after_check = sys.argv[1], "--after-check" in sys.argv[2:]
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
         card = normalize_card(json.load(open(path, encoding="utf-8")))
-        if card.get("aggregator") and card.get("verdict") != "same-origin":
+        if card.get("aggregator") and card.get("verdict") != "same-origin" and (judged(card) or not after_check):
             cards.append((path, card))
 
     groups = collections.defaultdict(list)
     for path, card in cards:
-        groups[key(card) or path].append((path, card))
+        same = key(card) or path
+        groups[(same, json.dumps([card.get(k) or None for k in LATER])) if after_check else same].append((path, card))
     folded = 0
     kept = []
     for items in groups.values():
@@ -112,11 +125,15 @@ def main():
                 seen.add(place)
                 card.setdefault("copies", []).append({"pais": (other.get("pais") or [None])[0],
                                                       "local": other.get("local"), "link": other["link"]})
+            card.setdefault("copies", []).extend(other.get("copies") or [])
             move(run, other_path, "cards-folded")
             folded += 1
         with open(path, "w", encoding="utf-8") as f:
             json.dump(card, f, ensure_ascii=False, indent=1)
         kept.append((path, card))
+    if after_check:
+        print(f"{len(cards)} aggregator cards kept by their description: {folded} folded into copies")
+        return
 
     pages = collections.defaultdict(list)
     for item in index_items():

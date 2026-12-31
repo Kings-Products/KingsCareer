@@ -14,13 +14,13 @@ import refine_cards
 
 
 class FoldCards(ProfileCase):
-    def fold(self, items=(), **cards):
+    def fold(self, items=(), args=(), **cards):
         run = os.path.join(self.tmp, "run-2026-12-24")
         os.makedirs(os.path.join(run, "cards"))
         for name, value in cards.items():
             with open(os.path.join(run, "cards", name + ".json"), "w") as f:
                 json.dump({"aggregator": True, "link": "https://x.test/" + name, "pais": ["Brazil"], **value}, f)
-        with mock.patch.object(fold_cards, "index_items", lambda: list(items)), mock.patch.object(sys, "argv", ["f", run]), \
+        with mock.patch.object(fold_cards, "index_items", lambda: list(items)), mock.patch.object(sys, "argv", ["f", run, *args]), \
                 contextlib.redirect_stdout(io.StringIO()):
             fold_cards.main()
         return sorted(os.listdir(os.path.join(run, "cards")))
@@ -34,6 +34,37 @@ class FoldCards(ProfileCase):
                   b={"title": "Acme → Registered Nurse", "local": "York", "check_description": False, "description": "Intensive care"})
         with open(os.path.join(self.tmp, "run-2026-12-24", "cards", "a.json")) as f:
             self.assertIs(json.load(f)["check_description"], False)
+
+    def test_a_card_nobody_judged_settles_nothing(self):
+        self.fold(a={"title": "Acme → Registered Nurse", "local": "Leeds", "check_description": True, "description": "General ward"},
+                  b={"title": "Acme → Registered Nurse", "local": "York", "description": "Children's ward"})
+        self.assertIs(self.card("a")["check_description"], True)
+
+    def card(self, name):
+        with open(os.path.join(self.tmp, "run-2026-12-24", "cards", name + ".json")) as f:
+            return json.load(f)
+
+    def test_after_the_check_the_copies_of_each_city_fold(self):
+        card = {"title": "Acme → Registered Nurse", "check_description": False, "verdict": "new"}
+        self.assertEqual(self.fold(args=["--after-check"],
+                                   a={**card, "local": "Leeds", "description": "Intensive care in Leeds"},
+                                   b={**card, "local": "York", "description": "Intensive care in York",
+                                      "copies": [{"pais": "Brazil", "local": "Bath", "link": "https://x.test/bath"}]}), ["a.json"])
+        self.assertEqual([c["local"] for c in self.card("a")["copies"]], ["York", "Bath"])
+
+    def test_after_the_check_only_cards_with_the_same_outcome_fold(self):
+        card = {"title": "Acme → Registered Nurse", "check_description": False}
+        others = {"b": {"verdict": "skip"}, "c": {"to_decide": "unsure"}, "d": {"apply": "closed"}, "e": {"previous": "p1"},
+                  "f": {"check_description": True}, "g": {"created": "page"}, "h": {"check_description": None}}
+        self.assertEqual(self.fold(args=["--after-check"], a={**card, "local": "Leeds"},
+                                   **{n: {**card, "local": f"City {n}", **o} for n, o in others.items()}),
+                         [n + ".json" for n in "abcdefgh"])
+
+    def test_after_the_check_no_page_takes_a_card(self):
+        page = {"id": "p", "title": "Acme → Registered Nurse", "ckey": "acme", "local": "", "country": "Brazil",
+                "created": "2026-12-24"}
+        self.assertEqual(self.fold([page], ["--after-check"], a={"title": "Acme → Registered Nurse", "check_description": False}),
+                         ["a.json"])
 
     def test_marked_cards_with_different_texts_do_not_fold(self):
         card = {"title": "Acme → Registered Nurse", "check_description": True}

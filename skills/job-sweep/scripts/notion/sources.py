@@ -187,7 +187,9 @@ def pull(out_path):
     names = schema("sources")
     source = data_source("sources")
     db = api(f"v1/databases/{api(f'v1/data_sources/{source}')['parent']['database_id']}")
-    intro = "".join(t["plain_text"] for t in db.get("description", []))
+    # A title inside the description would end the Search section for whoever reads the mirror: it goes two levels down.
+    intro = re.sub(r"^(#+) ", lambda m: "#" * (len(m.group(1)) + 2) + " ",
+                   "".join(t["plain_text"] for t in db.get("description", [])), flags=re.M)
     pages = rows()
     with concurrent.futures.ThreadPoolExecutor(PULL_WORKERS) as pool:
         bodies = list(pool.map(body_of, pages))
