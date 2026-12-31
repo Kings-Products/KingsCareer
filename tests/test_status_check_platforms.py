@@ -60,5 +60,33 @@ class BoardsThatOnlyList(unittest.TestCase):
         self.assertEqual(verdict(self.INHIRE, table)[0], "unverified")
 
 
+class LookAlikeHosts(unittest.TestCase):
+    """A site whose name only ends in, or contains, a hiring system's name is another site: no API is asked about it."""
+    PATHS = {"greenhouse.io": "/acme/jobs/100001", "lever.co": "/acme/0b1c2d3e-0000-0000-0000-000000000001",
+             "myworkdaysite.com": "/recruiting/acme/Careers/job/Paris/Nurse_R-100", "myworkdayjobs.com": "/Careers/job/Paris/Nurse_R-100",
+             "oraclecloud.com": "/hcmUI/CandidateExperience/en/sites/CX_1/job/100001"}
+
+    def asked(self, host, path):
+        sent = []
+
+        def get(url, *args, **kwargs):
+            sent.append(url)
+            return 0, url, ""
+        status_check.verdict({**REC, "link": f"https://{host}{path}"}, get=get, today=TODAY)
+        return sent
+
+    def test_only_the_site_itself_is_asked_through_its_api(self):
+        for domain, path in self.PATHS.items():
+            with self.subTest(domain):
+                self.assertNotEqual(self.asked("jobs." + domain, path)[0], f"https://jobs.{domain}{path}")
+                for host in ("other" + domain, domain + ".example.org"):
+                    self.assertEqual(set(self.asked(host, path)), {f"https://{host}{path}"})
+
+    def test_a_site_named_like_linkedin_is_read_as_any_page(self):
+        for host in ("notlinkedin.com", "linkedin.com.example.org"):
+            self.assertEqual(self.asked(host, "/jobs/view/100001")[0], f"https://{host}/jobs/view/100001")
+        self.assertEqual(self.asked("www.linkedin.com", "/company/acme"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

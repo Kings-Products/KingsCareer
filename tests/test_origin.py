@@ -131,6 +131,8 @@ class LinkTest(unittest.TestCase):
     def test_posting_url(self):
         for url, want in (("https://jobs.lever.co/a/1/apply?utm_source=x&gh_jid=7", "https://jobs.lever.co/a/1?gh_jid=7"),
                           ("https://job-boards.greenhouse.io/embed/job_app?token=824&for=coin", "https://job-boards.greenhouse.io/coin/jobs/824"),
+                          ("https://Boards.Greenhouse.io/embed/job_app?token=824&for=coin", "https://job-boards.greenhouse.io/coin/jobs/824"),
+                          ("https://othergreenhouse.io/embed/job_app?token=824&for=coin", "https://othergreenhouse.io/embed/job_app?token=824&for=coin"),
                           ("https://acme.com/jobs#ios-developer", "https://acme.com/jobs#ios-developer"),
                           ("https://acme.com/jobs/1#apply", "https://acme.com/jobs/1")):
             self.assertEqual(origin.posting_url(url), want)

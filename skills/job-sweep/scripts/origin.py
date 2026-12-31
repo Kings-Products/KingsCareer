@@ -72,7 +72,7 @@ def host(url):
 def posting_url(url):
     """The posting itself: without the click's tracking and without the form's own step at the end."""
     parts = urlsplit(html.unescape(url))
-    if parts.path == "/embed/job_app" and "greenhouse.io" in parts.netloc:
+    if parts.path == "/embed/job_app" and re.search(r"(^|\.)greenhouse\.io$", host(html.unescape(url))):
         q = dict(parse_qsl(parts.query))
         if q.get("for") and q.get("token"):
             return "https://job-boards.greenhouse.io/%s/jobs/%s" % (q["for"], q["token"])
