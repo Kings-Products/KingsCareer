@@ -592,6 +592,27 @@ class DateShapes(unittest.TestCase):
         self.assertIn('<span>Nurse</span><span class="right">2019 – 2021</span>', document)
         self.assertEqual(cv_build.missing_lines(cv_build.parse(text), "en", document), [])
 
+    def test_a_template_with_upper_case_tags_is_read_the_same(self):
+        blocks = cv_build.parse(SMALL)
+        page = render(SMALL)
+        bold = page.replace("losses by 20%", "los<B>ses</B> by <B>20%</B>")
+        self.assertNotEqual(bold, page)
+        self.assertEqual(cv_build.missing_lines(blocks, "en", bold), [])
+        for tag in ("script", "SCRIPT", "Style"):
+            for end in (tag, tag + " ", tag + "\n data-x"):
+                hidden = page.replace("Cut stock losses by 20%", "") + f"<{tag}>Cut stock losses by 20%.</{end}>"
+                with self.subTest(tag=tag, end=end):
+                    self.assertEqual(len(cv_build.missing_lines(blocks, "en", hidden)), 1)
+
+    def test_the_base_address_goes_where_the_head_starts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "t.html"
+            for start, rest in (("<HTML><HEAD>", "</HEAD><header></header>"), ("<!doctype html><html lang=en>", "<header></header>"),
+                                ("<!DOCTYPE html>", "<title>x</title><header></header>")):
+                path.write_text(f"<!-- <head> --> {start}{rest}{{{{sections}}}}", encoding="utf-8")
+                with self.subTest(start=start):
+                    self.assertTrue(cv_build.read_template(path).strip().startswith(f"{start}<base href="))
+
     def test_a_title_on_the_dates_line_is_the_title(self):
         body = "Recruiter — Example Agency | 2019 – 2021\nResponsible for hiring in three countries\n- Filled 40 roles"
         document, warnings = noisy(entries(body))

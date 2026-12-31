@@ -822,7 +822,13 @@ def read_template(path):
     if Path(path).resolve() != DEFAULT_TEMPLATE.resolve():
         # The HTML is written elsewhere: the template's own files are still looked for next to it.
         base = f'<base href="{html.escape(Path(path).resolve().parent.as_uri())}/">'
-        template = re.sub(r"<head[^>]*>", lambda m: m.group(0) + base, template, count=1)
+        template = re.sub(r"<!--.*?-->\n?", "", template, flags=re.S)  # one may name the tag looked for
+        # A page may leave out <head>, and even <html>: the base then goes where the head would start.
+        for tag in ("<head", "<html", "<!doctype"):
+            place = re.search(tag + r"\b[^>]*>", template, re.I)
+            if place:
+                template = template[:place.end()] + base + template[place.end():]
+                break
     return template
 
 
@@ -831,8 +837,8 @@ def missing_lines(blocks, lang, document):
     def normal(text):
         return " ".join(text.replace("--", " – ").split()).lower()
 
-    body = re.sub(r"(?s)<head\b.*?</head>|<style\b.*?</style>|<script\b.*?</script>", " ", document)
-    body = re.sub(r"<[^>]+>", " ", re.sub(r"</?(?:b|i|a)\b[^>]*>", "", body))
+    body = re.sub(r"(?is)<(head|style|script)\b.*?</\1\b[^>]*>", " ", document)
+    body = re.sub(r"<[^>]+>", " ", re.sub(r"(?i)</?(?:b|i|a)\b[^>]*>", "", body))
     shown, missing = normal(html.unescape(body)), []
     for heading, langs in blocks:
         header, lines = section_kind(heading) == "header", written(langs.get(lang, []))
