@@ -107,6 +107,8 @@ class RoleAndCompanyKeyTest(unittest.TestCase):
     def test_a_company_named_only_with_suffixes_keeps_its_name(self):
         self.assertEqual(company_key("Digital Security Group → Analyst"), "digital security group")
         self.assertEqual(company_key("Accountant", "Tech-Connect"), "tech connect")
+        names = ("The Limited", "The Group", "The Digital Group")
+        self.assertEqual([company_key(name + " → Nurse") for name in names], [name.lower() for name in names])
 
     def test_company_key_falls_back_to_the_card_company(self):
         self.assertEqual(company_key("Senior Dev", "Acme Inc"), "acme")

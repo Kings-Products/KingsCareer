@@ -96,7 +96,8 @@ def company_key(title, empresa=""):
     for noise in ("grupo", "group", "inc", "ltda", "llc", "ltd", "limited", "pvt", "corp", "corporation", "com", "security", "tecnologia", "tech", "connect", "digital"):
         company = re.sub(rf"\b{noise}\b", "", company)
     # \w keeps non-latin letters: stripping them would turn every such name into the same empty key.
-    return re.sub(r"[\W_]+", " ", company).strip() or re.sub(r"[\W_]+", " ", name).strip()
+    company, name = (re.sub(r"[\W_]+", " ", text).strip() for text in (company, name))
+    return name if company in ("", "the") else company
 
 
 LIST = re.compile(r"^(/[a-z]{2}(-[a-z]{2})?)?(/(careers?|jobs?|vagas|carreiras?|vacancies|join-us|open-positions))*/?$", re.I)
