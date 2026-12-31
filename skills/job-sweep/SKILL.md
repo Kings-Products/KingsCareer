@@ -6,10 +6,16 @@ description: 'Sweeps the candidate''s job sources — aggregators, curated lists
 # Job sweep
 
 The **sources** and the **search terms** are the profile's; this skill holds the order and the
-[catalog](sources-catalog.md): the LinkedIn source, which the plugin ships, and how to read a board by platform. Every other source is the user's own. Nothing here is specific to a
-stack: the terms come from the profile.
+[catalog](sources-catalog.md): the LinkedIn source, which the plugin ships, and how to read a board by platform. Every other source is the user's own, some with a ready script in [aggregators/](aggregators/README.md). Nothing here is specific to a
+profession: the terms come from the profile.
 
 ## 1. Load
+
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py job-sweep`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
 
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (target roles, the pipeline format, **Scripted sources** and
@@ -21,12 +27,14 @@ one (with the LinkedIn sources, or empty) and stop. A profile with a **Sources p
 From the sources page take:
 
 - **Search terms** — the words a source's search URL is filled with (`{query}`), and the
-  location terms (`{location}`).
+  location terms (`{location}`). When `rules.md` has **Check-the-description terms**, those words are
+  searched too, or their titles are never read: put them **after** the main terms, in the runner's `--terms` and in
+  the sweepers' `TERMS`. A large board is searched by one term only (the first, or **Terms for large boards**), so
+  there they are found only when named for it.
 - **Target rule** — which titles count as the target role and which to drop even when they
-  mention it: the sources page's target rule, or the one `rules.md` → Targeting holds (a "what to
-  record" or role-focus rule). Neither → ask the user (what roles they want, what to drop: another stack, QA,
-  management…), write the answer on the sources page, then go on. Never sweep with a rule of the
-  plugin's own.
+  mention it: the sources page's target rule, the one `rules.md` → Targeting holds (a "what to
+  record" or role-focus rule) or the index's target roles. When asking for it, ask also what to drop (another
+  specialty, management…) and write the answer on the sources page. Never sweep with a rule of the plugin's own.
 - **Frequency** and each source's **last run** — or an **activation** column (on / off per source):
   when the page has one, it replaces both (see step 2).
 - A row that points to a **catalog method that no longer exists** (a profile made with 1.3.0 lists catalog sources,
@@ -73,6 +81,15 @@ line what will run and what is skipped.
 (rule: [`linkedin-outreach`](../linkedin-outreach/SKILL.md) §0). `paused` → no LinkedIn source runs today, by
 script or agent; list them in the report as *LinkedIn paused* and sweep the rest. A sweeper that reports a LinkedIn
 warning stops its LinkedIn sources, and this skill writes the pause.
+
+**The window (SINCE).** A new run asks for it, with the date of the previous run (8 days ago when there is
+none, unless the run's own instructions say otherwise). Make the run folder first (§5; a scratch folder when the
+profile has no reports folder): `python3 -I scripts/target_rule.py since <run> <date>`, with
+`linkedin` after it in a LinkedIn-only scheduled sweep. What it prints is SINCE for every step. It is the date
+given, except after a change of the targeting or of the search terms: then it goes back the profile's Freshness, so
+open roles of the new search are found, and **every source is due** in this run. The sources read with the user's
+LinkedIn login keep the date given even then: a wide window there is hundreds of pages opened with their account. A resumed run keeps its
+`since.txt` and doesn't ask again.
 
 ## 2a. Links the user left
 
@@ -122,7 +139,9 @@ total and the jobs that match the terms and the window — links already in the 
 counted as known and left out. Optionally `python3 -I scripts/mode_level.py <run>/scripts/script-results.json`
 fills the mode and the level each title or location states, and `python3 -I scripts/target_rule.py filter
 <run>/scripts/script-results.json` drops the titles that are not the profile's target (`rules.md` → Targeting →
-script settings; with none set it drops nothing). With a markdown pipeline the profile's **Known-link command** is
+script settings; with none set it drops nothing). Run that filter whenever **Check-the-description terms** is set:
+it marks those jobs `check_description: true`, and their cards keep the mark and get `"aggregator": true` when the
+source isn't a company board (§4, step 7). With a markdown pipeline the profile's **Known-link command** is
 `scripts/known_links.py`, which answers `KNOWN` / `NEW` per link from `pipeline.md`. Then:
 
 - Those jobs are **cards** for step 4 (company = the source's name for a company board, the posting's
@@ -135,13 +154,22 @@ script settings; with none set it drops nothing). With a markdown pipeline the p
   with `partial` already read part of the source: its read jobs are cards like any other, and the agent
   gets `RESUME: <partial.resume>` — it continues from there and never reads the earlier part again. **Scripts
   are never written or changed during a sweep**: the runner already left it in the repair queue.
+- A failed or `suspect` source marked `plugin_script` reads through a script the plugin ships: it is swept by an
+  agent like the others, is not in the repair queue, and the report says that the plugin needs an update if it
+  goes on failing.
+- A source marked `capped` reached the ceiling of the site's own API (a script of the plugin says so): its jobs are
+  cards, **no agent reads it for that**, and the report names it. A job with no `date` and a `posted` day is dated by
+  `posted`.
 - A source marked `pending-approval` has a new or changed script the user has not approved: the runner did
   **not** run it. It is not broken, so nothing goes to the repair queue; it goes to a sweeper this run, exactly
   like a source without a script, and the report lists it under *Scripts awaiting approval*. Never approve
   one here: only the user does, after `show`.
 - A source marked `incomplete` answered but could not list the whole board (a very large Workday tenant,
   a failed page): its listed jobs are cards, and the source also goes to a sweeper, which searches it by
-  the terms (a Workday board only by the first one, or by **Terms for large boards**).
+  the terms (a Workday board only by the first one, or by **Terms for large boards**). One that carries `resume`
+  (a script of the plugin) was read up to there: the sweeper gets its `incomplete` text, `RESUME: <resume>` and
+  `MISSING: <missing>`, and reads **only the missing part, from there on, never from page 1** (a missing term the resume point no longer
+  holds is read whole).
 - A source marked `paused` is the exception to all of the above: the LinkedIn reader was refused (or the pause
   file holds today's date). It is not broken and not `suspect` (its total of 0 means nothing), so it goes to no
   repair queue and no health file, **and no agent reads it today**, not even for the rest of a run cut short:
@@ -171,9 +199,9 @@ not the row, does the batching — so more sources don't mean more agents. **Bro
 SOURCES:   <the rows of this group, with URL templates already filled>
 TERMS:     <search terms>
 BOARD_TERMS: <the sources page's "Terms for large boards", when filled>
-TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, stack exclusions, eligibility, Freshness in days>
+TARGET:    <target roles + the sources page's target rule + Targeting rules summarized: seniority, specialties to skip, eligibility, Freshness in days; the Target and Check-the-description terms when the latter are set>
 KNOWN:     <the index's Known-link command (answers KNOWN/NEW per link), when the profile has one>
-SINCE:     <date of the previous run, or 8 days ago>
+SINCE:     <the window of step 2>
 REJECTED:  <run>/rejected/<group>.tsv
 ```
 
@@ -210,7 +238,8 @@ or stop: the source or step is reported as `blocked` with the tool and how many 
 goes on with what can still be read. Report, triage and queue are written with whatever was read.
 
 When every sweeper is in, the sources a sweeper **without** the browser couldn't read (a JS-only
-page, empty HTML, a 403 or a check) go to one more browser sweeper **in the same run**, so
+page, empty HTML, a 403 or a check), and every link of `scripts/no-text.tsv` (the postings the scripts got no text for;
+a `check_description` in the last column marks that card), go to one more browser sweeper **in the same run**, so
 today's roles aren't lost; `source-check` then finds a cheaper access for the next run.
 
 ## 4. Merge and dedupe
@@ -218,14 +247,23 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 1. Merge the cards; the same role reached through two sources is one role (keep both sources).
    Copies of one role per country or city (same text, each with its own job id) are also one
    role, with every country and link kept.
-   **One role per posting date.** A role whose record was made on an earlier day (an earlier run), open or
-   closed, is not reopened nor extended: the posting found today is recorded again as its own entry, which
-   names the earlier one as a republication. Only copies found the same day join one record.
+   **A role with an open record is not new.** The same role as a record of an earlier day:
+   - one of its records is open, and not every one of that record's links answers closed → the card joins the oldest
+     such record, which gains its links and countries. No new record, never queued;
+   - every record is closed or expired, or open only on paper (none of its links is open: it is set to closed)
+     → a new record naming all of them, reported as **reopened**;
+   - any of its records, open or closed, has an application that was sent (not one queued, to decide or
+     blocked) → **already applied**, never queued.
+
+   The create script applies it to a Notion pipeline. In a markdown one: an open row → the new link goes into
+   that row's Note, no new row; only closed rows → a new row whose Note says `reopened` and names them; an
+   Applications row of the role → already applied.
    **Same origin, same job.** The origin is the page where a person really applies: the employer's hiring system or
    its own site, never the aggregator that pointed there. A card is compared by its origin, so a job seen through
    three aggregators is one record. An origin already recorded is never recorded twice: the record gains the new
    link and, when it was closed and the posting answers open again, it is reopened. Two origins with their own ids
-   are two jobs, even with the same text (copies per country found the same day still share one record).
+   on one day are two jobs, even with the same text (copies per country still share one record), unless the role
+   has an earlier record: then the second joins the record the first one made.
    **No way to apply, no record.** A posting whose origin nobody could reach (a CAPTCHA, a dead Apply button, a paid
    plan) is listed in the report with the reason. A free account or a login at the origin is not a block: the job is
    recorded as any other, and the user signs in when applying.
@@ -246,14 +284,38 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    recorded.
 4. Apply `rules.md` once more: a card the sweeper marked "for the user" stays that way; anything
    on the exclusion list goes.
-5. **A card that may duplicate a role is decided by its text.** The candidates a script points at go to
+5. **A card that may duplicate a role is decided by its text.** The candidates a script points at (never a card already `verdict: "skip"`) go to
    the [`sweep-verifier`](../../agents/sweep-verifier.md) agent, which reads the texts (never only the
-   titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps.
+   titles) and returns `duplicate`, `merge` or `new`, and names the employer on each card it keeps. With a
+   Notion pipeline, `create_opportunities.py <run> --join` then joins the roles with an open record, so they get no
+   briefing.
 
 6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
    the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
    sites it must not open. What it could not settle, and the briefing of every new card, goes to the
-   [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin.
+   [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin
+   (`CHECK` = `scripts/target_rule.py` for a card with `check_description`).
+
+7. **A title that only the description can decide.** With **Check-the-description terms** in `rules.md` (`mobile`,
+   say, or `nurse`), a title with one of them, no target, other-stack or excluded term and no
+   excluded title word, is not dropped: its card gets `check_description: true`. The text settles it before the card is recorded,
+   after the dedupe and the rejected check:
+   - a target term that is a real requirement → a normal card;
+   - no target term, in a full text read where one applies (or on the LinkedIn job page) → `verdict: "skip"`,
+     `not-target`, filed and moved to `cards-rejected/`;
+   - a target term beside an excluded or other-stack one, an ambiguous term without its companion, a snippet, or a
+     text that may not be the origin's → whoever reads the posting decides; a script alone leaves it to the user;
+   - no text, the browser included → to the user.
+
+   [`scripts/target_rule.py`](scripts/target_rule.py) does it: `script_cards.py` on what it reads,
+   `check <run>` after `pipeline-order.md` step 7 (it reads postings: run it in the background and wait for it to
+   end before the verifiers start), the `posting-briefer` agent on its
+   card, and `check <run> --final` for every card still marked, before recording. After each `check`, in a
+   Notion pipeline, `scripts/notion/fold_cards.py <run> --after-check` joins the copies one role has per city. **A card still marked is never
+   recorded.** A card with `to_decide` is reported under *For you to decide* with that doubt, and queued `To decide`.
+   A title with a check word that `script_cards.py` could not read is in `scripts/no-text.tsv`, marked in its last
+   column: the re-route sweeper marks its card, and one it can't read either keeps an empty `description`. A card
+   with `verdict: "skip"` never goes to a verifier.
 
 **The order of a scripted sweep** — which script or agent runs when, what each leaves on disk, and how a
 stopped run resumes — is in [`pipeline-order.md`](pipeline-order.md), for a Notion pipeline and for a
@@ -271,7 +333,7 @@ database (pull to the markdown page, push, run the scripts). Three ways to use t
   (only the differences; `notion_schema.py` prints the keys). `profile-template/notion.md` explains both.
 - **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts.
 
-What titles count (target terms, other stacks, country aliases) is read from the profile's `rules.md` →
+What titles count (target terms, other specialties, country aliases) is read from the profile's `rules.md` →
 Targeting. Each part is optional on its own: sources in markdown with opportunities in Notion works, and the
 other way round.
 
@@ -281,9 +343,13 @@ other way round.
 Sources read: <read>/<active>   (active sources whose last run is this run's date)
 New and relevant: <n>
   <company> — <role> | <location / eligibility> | <pay> | <posted> | <source> | <link>
-For you to decide: <n>      (one line each, with the doubt: stack mix, eligibility, seniority)
-Already in the pipeline: <n> (names only)
-Discarded: <n> by reason   (US-only, other country, junior, stack, closed)
+For you to decide: <n>      (one line each, with the doubt: mixed specialties, eligibility, seniority)
+Reopened: <n>               (same line as a new one; its records had closed)
+Already in the pipeline: <n> (names only; the cards joined to an open record too)
+Already applied: <n>        (company — role | the application's date and status)
+Discarded: <n> by reason   (US-only, other country, junior, specialty, closed)
+Dropped by their description: <n> (no target term; the sum of script_cards.py, every `check` and the briefers' `not-target`; only with Check-the-description terms)
+Not read back: <name> — say "sweep only <name> since <SINCE>" (only when the search changed)
 Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
@@ -313,12 +379,26 @@ every posting the run read and dropped in the profile's `rejected.md`, with the 
 again ([`pipeline-order.md`](pipeline-order.md), "Rejected postings"). Never in Notion, whatever the pipeline.
 
 **Remember what was found.** In a markdown pipeline, every card reported as new or for the user is
-recorded in the **Opportunities** table (`pipeline-keeper`, `EVENT: opportunity`, status `open`,
+recorded in the **Opportunities** table (never a card still `check_description: true`) (`pipeline-keeper`, `EVENT: opportunity`, status `open`,
 `skipped: <why>` for the discarded ones worth remembering) before the hand-off — that is the sweep's
 memory, and the next run's dedupe. In a `notion` pipeline the record is the opportunity page
 (`opportunity-log`, opportunity-only), as the profile's rules say what to record.
 
+**A look-back that missed a source.** When SINCE went back because the search changed and a source was not read
+(down, blocked, needs login), the report says so: `Not read back: <name> — say "sweep only <name> since <SINCE>"`.
+The run still counts as swept, so no later run goes back that far by itself; that request reads it with the wide
+window.
+
+**Close the window.** After the report, `python3 -I scripts/target_rule.py swept <run>` (`swept <run> linkedin` in a
+LinkedIn-only scheduled sweep), only at the end of a run that went through every source due (one that failed or was
+blocked counts): not after a partial run ("only <name>"), one the user stopped, or one where a LinkedIn pause kept
+sources out. Without it the next run looks back again.
+
 ## 6. Hand off
+
+A role with an application (a card with `applied`, or a markdown Applications row) is never queued: open
+that application only to say its date and status. In doubt whether an application is of the same role → *For you
+to decide* with the reason, never `Queued` nor a run file.
 
 The user picks. Each pick goes to `job-intake` (or straight to `ats-apply` /
 `application-email` when the card already has the channel). Roles to keep only as a record go to

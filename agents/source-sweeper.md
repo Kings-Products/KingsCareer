@@ -14,7 +14,7 @@ caller decides; you report.
 - `TERMS` — search terms and location terms
 - `BOARD_TERMS` (optional) — what a Workday board is searched by; without it, the first of `TERMS`
 - `TARGET` — target roles, the **keep rule** (which titles count as the target role, which to
-  drop even when they mention it) and the targeting rules (seniority, stack exclusions,
+  drop even when they mention it) and the targeting rules (seniority, specialties to skip,
   eligibility). It comes from the profile; never apply a role of your own
 - `KNOWN` (optional) — a command that answers `KNOWN` or `NEW` for each link (the caller's
   pipeline check). Not given → every link is `NEW`; the caller dedupes
@@ -25,10 +25,16 @@ caller decides; you report.
   `closed`. `old` means older than `TARGET`'s Freshness (60 days when it gives none), **never** just before `SINCE`:
   a posting outside `SINCE` only gets no line. A title dropped
   from the list without opening it needs no line
-- `SINCE` — only roles posted or updated after this date matter
+- `SINCE` — only roles posted or updated on this day or after it matter
 - `RESUME` (optional, per source) — `RESUME: <partial.resume>` for a source whose script stopped midway
   after reading part of it. Continue from that point and never read the earlier part again; the roles
   the script already read are cards the caller has. Not given → read the source from the start
+- `MISSING` (optional, with `RESUME`) — the terms a script of the plugin did not read to the end. In its `RESUME`,
+  `queue` holds the searches due at page `page` and `later` those due at the next one (`<country>:<term>` or the term).
+  `RESUME` is a list when two lines of the source were cut: one such point per line (`script` names it). Read only
+  those, from those pages on, never from page 1, and stop a newest-first search at the first posting older than
+  `SINCE`. A term in `MISSING` that no `queue` or `later` holds was refused by the site's API: read it from its first
+  page. Where the source can't be paged from there, say so in the source line instead of starting over
 - `ATS_LIST` (API groups) — the path to `job-sweep/scripts/ats_list.py`, used by the API procedure below
 - `CARDS_DIR`, `CARD_FORMAT` and `FETCH` (optional, together) — when given, you also write one JSON
   file per role kept into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields),
@@ -56,8 +62,9 @@ browser, no WebFetch, no judgement beyond what each step says.
      many sites gets blocked by the permission check, and a blocked group reads nothing.
 2. **Keep the candidates.** From `jobs`, apply `TARGET`'s keep rule to each title, literally:
    keep what it names as the target role, drop what it names to drop (e.g. a title that is
-   another stack only, or a support or management title that merely mentions the target). A title
-   the rule doesn't decide stays.
+   another specialty only). A title
+   the rule doesn't decide stays. When `TARGET` gives check-the-description terms, a title with one of
+   them and no target, other-stack or excluded term or title word stays too, with `check_description: true` on its card.
 3. **Real link, then known links.** An aggregator (a job board that lists other companies'
    openings) gives its own link: find the posting's **ATS link** (Greenhouse, Lever, Ashby,
    Workable, Gupy, InHire, the company's careers page…) in the list's data or in the posting's
@@ -67,7 +74,8 @@ browser, no WebFetch, no judgement beyond what each step says.
 4. **Text** — only when `CARDS_DIR` is given; otherwise skip to step 5. For each `NEW` link run
    `FETCH` (`fetch_posting.py <link>`). Its `text` is the card's
    `description`, literal: the posting's own words, never an aggregator's summary. No text (an
-   error, an empty page) → no card; count it with the reason and the link, so the caller can read
+   error, an empty page) → no card (one exception: a link you were asked to read in the browser because it is
+   `check_description` and can't be read there either still gets its card, marked, with an empty `description`); count it with the reason and the link, so the caller can read
    it another way. A posting whose company is hidden or whose text is a placeholder ("lorem
    ipsum", a paywall teaser) is not a card.
 5. **Date.** The posting's **first publication** date: `posted_at` from the fetched text (when
@@ -83,15 +91,15 @@ browser, no WebFetch, no judgement beyond what each step says.
 
 1. **Read the list** the cheapest way that works: the API or `curl` first, `WebFetch` next, the
    browser last. **Your own tab.** Create it with `tabs_create_mcp` and pass only that `tabId` to every call; never use a tab `tabs_context_mcp` lists — with `createIfEmpty` it hands the same blank tab to every agent that asks, and parallel agents then read each other's pages. (No tab group yet → call `tabs_context_mcp` with `createIfEmpty` once to make one, leave the tab it returns alone, then `tabs_create_mcp`.) Before extracting, check the tab's `location.href` is the page you opened; close only your tab at the end. Logged-in platforms: the browser, reading only. **Pick the logged-in browser first**, before any tab: `list_connected_browsers`, then `select_browser` on the one where the site's signed-in page (for LinkedIn, `/feed/`) opens signed in — the feed or home, not a login, sign-up or authwall page. When the source's notes name the browser profile logged in to the site, take that one first. Several browsers can be connected and only one holds the session: a login page means the wrong browser or a stale tab, not that the user is logged out — try the others. None signed in → the source is `needs login` (which browsers were tried, what each showed); never log in, never swap in another method without saying so in `sources:`. Never trust a caller's note that the site "was logged out earlier": check it yourself, every run. A page that only loads more as it is scrolled (a social feed, a results pane that lazy-loads) is read with real wheel scrolls (`computer` → `scroll`) — scripted scrolling doesn't trigger the load; `computer` also opens a "see more" or a post's menu to copy its link, and nothing else. A link copied that way lands on the clipboard: read it with `pbpaste` right after the click (and resolve a short link with `curl -sL` → `<link rel="canonical">`), so a post whose layout hides its permalink is still carded with it.
-2. **Keep the candidates**: title matches a term, posted/updated after `SINCE` when the source
+2. **Keep the candidates**: title matches a term, posted/updated on or after `SINCE` when the source
    gives a date. **Read the whole list, every page** — see **Pagination** below. The first page
    alone is not a sweep: a source with 150 openings read 20 at a time is 8 requests, not 1.
 3. **Confirm open** for each candidate with the method in the row (ATS API, page status).
    Closed, 404, "no longer accepting" → drop, count it.
-4. **Read the role** (description or API content): location and eligibility, seniority, stack,
+4. **Read the role** (description or API content): location and eligibility, seniority, skills asked,
    pay. A tag that contradicts the text loses to the text.
-5. **Apply `TARGET`** — exclude by the rules; when the text is ambiguous (eligibility not stated,
-   stack mix, level between two), keep it as **for the user**, with the doubt in one line.
+5. **Apply `TARGET`** (its check-the-description terms as in the API procedure's step 2) — exclude by the rules; when the text is ambiguous (eligibility not stated,
+   mixed specialties, level between two), keep it as **for the user**, with the doubt in one line.
 
 ## Pagination
 
@@ -123,7 +131,7 @@ cards:
     pay: <published or "—"> | posted: <YYYY-MM-DD or "—"> | source: <source name>
     link: <ATS/posting URL, not the aggregator's> | status: new-candidate | for-the-user (<doubt>)
     term: <the search term whose results showed it — only for a source read by term, such as a LinkedIn search; every term when several did>
-discarded: <reason> × <n>  (closed, US-only, other country, junior, stack, duplicate)
+discarded: <reason> × <n>  (closed, US-only, other country, junior, specialty, duplicate)
 sources:
   <name>: ok, <pages read>/<total> pages, <n> read | partial (<read>/<total> pages: <why>) | nothing new | down (<error>) | needs login | LinkedIn warning (<what it showed>: stop that site, the caller writes the pause) | access changed (<what>)
 watch: <company> — <why> (hires the target remotely; nothing open today)

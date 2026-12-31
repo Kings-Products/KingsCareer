@@ -40,12 +40,17 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "lib"))
 import linkedin_pause  # noqa: E402
+sys.path.insert(0, HERE)
+from target_rule import any_term  # noqa: E402
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=%s&f_TPR=r%d%s&location=%s&start=%d"
 MODES = {"remote": "&f_WT=2", "hybrid": "&f_WT=3", "on-site": "&f_WT=1", "any": ""}
 MAX_START = 990
-LEVEL_WORDS = {"senior", "junior", "sr", "jr", "lead", "staff", "principal", "mid", "pleno", "the", "and", "for", "of"}
+LEVEL_WORDS = {"senior", "junior", "sr", "jr", "lead", "staff", "principal", "mid", "pleno"}
+# Level words that are also a job's name, when they end the term ("school principal").
+ROLE_LEVEL_WORDS = {"lead", "staff", "principal"}
+STOP_WORDS = {"the", "and", "for", "of"}
 WALL = ("authwall", "uas/login", "checkpoint/challenge")
 
 
@@ -113,18 +118,24 @@ def parse(page, term, remote):
 
 
 def relevance(terms):
-    """A title check built from the terms themselves: any significant word of any term, whole word, any case."""
-    words = {w for t in terms for w in re.findall(r"\w+", t.lower()) if len(w) > 1 and w not in LEVEL_WORDS}
+    """A title check built from the terms themselves: any significant word of any term, whole word, any case.
+    A level word counts only when its term has nothing else, or as the job's name at the end of the term."""
+    words = set()
+    for term in terms:
+        found = [w for w in re.findall(r"\w+", term.lower()) if len(w) > 1 and w not in STOP_WORDS]
+        core = {w for w in found if w not in LEVEL_WORDS}
+        if core and found[-1] in ROLE_LEVEL_WORDS:
+            core.add(found[-1])
+        words.update(core or found)
     if not words:
         return lambda title: True
-    rx = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in sorted(words)) + r")(?!\w)", re.I)
-    return lambda title: bool(rx.search(title or ""))
+    return lambda title: any_term(words, title or "")
 
 
 def window_seconds(since, today=None):
     today = today or datetime.date.today()
     try:
-        days = (today - datetime.date.fromisoformat(since)).days + 1 if since else 1
+        days = (today - datetime.date.fromisoformat(since[:10])).days + 1 if since else 1
     except ValueError:
         days = 1
     return max(1, min(days, 90)) * 86400

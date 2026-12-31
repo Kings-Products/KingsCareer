@@ -96,6 +96,7 @@ class Parsing(Tmp):
         today = datetime.date(2026, 12, 14)
         self.assertEqual(lj.window_seconds("2026-12-14", today), 86400)
         self.assertEqual(lj.window_seconds("2026-12-12", today), 3 * 86400)
+        self.assertEqual(lj.window_seconds("2026-12-12 01:21", today), 3 * 86400)
         self.assertEqual(lj.window_seconds("", today), 86400)
         self.assertEqual(lj.window_seconds("2020-01-01", today), 90 * 86400)
 
@@ -110,11 +111,31 @@ class Relevance(unittest.TestCase):
         self.assertFalse(ok("Database Clerk"))          # whole words only
         self.assertFalse(lj.relevance(["Senior iOS"])("Data Engineer"))
 
+    def test_a_plural_title_is_relevant(self):
+        self.assertTrue(lj.relevance(["nurse"])("Registered Nurses"))
+
     def test_level_words_alone_do_not_make_a_title_relevant(self):
         self.assertFalse(lj.relevance(["Senior Nurse"])("Senior Chef"))
 
+    def test_a_term_of_only_level_words_matches_them(self):
+        self.assertTrue(lj.relevance(["Principal"])("Principal, Oakwood High"))
+        self.assertFalse(lj.relevance(["Principal"])("Barista"))
+        self.assertTrue(lj.relevance(["Team Lead", "Senior"])("Senior Chef"))
+        self.assertFalse(lj.relevance(["Senior"])("Anything"))
+
+    def test_a_level_word_that_ends_the_term_is_the_jobs_name(self):
+        ok = lj.relevance(["School principal"])
+        self.assertTrue(ok("Principal, Oakwood High"))
+        self.assertTrue(ok("School Counselor"))
+        self.assertFalse(lj.relevance(["Principal engineer"])("Principal, Oakwood High"))
+
+    def test_any_significant_word_keeps_a_developers_title(self):
+        ok = lj.relevance(["iOS engineer", "Swift developer"])
+        for title in ("Data Engineer", "Developer Advocate", "Lead iOS", "Swift Instructor"):
+            self.assertTrue(ok(title), title)
+
     def test_no_usable_word_accepts_everything(self):
-        self.assertTrue(lj.relevance(["Senior"])("Anything"))
+        self.assertTrue(lj.relevance(["of"])("Anything"))
 
 
 class Pagination(Tmp):
@@ -302,9 +323,9 @@ class RunnerLine(unittest.TestCase):
         fake = os.path.join(tmp, "fake_reader.py")
         Path(fake).write_text('import json, sys\nprint(json.dumps({"total": 1, "jobs": [{"title": "t", "link": "l", "argv": sys.argv[1:]}]}))\n')
         with mock.patch.object(sr, "LINKEDIN_JOBS", fake):
-            total, jobs, incomplete, paused = sr.run_code("linkedin_jobs location=Spain mode=hybrid\n", tmp, terms="welder,nurse")
+            total, jobs, notes = sr.run_code("linkedin_jobs location=Spain mode=hybrid\n", tmp, terms="welder,nurse")
         self.assertEqual(jobs[0]["argv"], ["--terms", "welder,nurse", "--location=Spain", "--mode", "hybrid"])
-        self.assertIsNone(incomplete)
+        self.assertEqual(notes, {})
 
     def test_an_incomplete_answer_is_passed_on(self):
         tmp = tempfile.mkdtemp()
@@ -312,7 +333,7 @@ class RunnerLine(unittest.TestCase):
         fake = os.path.join(tmp, "fake_reader.py")
         Path(fake).write_text('import json\nprint(json.dumps({"total": 0, "jobs": [], "incomplete": "cut short"}))\n')
         with mock.patch.object(sr, "LINKEDIN_JOBS", fake):
-            self.assertEqual(sr.run_code("linkedin_jobs\n", tmp, terms="x")[2:], ("cut short", None))
+            self.assertEqual(sr.run_code("linkedin_jobs\n", tmp, terms="x")[2], {"incomplete": "cut short"})
 
 
 class NoNamedSourcesBesidesLinkedIn(unittest.TestCase):

@@ -11,16 +11,16 @@
 | Full name (as in documents) | |
 | Name for forms: first / last | ` ` / ` ` — some forms want only one surname; say which |
 | Name you go by in messages | |
-| Headline (one line, what you are) | `Backend Engineer · 7+ years · …` |
+| Headline (one line, what you are) | e.g. `Backend Engineer · 7+ years · …`; or `Intensive Care Nurse · 7+ years · …` |
 | Phone for applications (with country code) | |
 | Email for applications | |
 | LinkedIn | `https://www.linkedin.com/in/…` |
-| GitHub / portfolio | |
+| Portfolio, GitHub or own site (what your field uses) | |
 | Location as written in forms | |
 
 ## Summary (the paragraph that opens an email or a cover letter)
 
-> Two or three sentences: years of experience, focus, the kind of product you've shipped, and one
+> Two or three sentences: years of experience, focus, the kind of work you've delivered, and one
 > differentiator. Written in the first person, in each language you apply in.
 
 **en:**
@@ -31,10 +31,12 @@
 
 One block per role, newest first. Dates as `MM/YYYY`. The "Current" flag is what forms get.
 
+<!-- Current?, e.g. yes for the job you have now, no for the others. -->
+
 | # | Company (as it should appear) | Title | From | To | Current? | Location / mode |
 |---|---|---|---|---|---|---|
-| 1 | | | | | yes | |
-| 2 | | | | | no | |
+| 1 | | | | | | |
+| 2 | | | | | | |
 
 ### Role descriptions
 
@@ -46,9 +48,20 @@ Per role, the description a form or profile may use (the same one that is on you
 
 ## Education
 
+<!-- Degree, e.g. Bachelor's, Master's, a technical diploma. -->
+
 | Degree | Institution | Field | From | To |
 |---|---|---|---|---|
-| Bachelor's | | | | |
+| | | | | |
+
+## Licences and certifications
+
+What your field asks for: a professional registration, a teaching licence, a certificate. Leave the number empty to
+be asked for it when a form requires one.
+
+| Name | Number | Issued by | Region | Issued | Expires |
+|---|---|---|---|---|---|
+| | | | | | |
 
 ## Programs, awards, publications
 
@@ -61,11 +74,8 @@ Things worth a line in a form ("exceptional performance", "notable projects"):
 | Group | Items |
 |---|---|
 | Primary | |
-| Architecture | |
-| Tooling / CI | |
-| Testing | |
-| AI tooling | |
-| Languages spoken | `de: native · en: C1` |
+| (your own groups: tools, methods, equipment, subjects…) | |
+| Languages spoken | e.g. `de: native · en: C1` |
 
 ## Stories (for interviews, screenings and "tell me about…" questions)
 

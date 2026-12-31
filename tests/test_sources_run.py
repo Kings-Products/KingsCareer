@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
     def opts(self, **kw):
         base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", board_terms="", since=None, known=None,
                     workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False, proof="",
-                    approvals=self.approvals, detach=False, ids=[], all=False, id=None)
+                    approvals=self.approvals, detach=False, ids=[], all=False, id=None, url="")
         base.update(kw)
         return argparse.Namespace(**base)
 
@@ -701,6 +701,17 @@ else:
         self.assertEqual((code, "STALLED" in out, "Slow Board" in out), (3, True, True))
         self.assertEqual(self.wait_for(going, at_most=0)[0], 4)
 
+    def test_a_run_that_ends_between_the_two_looks_is_finished(self):
+        path = os.path.join(self.tmp, "out", "run-progress.json")
+        going = {"read": 1, "total": 1, "pid": 1}
+
+        def ends(pid):
+            sr.save_json(path, dict(going, finished=True))
+            return False
+        sr.save_json(path, going)
+        with mock.patch.object(sr, "alive", ends):
+            self.assertEqual(self.call(sr.wait, stalled=1, at_most=1)[0], 0)
+
     def test_a_detached_run_ends_on_its_own(self):
         self.approve_add("a", marker_script(self.marker))
         out = os.path.join(self.tmp, "out")
@@ -724,9 +735,24 @@ else:
         results, out = self.run_all(health=health)
         self.assertNotIn("suspect", results["a"])
         self.assertNotIn("total", results["a"])
-        self.assertIn("1 ok", out)
-        self.assertIn("no total", results["own"]["error"])
+        self.assertIn("2 ok", out)
+        self.assertNotIn("error", results["own"])
         self.assertEqual(sr.load_json(health, {})["a"]["total"], 500)
+
+    def test_an_own_script_that_searched_is_never_suspect_over_an_old_count(self):
+        self.approve_add("own", 'import json\nprint(json.dumps({"total": None, "jobs": []}))\n')
+        health = os.path.join(self.tmp, "health.json")
+        sr.save_json(health, {"own": {"name": "OWN", "total": 500, "ok": "2026-01-01"}})
+        repair = os.path.join(self.tmp, "repair")
+        results, out = self.run_all(health=health, repair=repair)
+        self.assertFalse({"error", "suspect", "total", "unconfirmed"} & set(results["own"]))
+        self.assertIn("1 ok", out)
+        self.assertFalse(os.path.exists(os.path.join(repair, "own.json")))
+
+    def test_an_answer_with_no_total_key_is_still_broken(self):
+        self.approve_add("own", 'print(\'{"jobs": []}\')\n')
+        results, _ = self.run_all()
+        self.assertIn("total", results["own"]["error"])
 
     def test_fronts_split_the_progress_and_count_a_recovered_source_as_read(self):
         with mock.patch.object(sr, "OWN_FRONT", 2):
@@ -829,6 +855,13 @@ else:
         self.assertTrue(match("Swift/iOS dev"))
         self.assertFalse(match("Biosciences"))
         self.assertTrue(sr.term_filter("")("anything"))
+
+    def test_term_filter_matches_plurals_and_either_separator_like_the_targeting(self):
+        match = sr.term_filter("nurse,full stack,rn")
+        for title in ("Registered Nurses", "Nurse", "Full-Stack Lead", "RN - Night"):
+            self.assertTrue(match(title), title)
+        self.assertFalse(match("Nursery Assistant"))
+        self.assertFalse(match("RNs"))  # under 4 letters an "s" makes another word
 
     def test_failure_is_retried_and_resumes_where_it_stopped(self):
         code = ('import json, os, sys\n'
@@ -934,6 +967,316 @@ else:
             f.write("seen https://www.o/1/ already")
         results, _ = self.run_all(known=[known])
         self.assertEqual((results["own"]["jobs"], results["own"]["known"]), ([], 1))
+
+
+def answer(total, jobs=0):
+    listed = [{"title": "iOS Dev", "link": "https://o/%d" % i} for i in range(jobs)]
+    return "print(%r)\n" % json.dumps({"total": total, "jobs": listed})
+
+
+def ago(days):
+    return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+
+
+class BlankReadTests(Base):
+    """An own script that lists no job without saying the board is empty: counted by day, then probed."""
+
+    approve_add = BehaviourTests.approve_add
+
+    def setUp(self):
+        super().setUp()
+        self.health = os.path.join(self.tmp, "health.json")
+        self.repair = os.path.join(self.tmp, "repair")
+        self.queued = os.path.join(self.repair, "own.json")
+        self.seen = os.path.join(self.tmp, "seen")
+
+    def script(self, total=None, probe="1", listing="0"):
+        """A search that lists `listing` jobs for the run's terms and does `probe` for the probe's."""
+        return ("import json, os\nterms, since = os.environ['KINGS_TERMS'], os.environ.get('KINGS_SINCE', '')\n"
+                "open(%r, 'a').write(terms + '|' + since + '\\n')\n"
+                "n = %s if terms.startswith('manager') else %s\n"
+                "print(json.dumps({'total': %r, 'jobs': [{'title': 'ios', 'link': 'https://o/%%d' %% i} "
+                "for i in range(n)]}))\n" % (self.seen, probe, listing, total))
+
+    def before(self, **entry):
+        """The health entry an earlier day left: by default two days with no job."""
+        entry = dict({"blank": 2, "blank_on": ago(1)}, **entry)
+        sr.save_json(self.health, {"own": entry})
+
+    def read(self, **kw):
+        results, out = self.run_all(health=self.health, repair=self.repair, **kw)
+        return results["own"], out
+
+    def probes(self):
+        if not os.path.exists(self.seen):
+            return []
+        with open(self.seen) as f:
+            return [line for line in f.read().splitlines() if line.startswith("manager")]
+
+    def kept(self):
+        return sr.load_json(self.health, {})["own"]
+
+    def test_runs_of_the_same_day_count_once(self):
+        self.approve_add("own", self.script())
+        for _ in range(4):
+            result, out = self.read()
+        self.assertEqual((self.kept()["blank"], self.probes()), (1, []))
+        self.assertNotIn("ok", self.kept())
+        self.assertIn("1 scripts listed no job (checked with broad terms after 3 days in a row)", out)
+        with open(os.path.join(self.tmp, "out", "empty.tsv")) as f:
+            self.assertEqual(f.read(), "")
+
+    def test_a_quiet_field_passes_the_probe_and_is_left_alone_for_a_week(self):
+        for total in (None, 5000):
+            with self.subTest(total=total):
+                self.before()
+                open(self.seen, "w").close()
+                self.approve_add("own", self.script(total))
+                result, _ = self.read()
+                self.assertEqual((result["jobs"], "suspect" in result), ([], False))
+                self.assertEqual(self.probes(), [sr.PROBE_TERMS + ",ios|" + ago(30)])
+                self.assertEqual((self.kept()["passed_on"], self.kept()["ok"]), (ago(0), ago(0)))
+                self.assertNotIn("blank", self.kept())
+                self.before(passed_on=ago(6), ok=ago(6))
+                self.read()
+                self.assertEqual((len(self.probes()), self.kept()["ok"]), (1, ago(6)))
+                self.before(passed_on=ago(7))
+                self.read()
+                self.assertEqual(len(self.probes()), 2)
+
+    def test_suspect_only_after_empty_probes_on_two_days(self):
+        self.approve_add("own", self.script(probe="0"))
+        self.before()
+        for _ in range(2):
+            result, _ = self.read()
+        self.assertEqual(("suspect" in result, self.kept()["failed"]), (False, 1))
+        self.assertFalse(os.path.exists(self.queued))
+        self.before(failed=1, failed_on=ago(1))
+        result, _ = self.read()
+        self.assertIn("probes on 2 days", result["suspect"])
+        self.assertEqual(sr.load_json(self.queued, {})["kind"], "suspect")
+
+    def test_a_probe_that_fails_or_is_refused_concludes_nothing(self):
+        slow = "# timeout: 1\nimport os, time\nif os.environ['KINGS_TERMS'].startswith('manager'): time.sleep(5)\n"
+        refused = ("import os\nif os.environ['KINGS_TERMS'].startswith('manager'):\n"
+                   "    print('{\"error\": \"HTTP 429\"}')\n    raise SystemExit(1)\n")
+        for first in (slow, refused):
+            with self.subTest(first=first):
+                self.approve_add("own", first + "print('{\"total\": null, \"jobs\": []}')\n".replace("null", "7"))
+                self.before(failed=1, failed_on=ago(1))
+                result, _ = self.read()
+                self.assertFalse({"suspect", "error"} & set(result))
+                self.assertEqual((result["probe"], self.kept()["failed"], self.kept()["blank"]), ("unknown", 1, 3))
+
+    def test_jobs_saved_as_progress_count_as_listed(self):
+        self.approve_add("own", "import json, os\nif os.environ['KINGS_TERMS'].startswith('manager'):\n"
+                                "    open(os.environ['KINGS_PROGRESS'], 'a').write(json.dumps("
+                                "{'jobs': [{'title': 'a', 'link': 'https://o/1'}]}) + '\\n')\n"
+                                "    raise SystemExit(1)\nprint(json.dumps({'total': 7, 'jobs': []}))\n")
+        self.before()
+        result, _ = self.read()
+        self.assertEqual((result["probe"], result["jobs"], "blank" in self.kept()), ("listed", [], False))
+
+    def test_the_probe_decides_at_once_whether_a_queued_repair_leaves(self):
+        for probe, stays in (("0", True), ("2", False)):
+            with self.subTest(probe=probe):
+                sr.save_json(self.health, {"own": {"passed_on": ago(1)}})
+                sr.save_json(self.queued, {"id": "own", "attempts": 1})
+                self.approve_add("own", self.script(probe=probe))
+                self.read()
+                self.assertEqual(os.path.exists(self.queued), stays)
+
+    def test_at_most_the_cap_is_probed_longest_empty_first(self):
+        health = {}
+        for i in range(4):
+            self.approve_add("own%d" % i, self.script(probe="0"))
+            health["own%d" % i] = {"blank": 2 + i, "blank_on": ago(1)}
+        health["own0"].update(failed=2, failed_on=ago(1))  # already suspect, whether it has a turn or not
+        sr.save_json(self.health, health)
+        with mock.patch.object(sr, "MAX_PROBES", 2):
+            results, _ = self.run_all(health=self.health)
+        self.assertEqual(sorted(i for i, r in results.items() if "probe" in r), ["own2", "own3"])
+        self.assertEqual(sorted(i for i, r in results.items() if "suspect" in r), ["own0"])
+
+    def test_queued_repairs_then_the_longest_unprobed_take_the_probes(self):
+        for i in range(4):
+            self.approve_add("own%d" % i, self.script(probe="int('x')"))
+        days = {"blank_on": ago(1)}
+        sr.save_json(self.health, {"own0": dict(days, blank=9, probed_on=ago(1)),
+                                   "own1": dict(days, blank=3, probed_on=ago(5)), "own2": dict(days, blank=3),
+                                   "own3": dict(days, blank=1, probed_on=ago(0))})
+        sr.save_json(os.path.join(self.repair, "own3.json"), {"id": "own3"})
+        with mock.patch.object(sr, "MAX_PROBES", 2):
+            results, _ = self.run_all(health=self.health, repair=self.repair)
+            self.assertEqual(sorted(i for i, r in results.items() if "probe" in r), ["own2", "own3"])
+            self.assertEqual(sr.load_json(self.health, {})["own2"]["probed_on"], ago(0))
+            results, _ = self.run_all(health=self.health, repair=self.repair)
+        self.assertEqual(sorted(i for i, r in results.items() if "probe" in r), ["own1", "own3"])
+
+    def test_accepting_a_smaller_count_sticks(self):
+        self.approve_add("own", self.script(total=100, probe="0"))
+        sr.save_json(self.health, {"own": {"total": 500}})
+        self.assertIn("suspect", self.read()[0])
+        self.assertEqual(self.kept()["total"], 500)
+        self.read(accept=True, only=["own"])
+        self.assertEqual(self.kept()["total"], 100)
+        self.assertNotIn("suspect", self.read()[0])
+
+    def test_a_drop_in_the_count_is_flagged_while_no_job_is_ever_listed(self):
+        self.approve_add("own", self.script(total=1000))
+        self.read()
+        self.assertEqual(self.kept()["total"], 1000)
+        self.assertNotIn("ok", self.kept())
+        self.approve_add("own", self.script(total=100))
+        self.assertIn("100 openings, 1000", self.read()[0]["suspect"])
+
+    def test_accept_holds_for_the_proof_days(self):
+        self.approve_add("own", self.script(probe="0"))
+        self.before(failed=2, failed_on=ago(1))
+        sr.save_json(self.queued, {"id": "own"})
+        result, _ = self.read(accept=True, only=["own"])
+        self.assertEqual(("suspect" in result, self.probes(), self.kept()["accepted_on"]), (False, [], ago(0)))
+        self.assertFalse(os.path.exists(self.queued))
+        self.before(accepted_on=ago(sr.PROOF_DAYS - 1))
+        result, _ = self.read()
+        self.assertEqual(("suspect" in result, self.probes()), (False, []))
+        self.before(accepted_on=ago(sr.PROOF_DAYS))
+        self.read()
+        self.assertEqual(len(self.probes()), 1)
+
+    def test_a_listed_job_starts_the_count_again(self):
+        self.approve_add("own", self.script(listing="1"))
+        self.before(total=500, failed=1)
+        self.read()
+        self.assertEqual((self.probes(), self.kept()["total"], self.kept()["ok"]), ([], 500, ago(0)))
+        self.assertFalse({"blank", "failed"} & set(self.kept()))
+
+    def test_the_plugins_readers_are_never_counted_or_probed(self):
+        with open(sr.ATS_LIST, "w") as f:
+            f.write('import os, sys\nopen(os.environ["FAKE_ARGV_LOG"], "a").write("x")\n'
+                    'print(\'{"total": %s, "jobs": []}\' % ("null" if "workday" in sys.argv[1] else 200))\n')
+        self.add("ats", "ats_list https://jobs.lever.co/a\n")
+        self.add("wd", "ats_list https://a.wd1.myworkdayjobs.com/x\n")
+        sr.save_json(self.health, {i: {"name": i, "total": 200, "ok": ago(9), "blank": 9} for i in ("ats", "wd")})
+        sr.save_json(os.path.join(self.repair, "wd.json"), {"id": "wd"})
+        results, out = self.run_all(health=self.health, repair=self.repair)
+        with open(self.argv_log) as f:
+            self.assertEqual(f.read(), "xx")
+        self.assertFalse([r for r in results.values() if {"suspect", "probe", "blank_runs"} & set(r)])
+        self.assertNotIn("listed no job", out)
+        health = sr.load_json(self.health, {})
+        self.assertEqual((health["ats"]["ok"], health["wd"]["ok"]), (ago(0), ago(9)))
+        self.assertFalse(os.path.exists(os.path.join(self.repair, "wd.json")))
+
+    def test_a_script_that_says_error_is_not_probed(self):
+        self.approve_add("own", "print('{\"error\": \"404\"}')\n")
+        self.before()
+        result, _ = self.read()
+        self.assertIn("404", result["error"])
+        self.assertNotIn("probe", result)
+
+    def test_check_warns_about_a_searched_script_with_no_job(self):
+        path = os.path.join(self.tmp, "new.py")
+        for total, jobs, warned in ((None, 0, True), (7, 0, True), (0, 0, False), (None, 1, False)):
+            with open(path, "w") as f:
+                f.write(answer(total, jobs))
+            with self.subTest(total=total, jobs=jobs):
+                self.assertEqual("no job listed" in self.call(sr.check, file=path)[1], warned)
+
+
+FIXED = 'import json\nQ = "?q=welder"\nprint(json.dumps({"total": None, "jobs": []}))\n'
+WARNING = "NOT GENERIC line 2: fixed filter q: welder"
+
+
+class NotGenericTests(Base):
+    """A script that holds a term: said by check, set, approve, pending and lint; refused only when the switch is on."""
+
+    def refusing(self):
+        return mock.patch.object(sr, "REFUSE_NOT_GENERIC", True)
+
+    def script_file(self, code=FIXED):
+        path = os.path.join(self.tmp, "new.py")
+        with open(path, "w") as f:
+            f.write(code)
+        return path
+
+    def set_opts(self, **kw):
+        return dict(dict(id="s", file=self.script_file(), name=None, url=None, type=None, category=None, off=False), **kw)
+
+    def approved(self):
+        return sorted(sr.load_approvals(self.approvals))
+
+    def test_today_it_only_warns(self):
+        code, out, _ = self.call(sr.check, file=self.script_file())
+        self.assertEqual((code, WARNING in out, "total: not counted" in out), (0, True, True))
+        code, out, _ = self.call(sr.set_script, **self.set_opts())
+        self.assertEqual((code, "s: " + WARNING in out), (0, True))
+        code, out, err = self.call(sr.pending)
+        self.assertEqual((code, out, "s: " + WARNING in err), (0, "s\ts\tnew\n", True))
+        code, out, _ = self.call(sr.approve, all=True)
+        self.assertEqual((code, "s: " + WARNING in out, self.approved()), (0, True, ["s"]))
+
+    def test_when_it_refuses(self):
+        with self.refusing():
+            self.assertEqual(self.call(sr.check, file=self.script_file())[0], 1)
+            code, out, _ = self.call(sr.set_script, **self.set_opts())
+            self.assertEqual((code, os.path.exists(os.path.join(self.scripts, "s.txt"))), (1, False))
+            self.add("bad", FIXED)
+            self.add("good", "print(1)\n")
+            out, err = self.call(sr.pending)[1:]
+            self.assertIn("bad: " + WARNING, err)
+            self.assertIn("bad\tBAD\tnot generic", out)
+            self.assertIn("good\tGOOD\tnew", out)
+            for kw in ({"all": True}, {"ids": ["bad"]}):
+                code, out, err = self.call(sr.approve, **kw)
+                self.assertIn("bad: not approved", err)
+                self.assertEqual((code, self.approved()), (1, ["good"]))
+            out = self.run_all()[1]
+            self.assertIn("BAD — script new, not run (an agent reads the source); it can't be approved until fixed, "
+                          + WARNING, out)
+
+    def test_check_reads_the_url_it_is_given(self):
+        clean = self.script_file("print('{\"total\": null, \"jobs\": [{\"title\": \"a\", \"link\": \"l\"}]}')\n"
+                                 .replace("null", "1"))
+        with self.refusing():
+            code, out, _ = self.call(sr.check, file=clean, url="https://a.example/jobs?q=welder")
+        self.assertEqual((code, "NOT GENERIC source URL" in out), (1, True))
+
+    def test_lint_says_it_got_no_terms_and_survives_what_it_cannot_read(self):
+        with open(os.path.join(self.scripts, "latin.txt"), "wb") as f:
+            f.write(b"# caf\xe9\n")
+        self.add("bad", FIXED)
+        code, out, _ = self.call(sr.lint, terms="")
+        self.assertEqual(code, 1)
+        self.assertIn("NOTE: no --terms given", out)
+        self.assertIn("latin (latin): not read", out)
+        self.assertIn("1 scripts read, 1 not generic, 1 not read", out)
+        self.assertNotIn("NOTE: no --terms", self.call(sr.lint, terms="welder")[1])
+        code, _, err = self.call(sr.lint, terms="x", scripts=os.path.join(self.tmp, "nowhere"))
+        self.assertEqual((code, "no scripts folder" in err), (2, True))
+
+    def test_the_source_url_of_the_index_is_read_too(self):
+        self.add("a", "print(1)\n", url="https://a.example/jobs?q=welder")
+        self.assertIn("a: NOT GENERIC source URL", self.call(sr.pending)[2])
+
+    def test_lint_reads_the_folder_runs_nothing_and_exits_1(self):
+        self.add("bad", "open(%r, 'w')\n" % self.marker + FIXED, active=False)
+        self.add("good", "print(1)\n")
+        self.add("li", "linkedin_jobs location=Spain\n")
+        self.add("ats", "ats_list https://a.example/jobs?q=welder\n")
+        code, out, _ = self.call(sr.lint, terms="")
+        self.assertEqual(code, 1)
+        self.assertIn("bad (BAD): NOT GENERIC line 3", out)
+        self.assertIn("4 scripts read, 1 not generic", out)
+        self.assertFalse(os.path.exists(self.marker))
+        os.remove(os.path.join(self.scripts, "bad.txt"))
+        self.assertEqual(self.call(sr.lint, terms="")[0], 0)
+
+    def test_the_command_line_takes_the_terms(self):
+        self.add("a", 'U = "https://a.example/jobs/welder"\n')
+        run = subprocess.run([sys.executable, "-I", RUNNER, "lint", "--scripts", self.scripts, "--terms", "welder"],
+                             capture_output=True, text=True)
+        self.assertEqual((run.returncode, "term in the path" in run.stdout), (1, True))
 
 
 if __name__ == "__main__":

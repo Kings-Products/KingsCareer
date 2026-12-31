@@ -30,14 +30,14 @@ import urllib.request
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from link_keys import is_list, is_tracking, link_key, role_key  # noqa: E402
+from link_keys import DEVELOPER, RUNGS, is_list, is_tracking, link_key, role_key  # noqa: E402
 
 MAX_HOPS = 6
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
 # Hiring systems: a posting there is where the application happens.
 HIRING = re.compile(
-    r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|workable\.com|"
-    r"bamboohr\.com|breezy\.hr|icims\.com|gupy\.io|teamtailor\.com|recruitee\.com|personio\.(com|de)|jobvite\.com|"
+    r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|(?<!^jobs\.)workable\.com|"
+    r"bamboohr\.com|jobs\.nhs\.uk|vagas\.solides\.com\.br|breezy\.hr|icims\.com|gupy\.io|teamtailor\.com|recruitee\.com|personio\.(com|de)|jobvite\.com|"
     r"applytojob\.com|rippling\.com|kula\.ai|inhire\.app|oraclecloud\.com|successfactors\.(com|eu)|taleo\.net|"
     r"workforcenow\.adp\.com|careers-page\.com|zohorecruit\.(com|eu|in)|comeet\.com|homerun\.co|hibob\.com|keka\.com|"
     r"careerplug\.com|pinpointhq\.com|dover\.com|gem\.com|polymer\.co|freshteam\.com|csod\.com|eightfold\.ai|quickin\.io|"
@@ -47,17 +47,18 @@ HIRING = re.compile(
 BOARDS = re.compile(
     r"(^|\.)(himalayas\.app|mobile\.career|rysein\.com|remoteyeah\.com|remotefirstjobs\.com|remoteok\.(com|io)|jobicy\.com|"
     r"weworkremotely\.com|builtin\.com|mytechjobs\.com\.br|torre\.ai|jobgether\.com|working-?nomads\.com|remotive\.com|"
-    r"arbeitnow\.com|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
+    r"arbeitnow\.[a-z.]+|4dayweek\.io|adzuna\.[a-z.]+|jooble\.org|glassdoor\.[a-z.]+|indeed\.com|linkedin\.com|bebee\.com|talent\.com|"
     r"ziprecruiter\.com|dice\.com|simplyhired\.com|whatjobs\.com|jobleads\.com|echojobs\.io|dailyremote\.com|"
     r"welcometothejungle\.com|wellfound\.com|cord\.com|getonbrd\.com|justjoin\.it|jobsrmine\.com|quickhire\.me|"
-    r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|lnkd\.in)$")
+    r"joinhandshake\.com|internships\.com|remotejobs\.org|flexa\.careers|employmenthero\.com|jobs\.workable\.com|"
+    r"mcp\.solides\.com\.br|jobtechdev\.se|arbetsformedlingen\.se|neobankbeat\.com|lnkd\.in)$|^europa\.eu$")
 APPLY = re.compile(r"\bappl(y|ication)\b|candidat|inscrev|quero me|bewerb|postul|solicit|aplicar|sollicit|company site|employer site", re.I)
 NOT_APPLY = re.compile(r"auto-?apply|how to apply|sign ?in|log ?in|entrar|terms|privacy|save|share|alert", re.I)
 FORM = re.compile(r"jobapply|JobApplication", re.I)
 EMBED = re.compile(r"[?&](gh_jid|ashby_jid)=")  # a hiring system embedded in the employer's own page
 NO_JOB = re.compile(r"^(:~:|app(ly|lication)|content|main|top|form|utm_|/?$)", re.I)
 SOCIAL = re.compile(r"(^|\.)(facebook|twitter|x|instagram|youtube|tiktok|t|wa|whatsapp|pinterest|reddit|telegram)\.(com|me|co)$")
-NOISE = {"senior", "sr", "junior", "jr", "mid", "lead", "staff", "principal", "engineer", "developer", "software", "remote", "the",
+NOISE = {"senior", "sr", "junior", "jr", "mid", "engineer", "developer", "software", "remote", "the",
          "and", "for", "de", "ii", "iii"}
 
 
@@ -71,13 +72,15 @@ def host(url):
 def posting_url(url):
     """The posting itself: without the click's tracking and without the form's own step at the end."""
     parts = urlsplit(html.unescape(url))
-    if parts.path == "/embed/job_app" and "greenhouse.io" in parts.netloc:
+    if parts.path == "/embed/job_app" and re.search(r"(^|\.)greenhouse\.io$", host(html.unescape(url))):
         q = dict(parse_qsl(parts.query))
         if q.get("for") and q.get("token"):
             return "https://job-boards.greenhouse.io/%s/jobs/%s" % (q["for"], q["token"])
     path = re.sub(r"/(application|apply|login|c/new|apply/email|apply/form)/?$", "", parts.path)
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not is_tracking(k)])
-    return urlunsplit((parts.scheme, parts.netloc, path or "/", query, "" if NO_JOB.search(parts.fragment) else parts.fragment))
+    # One posting, two names of the same site: it must not be recorded twice.
+    netloc = "www.jobs.nhs.uk" if parts.netloc.lower() == "beta.jobs.nhs.uk" else parts.netloc
+    return urlunsplit((parts.scheme, netloc, path or "/", query, "" if NO_JOB.search(parts.fragment) else parts.fragment))
 
 
 class Elsewhere(Exception):
@@ -169,9 +172,19 @@ def owns(title, site):
     return bool(arrow and words) and words[0] in re.split(r"[^a-z0-9]+", site)
 
 
+def applies_there(url, title):
+    """Whether this address answering open proves the role is open: a hiring system, a LinkedIn job or the employer's
+    own site. Anything else may be a board's copy, which outlives the posting."""
+    site = host(url)
+    if site == "linkedin.com" or site.endswith(".linkedin.com"):
+        return "/jobs/" in url
+    return not BOARDS.search(site) and (bool(HIRING.search(site)) or owns(title, site))
+
+
 def names_role(title, url, markup):
     """Whether the page is about this role and not a list or a home page: most of the role's own words are there."""
-    words = set(role_key(title).split()) - NOISE
+    role = role_key(title)
+    words = set(role.split()) - NOISE - (RUNGS if DEVELOPER.search(role) else set())
     if not words:
         return True
     text = " ".join([urlsplit(url).path, " ".join(re.findall(r"<(?:title|h1|h2)[^>]*>(.*?)</(?:title|h1|h2)>", markup, re.S | re.I)),
@@ -192,6 +205,9 @@ def find(url, title="", aggregator=False, paused=(), get=fetch):
             return result("found" if hops else "direct", "posting on a hiring system", posting_url(current))
         if step == MAX_HOPS:
             break
+        # WhatJobs' robots.txt disallows /pub_api*, where its job links live.
+        if (site == "whatjobs.com" or site.endswith(".whatjobs.com")) and urlsplit(current).path.startswith("/pub_api"):
+            return result("agent", "%s asks programs not to open this link" % site)
         status, landed, markup = get(current)
         if status in (404, 410):
             return result("gone", "HTTP %d at %s" % (status, current))

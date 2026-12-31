@@ -14,9 +14,9 @@ an existing page or another card of the same run with the same link key, the sam
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
 a level word or a place: "[Platform] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
 or any other page of the same named company. A card with an empty list is new for sure; the `sweep-verifier` agent only compares
-the cards that have candidates. Each page candidate carries its `created` date: roles are grouped by day, so a page
-created on the run's date can absorb the card (a country copy to merge), and an earlier one only becomes the card's
-`previous` (a republication gets its own page). Prints a summary: how many cards, how many with candidates.
+the cards that have candidates. Each page candidate carries its `created` date: a page created on the run's date can
+absorb the card (a country copy to merge), and an earlier one goes to the card's `previous`, for the create script
+to join or record again. Prints a summary: how many cards, how many with candidates.
 
 The posting texts of existing pages are fetched once, in parallel, before the comparison (a first pass only
 collects which pages it will need), and cached in <run>/bodies/.
@@ -32,14 +32,21 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vagas_index import company_key, index_items, link_key, role_key  # noqa: E402
-from link_keys import same_job  # noqa: E402
+from vagas_index import index_items, link_key, role_key  # noqa: E402
+from link_keys import company_key, same_job  # noqa: E402
 from career_profile import schema  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
 
 
+def same_company(title, empresa=""):
+    """The company without its article: "The Acme Depot" is worth comparing with "Acme Depot". Only here, where the
+    `sweep-verifier` agent decides: two employers may differ in nothing else."""
+    key = company_key(title, empresa)
+    return re.sub(r"^the (?=.)", "", key)
+
+
 def unnamed_keys():
-    """What company_key gives for a staffing post that names no client: the template's "value not in the record"
+    """What same_company gives for a staffing post that names no client: the template's "value not in the record"
     text, folded to ASCII or with each other character turned into a space, as the sources spell it."""
     text = schema("opportunities").text("not_recorded").lower()
     folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
@@ -52,7 +59,7 @@ RARE_MATCHES = 3
 
 
 def keys(title, link, countries, empresa=""):
-    rkey, ckey = role_key(title), company_key(title, empresa)
+    rkey, ckey = role_key(title), same_company(title, empresa)
     out = []
     if link_key(link):
         out.append(("link", link_key(link)))
@@ -168,7 +175,7 @@ def main():
             f.write("\t".join(row) + "\n")
     ckey_of = {}
     for item in items:
-        ckey_of[item["id"]] = company_key(item["title"], item["company"])
+        ckey_of[item["id"]] = same_company(item["title"], item["company"])
         by_company[ckey_of[item["id"]]].append(item)
     for item in items:
         countries = [c for c in item["country"].split(",") if c]
@@ -183,7 +190,7 @@ def main():
 
     def candidates(path, card):
         found, seen = [], set()
-        company = company_key(card["title"], card.get("empresa") or "")
+        company = same_company(card["title"], card.get("empresa") or "")
         # A staffing post with no client named shares its placeholder company with hundreds of unrelated pages.
         unnamed = company in UNNAMED
         for kind, value in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
@@ -201,13 +208,13 @@ def main():
                 if other != os.path.basename(path) and other not in seen:
                     other_card = cards[os.path.join(run, "cards", other)]
                     if kind == "role+country" and not rare and not unnamed \
-                            and company_key(other_card["title"], other_card.get("empresa") or "") not in UNNAMED \
+                            and same_company(other_card["title"], other_card.get("empresa") or "") not in UNNAMED \
                             and not same_text(card.get("description"), other_card.get("description")):
                         continue
                     seen.add(other)
                     found.append({"kind": "card", "file": other, "title": other_card["title"], "reason": kind})
         # The parent named in the card's company ("Cash App (Block)") is the same employer.
-        parents = ({company} | {company_key(p + " →") for p in re.findall(r"\(([^)]+)\)", card.get("empresa") or "")}) - {""}
+        parents = ({company} | {same_company(p + " →") for p in re.findall(r"\(([^)]+)\)", card.get("empresa") or "")}) - {""}
         for item in (i for c in parents for i in by_company.get(c, [])):
             if item["id"] in seen:
                 continue
@@ -231,7 +238,7 @@ def main():
         # Cards of the same run are compared too: a posting reached twice in one sweep has no page yet.
         for other, other_card in cards.items():
             name = os.path.basename(other)
-            if other == path or name in seen or company_key(other_card["title"], other_card.get("empresa") or "") not in parents:
+            if other == path or name in seen or same_company(other_card["title"], other_card.get("empresa") or "") not in parents:
                 continue
             if similar(card["title"], other_card["title"]) or same_text(card.get("description"), other_card.get("description")):
                 seen.add(name)

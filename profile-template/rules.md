@@ -26,32 +26,50 @@ What a posting must be, or must not be, for the plugin to act on it:
 
 | Criterion | Rule |
 |---|---|
-| Role focus | e.g. `backend engineering (Python, Go); roles where backend is the core` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
-| Stacks to skip | |
+| Role focus | e.g. `backend engineering (Python, Go); roles where backend is the core`; or `intensive care nursing` — empty → `job-intake` and `job-sweep` ask you and write the answer here |
+| Specialties to skip | e.g. `frontend-only roles`; or `pediatrics` |
 | Industries to skip | |
 | Work mode | e.g. `remote` / `hybrid in <city>` / `relocation ok` |
 | Countries that require a local permit you don't have | e.g. `apply with "sponsorship: yes"` / `skip` |
 | Seniority mismatch (posting asks for more years than you have) | e.g. `apply anyway` / `ask first` / `skip` |
 
 Read by the Notion scripts (`skills/job-sweep/scripts/target_rule.py`) to filter cards with no model.
-A row left empty, or starting with `e.g.`, is not set; with no `Target terms` the scripts filter no stack.
-Terms are comma-separated whole words, case-insensitive.
+A row left empty, or starting with `e.g.`, is not set; with no `Target terms` no title is filtered.
+Terms are comma-separated whole words, case-insensitive. They fit any profession: the examples show a software one and,
+after it, another.
+After a change of the terms, of Role focus, the specialties to skip, the industries to skip, the work mode, the
+countries that require a permit or seniority above, of the Target rule, the search terms or the text of Search
+(`sources.md`) or of the Target roles (the index), the next sweep looks back the Freshness window and
+the postings dropped as `not-target` are judged again (not for the search terms alone); there is nothing to delete.
+Except when you change it while updating the plugin, before the new version's first sweep: then delete the
+`not-target` rows of `rejected.md` and ask for a sweep of the last 60 days (or your Freshness).
 
 | Script setting | Value |
 |---|---|
-| Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui` |
-| Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter` |
-| Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native` |
+| Target terms (words that make a title your target) | e.g. `ios`, `swift`, `swiftui`; or `intensive care`, `icu` |
+| Other-stack terms (a title with one and no target term is dropped) | e.g. `android`, `kotlin`, `flutter`; or `pediatrics`, `oncology` |
+| Excluded terms (a title with one is dropped even with a target term) | e.g. `flutter`, `react native`; or `travel nurse` |
+| Excluded title words (optional: the same, read in the title only; for common words that a good description may also carry) | e.g. `manager`, `sales`, `support`; or `assistant`, `supervisor` |
+| Check-the-description terms (optional: a title with one and no target, other-stack or excluded term is kept only if its description names a target term; needs Target terms) | e.g. `mobile`; or `nurse` |
 | Ambiguous terms (an upper-case term that counts only with one of these words) | e.g. `SWIFT: ios, iphone, mobile, app` |
-| Development roles only (`yes` applies the built-in role-word checks, the default once Target terms is set; `no` skips them) | e.g. `yes` |
 | Summary language (the cards' overview and restriction lines) | e.g. `English` |
 | Country aliases (spellings folded into one Country option) | e.g. `USA, US -> United States; UK -> United Kingdom` |
+
+In a Notion pipeline, a target title found on a company's own site is read even with an excluded word ("ICU Nurse,
+Management Team"): whoever reads the posting decides. Job boards bring far more titles, so there the word alone drops it.
+
+With **Check-the-description terms**:
+
+- It costs: each marked posting is read, and one the script can't settle takes one briefer. There is no cap.
+- A word used in other jobs too (`mobile`: "Mobile Crane Operator") brings them in to be read. Put what tells them
+  apart in **Excluded title words** (`crane`, `mechanic`); the run keeps a list of what that drops.
+- The sweep searches those words after your main terms. A large board is searched by one term only.
 
 ## Outreach
 
 | Rule | Value |
 |---|---|
-| Who gets an invitation note | e.g. `tech recruiters and the person who posted a role` |
+| Who gets an invitation note | e.g. `recruiters and the person who posted a role` |
 | Who never gets a message | companies or people to exclude |
 | Already connected | e.g. `DM, never a second invitation` |
 | Invitation to someone already talking to you (their message, an open thread) | `no note` (default) / a short line of your own, e.g. `Hi <name>, sending an invite to keep in touch` — the standard note is for cold invitations only |
@@ -70,6 +88,7 @@ Terms are comma-separated whole words, case-insensitive.
 | Approve new and changed source scripts | `ask` (default: each one waits for your yes, scheduled runs leave it pending) / `automatic` — scripts an agent writes are tested, approved and run without asking, scheduled runs included. It means code written from web pages runs with your access, with nobody reading it first. It also means that after every pull **every** script in the scripts folder is approved, including the ones pulled from a Notion database someone else can edit: use it only when you are the only one who edits that database |
 | Respect robots.txt (`source-check`, scripts) | `no` (default) / `yes` — `no` or empty: robots.txt is advisory, never a reason to skip a source; `yes`: a path it disallows for `*` is not read and the source is recorded off as `robots` |
 | Recruiters per discovery batch | `20` (default; the skill reads at most this many when the rule above is `yes`) |
+| Pace of LinkedIn reading | `45 seconds between pages, 4 minutes between companies` (default) — for reading recruiters and company pages, one page at a time; the second number is the wait between two companies whose recruiters are searched. A sweep's job search has its own pace. Faster can make LinkedIn sign you out or restrict the account |
 | After each application, find the company's recruiters and hand their employers to `source-discovery` (`job-apply` §4c) | `no` (default) / `yes` — only works when the first rule above is `yes`; empty → `no` |
 
 ## Applications
@@ -77,7 +96,7 @@ Terms are comma-separated whole words, case-insensitive.
 | Rule | Value |
 |---|---|
 | Easy Apply submitted by the AI | e.g. `yes` / `no — the user clicks` |
-| Tailored CV (a copy of the master CV adjusted to each posting) | e.g. `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
+| Tailored CV (a copy of your CV texts, or of your own builder's master CV, adjusted to each posting) | e.g. `no` / `yes: <what may change — summary, bullet order and wording, one skills line; only facts already in the CV or facts.md; the master is never changed; N pages max>` |
 | Cover letter | e.g. `always when the field exists` / `only when required` / `never` |
 | Companies to approve before applying (filled, left unsubmitted for you) | e.g. `none` / company names |
 | New free-text answers (no answer in the bank) | e.g. `show first` / `send` — a "tell us about yourself" / cover-letter field is not a new answer: it takes your `cover-letter` text tailored to the posting |

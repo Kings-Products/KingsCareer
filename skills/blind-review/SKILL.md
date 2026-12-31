@@ -22,8 +22,7 @@ said in one line) → index: `Target roles`, `LinkedIn profile URL`, `CV files` 
 `Blind reviews folder` (and `Blind review target`, when set). The user may narrow it ("only the LinkedIn", "the pt CV").
 
 - `TARGET`: the user's words when they name a role; otherwise one line built from `Target
-  roles` plus the seniority and market the index states (e.g. "Senior iOS engineer, remote,
-  international"). It describes the **job**, never the candidate.
+  roles` plus the seniority and market the index states (e.g. "Intensive care nurse, on site, Lisbon"). It describes the **job**, never the candidate.
 - Missing URL or CV path → ask; never guess one.
 
 **No profile.** The review works without one: when `CAREER_PROFILE` doesn't resolve (someone
@@ -85,7 +84,7 @@ posting abroad). Say in the report which values were invented.
 
 **Hand-off** — one `blind-reviewer` call per message, in parallel, with `KIND: message`, the
 message as `SOURCES`, `CHANNEL`, and a `CONTEXT` that holds only what the recipient has:
-- `invite` / `dm`: the recipient's title (a tech recruiter, unless the user says otherwise);
+- `invite` / `dm`: the recipient's title (a recruiter of the target's field, unless the user says otherwise);
 - `reply`: the recipient's own message the text answers;
 - `email`: the posting (a real recent one from the pipeline, or a sample of the target role) and
   which attachments go with it;

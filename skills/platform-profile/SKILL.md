@@ -12,6 +12,12 @@ skills, languages, rate, links — each saved on its own. The **values** come fr
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py platform-profile`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (CV paths per language, the **site notes**, the LinkedIn URL),
 `facts.md`, `answers.md` (rate, salary, availability, work authorization, notice) and `rules.md`
@@ -60,11 +66,11 @@ Build one value list, section by section, from the map:
 | Section | Source |
 |---|---|
 | Personal, contact, location, links | `facts.md` |
-| Experiences (title, company, dates, location, contract, description, stack) | `facts.md` → experience; the description is the CV's text for that role, cut to the field's limit |
-| Education, certificates | `facts.md` |
+| Experiences (title, company, dates, location, contract, description, skills used) | `facts.md` → experience; the description is the CV's text for that role, cut to the field's limit |
+| Education, licences, certificates | `facts.md` |
 | Skills | `facts.md` → skills, written with the **platform's own labels** (the option text, not a synonym); respect the platform's limit, most relevant to the target role first |
 | Languages and levels | `facts.md`; map the levels to the platform's scale and say the mapping |
-| Rate, salary, availability, notice, work authorization | `answers.md`, converted to the field's currency and unit (hourly vs monthly vs yearly) |
+| Rate, salary, availability, notice, work authorization | `answers.md`, converted to the field's currency and unit (hourly vs monthly vs yearly). One that `requirements.py` lists as `prefilled` is not the person's: `ats-apply` §3, *Voluntary and personal questions* |
 | Headline, bio, "about" | the profile's approved text when it has one; otherwise a draft from `facts.md` → summary, **shown to the user** before it is saved |
 | Anything with no basis in the profile | stays empty and goes to the user's list |
 

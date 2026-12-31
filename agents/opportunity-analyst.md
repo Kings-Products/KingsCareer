@@ -128,8 +128,8 @@ Follow the profile's property rules and mapping rules, from evidence only:
 
 Before writing the page, check the plan against this list — each item has gone wrong before:
 - Every gap is something `facts.md` doesn't support; a must-have the posting asks for and the
-  candidate lacks (another platform, a stack) is listed; nothing they meet, no logistics, no "none".
-  A limit of the form or the posting (no field for your stack, no role listed) is not a gap.
+  candidate lacks (a skill, a tool, a licence) is listed; nothing they meet, no logistics, no "none".
+  A limit of the form or the posting (no field for your skill, no role listed) is not a gap.
   Only must-haves count — a nice-to-have is never a gap — and the line is written in the
   profile's page language, like every other property text.
 - Contact holds only people reachable about the role, each with a profile link when one exists.

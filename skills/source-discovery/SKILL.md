@@ -5,7 +5,7 @@ description: Discovers new job sources through the recruiters in the user's Link
 
 # Source discovery
 
-A recruiter's experience list is a map of companies that hire tech people. This skill turns the
+A recruiter's experience list is a map of companies that hire people like the user. This skill turns the
 user's recruiter connections into **new sources**, in stages that each finish before the next
 starts, so nothing is opened twice:
 
@@ -33,14 +33,22 @@ say so; a reader that reports a LinkedIn warning later in the run → this skill
 
 ## 1. Load
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py source-discovery`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. A `no` on reading profiles is an answer, not a gap: say it is off and stop. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
 From `CAREER_PROFILE` (the named path; unmapped → `~/.kings-ai/career/README.md` when it exists,
 said in one line; else ask): the index (Sources page, Sources command when there is one, **Discovery
 log**), `rules.md` (the exclusion list: companies whose people the user never contacts and that are
-never recorded). No Discovery log setting → ask the user for a folder and save it in the index before
-starting. This skill needs `python3` (3.9+) for its log script; without it, stop and say so — the
+never recorded). This skill needs `python3` (3.9+) for its log script; without it, stop and say so — the
 dedupe is never done by hand.
 
-`LOG` = that folder; `run stats` shows what earlier rounds left:
+`PACE` = the seconds between pages of `rules.md` → Discovery → *Pace of LinkedIn reading* (empty → 45): every
+`linkedin-reader` call gets it, in the three modes, and only one reader runs at a time.
+
+`LOG` = the Discovery log folder; `run stats` shows what earlier rounds left:
 
 ```bash
 python3 -I scripts/discovery_log.py stats "$LOG"
@@ -55,9 +63,10 @@ searches filtered to first-degree connections:
 https://www.linkedin.com/search/results/people/?keywords=<terms>&network=%5B%22F%22%5D&origin=FACETED_SEARCH&page=<n>
 ```
 
-Terms: `tech recruiter`, `technical recruiter`, `talent acquisition`, `IT recruiter`,
-`technical sourcer`, plus the profile's location terms (e.g. `latam`, `nearshore`) and the
-interface language's word for recruiter. Up to ~10 pages per term while results keep coming.
+Terms: `recruiter`, `talent acquisition`, `sourcer` and the interface language's word for recruiter, then
+`<field> recruiter` for the field of the index's `Target roles` (`tech recruiter`, `healthcare recruiter`,
+`finance recruiter`…) and, for a field that hires through HR or its own coordinators (schools, clinics), those
+titles. Add the profile's location terms. Never assume a field. Up to ~10 pages per term while results keep coming.
 A list the user already keeps (names or slugs of recruiter connections) can seed or replace the
 search — ask for it when the profile points to one.
 
@@ -66,16 +75,22 @@ python3 -I scripts/discovery_log.py people "$LOG" search-*.json --out pending.js
 ```
 
 `pending.json` holds everyone not read yet. A batch is **20 recruiters** (`rules.md` → Discovery →
-*Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about tech recruiting and the user's target regions, and vary the
+*Recruiters per discovery batch* when it sets another number) unless the user says otherwise; prefer headlines about recruiting in the user's field and target regions, and vary the
 employers (five people from the same company read the same companies).
 
-**From an application.** `job-apply` §4c can hand over the slugs of one company's recruiters (found with
-`linkedin-outreach/scripts/find-recruiters.md`): they replace the search above and the batch size, and the run
-starts at §3. The same rule applies: `rules.md` → Discovery must be `yes`.
+**From an application.** `job-apply` §4c leaves the slugs of the recruiters of the batch's companies (found with
+`linkedin-outreach/scripts/find-recruiters.md`) in the `recruiters` queue ([`lib/queues.md`](../../lib/queues.md)): files of
+`<LOG>/handed/`. **Every run starts with** `python3 -I <plugin>/lib/queues.py open recruiters` (`--scheduled` inside a scheduled
+run; exit 3 → another run is reading: stop). When it gives files, their people replace the search above and the batch size,
+and the run starts at §3. After §4, delete the files whose people were read; `python3 -I <plugin>/lib/queues.py more recruiters` gives
+the ones that arrived, read in this same run. Before the report, `python3 -I <plugin>/lib/queues.py close recruiters`:
+`"closed": false` → read what it gives too. A LinkedIn warning leaves the files where they are: `stop recruiters`, and
+the next run takes them. The same rule applies: `rules.md` → Discovery must be `yes`.
 
 ## 3. Experience — every employer
 
-Groups of up to ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, in parallel. Each reader
+Groups of up to ~13 slugs, one `linkedin-reader` per group, `MODE: experience`, **one reader at a time**, with
+`PACE`. Each reader
 records **every** employer of the recruiter (not only the current one), with role, dates and
 whether the role was recruiting. Opens nothing but the experience pages.
 
@@ -92,16 +107,16 @@ python3 -I scripts/discovery_log.py roles "$LOG" exp-*.json --sources <sources p
   --exclude "<excluded companies, comma-separated>" --out companies-new.json
 ```
 
-It keeps employers where the person worked in recruiting, drops schools, freelance and the
-person's own business, merges the same company found through several profiles, drops what the log
-already has and what the sources page names, and saves **every** company link in the log. Report
-the counts it prints.
+It keeps **every** employer, also the ones where the person worked in another field, drops schools,
+freelance and the person's own business, merges the same company found through several profiles, drops what the log
+already has and what the sources page names, and saves **every** company link in the log. An employer
+with no LinkedIn page has no link to save: it is only counted (`no_page`). Report the counts it prints.
 
 ## 5. Websites
 
 Groups of ~25 links from `companies-new.json`, one `linkedin-reader` per group, `MODE: company`,
-**at most 4 readers at a time** (same anchor-tab rule): nine company readers in parallel got HTTP 429
-from LinkedIn after two pages each (13/11/2026). Then:
+**one reader at a time**, with the same `PACE` and the same anchor-tab rule: nine company readers in
+parallel got HTTP 429 from LinkedIn after two pages each (13/11/2026). Then:
 
 ```bash
 python3 -I scripts/discovery_log.py sites "$LOG" comp-*.json --sources <sources page> --out leads.json
@@ -136,8 +151,8 @@ records them (its sources command, or the sources page by hand). Then:
 python3 -I scripts/discovery_log.py verdicts "$LOG" <validator output files>
 ```
 
-Any company that hires tech people is worth a source, even with no opening for the user's target
-today: the system serves other stacks and other people too.
+Any company with a readable listing is worth a source, even with no opening for the user's target today: people
+change what they look for. `source-check` decides which ones start on.
 
 ## Output
 
@@ -145,7 +160,7 @@ today: the system serves other stacks and other people too.
 Recruiters read: <n> (<n> waiting for the next batch)
 Companies: <n> links saved · <n> duplicates across profiles · <n> already in the log · <n> already sources · <n> new
 Websites: <n> read · <n> without a website
-Sources: <n> created (<n> API · <n> page · <n> browser) · <n> no listing · <n> not tech · <n> down
+Sources: <n> created (<n> API · <n> page · <n> browser) · <n> no listing · <n> of another field · <n> down
 ```
 
 Then the openings matching the profile's target that the validators saw (not recorded — that's

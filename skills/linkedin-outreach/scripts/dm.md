@@ -34,8 +34,34 @@
   store the helper in `localStorage` and `eval` it after each navigate, delete it at the end.
 - **InMail threads take one reply only:** after the candidate answered once, the composer is gone
   (`.msg-form__contenteditable` missing) — skip and report; a connection invite is the way back.
-- An attachment (the CV) goes through `find` "Anexar arquivo" → `file_upload` on that input; the
-  file name appears in the composer and the send button stays enabled.
+- An attachment (the CV): see "Attaching a file" below.
+
+## Attaching a file
+
+Never click the paperclip: it opens the system's file picker, which nothing here can control.
+
+1. `find` the attach input ("Attach a file" / "Anexar arquivo") and `file_upload` the file to it.
+2. **`find` doesn't see it**: the composer is inside the shadow root of `#interop-outlet`, out of its reach. Bridge it:
+
+   ```js
+   const i = document.createElement('input');
+   i.type = 'file'; i.id = 'cv-bridge'; i.setAttribute('aria-label', 'CV bridge');
+   i.style.cssText = 'position:fixed;top:0;left:0;z-index:99999'; document.body.append(i);
+   ```
+
+   `find` "CV bridge", `file_upload` the file to it, then hand it to the composer's own input:
+
+   ```js
+   const bridge = document.getElementById('cv-bridge');
+   const root = document.querySelector('#interop-outlet').shadowRoot;
+   const target = [...root.querySelectorAll('input[type=file]')].find(x => x.accept.includes('.pdf'));
+   const data = new DataTransfer(); data.items.add(bridge.files[0]); target.files = data.files;
+   target.dispatchEvent(new Event('change', {bubbles: true, composed: true}));
+   bridge.remove();
+   ```
+
+   The editor and the send button are in the same shadow root: look for them from `root`, not `document`.
+3. Take a screenshot: the file's name must show in the composer before sending. It isn't there → don't send.
 
 ## Reading before writing
 
@@ -48,15 +74,18 @@
 
 ```js
 const sl = ms => new Promise(r => setTimeout(r, ms));
-const ed = document.querySelector('.msg-form__contenteditable');
+const EDITOR = '.msg-form__contenteditable';
+const shadow = document.querySelector('#interop-outlet')?.shadowRoot;  // the composer may live in here
+const root = shadow?.querySelector(EDITOR) ? shadow : document;
+const ed = root.querySelector(EDITOR);
 const lines = [ /* rendered template, one entry per line, '' for a blank line */ ];
 ed.focus();
 lines.forEach((l, i) => { if (l) document.execCommand('insertText', false, l);
   if (i < lines.length - 1) document.execCommand('insertParagraph'); });
 await sl(500);
-document.querySelector('button.msg-form__send-button').click();
+root.querySelector('button.msg-form__send-button').click();
 await sl(2500);
-document.querySelector('.msg-s-message-list').innerText.slice(-300);
+root.querySelector('.msg-s-message-list').innerText.slice(-300);
 ```
 
 Keep each JS call short: a long loop over many people exceeds the tool timeout and, in a

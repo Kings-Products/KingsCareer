@@ -2,6 +2,7 @@
 
 <!-- What forms get. The form-filler never invents an answer: a field with no entry here, and -->
 <!-- no obvious derivation from facts.md, is reported back as "pending: <field>". -->
+<!-- Nothing here is pre-filled: every answer is yours. Examples: "prefer not to say", "open to discussion". -->
 <!-- Dated decisions: write the date, so a later session knows how fresh the answer is. -->
 
 ## Compensation
@@ -12,56 +13,60 @@
 | Local currency, contractor (monthly) | |
 | USD per month (remote, foreign employer) | |
 | USD per hour | |
-| USD per year, roles abroad that publish a range | `within the posted range, open to discussion` |
+| USD per year, roles abroad that publish a range | |
 | When the field is a single number | |
-| Current salary | `prefer not to say` |
+| Current salary | |
 
 ## Authorization and mobility
 
 | Question | Answer |
 |---|---|
-| Authorized to work in your country | yes |
+| Authorized to work in your country | |
 | Authorized to work in the US / EU / UK / other | |
-| Will require sponsorship | `yes (H-1B)` / … |
-| Open to relocation | `conditional` — the `relocation` text in `templates/` |
-| Based in <posting city>? | no |
+| Will require sponsorship | |
+| Open to relocation | |
+| Based in <posting city>? | |
 | Preferred location (free text) | |
 
 ## Availability
 
 | Question | Answer |
 |---|---|
-| Currently employed | `yes, at <employer>` — dated: |
+| Currently employed | |
 | Notice / start date | |
 | Hours / time zone overlap | |
-| Contract types you accept | `full-time, contractor` |
+| Contract types you accept | |
 
 ## Background
+
+<!-- Referral, e.g. "no, unless the pipeline names one". -->
 
 | Question | Answer |
 |---|---|
 | Highest degree | |
-| Non-compete / non-solicit restrictions | no |
-| Other employment or conflict of interest | no |
-| Related to an employee of the company | no |
+| Non-compete / non-solicit restrictions | |
+| Other employment or conflict of interest | |
+| Related to an employee of the company | |
 | Previously applied to this company | (the pipeline answers this) |
-| Referral | no, unless the pipeline names one |
+| Referral | |
 
 ## Self-ratings and skills questions
 
 | Question | Answer |
 |---|---|
-| <Technology> (1–10) | |
-| Years of <stack> | |
+| <skill or tool> (1–10) | |
+| Years of <skill or tool> | |
 
 ## Voluntary disclosures (EEO, disability, veteran)
+
+<!-- Empty: the form gets "prefer not to answer"; a form with no such choice waits for you. -->
 
 | Field | Answer |
 |---|---|
 | Gender | |
-| Ethnicity | `decline to state` |
-| Veteran status | `not a veteran` |
-| Disability | `do not wish to answer` |
+| Ethnicity | |
+| Veteran status | |
+| Disability | |
 
 ## Free-text questions you've already answered well
 

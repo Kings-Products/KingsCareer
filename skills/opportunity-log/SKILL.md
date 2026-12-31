@@ -101,6 +101,10 @@ A role recorded as open can close without anyone telling the pipeline. The perio
   deep link to a list page that no longer shows the role, an ATS API that no longer lists the role. A login wall, a challenge, a 403 or a
   429 is `unverified`, and the record keeps its status; nothing is worked around.
 - A record that is only a LinkedIn post (no link) expires 21 days after it was posted.
+- **A record closes only when none of its links is open.** When the Link answers closed, the other links of the
+  posting are asked (a Notion page's links table, the links in a markdown row's Note): only a hiring system, a
+  LinkedIn job or the employer's own site counts, since a board's copy outlives the posting. One open → the record stays
+  open and that link becomes its Link, the old one kept with the others. One unconfirmed → nothing closes.
 - **Never reopen.** Only records that are open (Notion: Active or Not checked) are exported, and `apply` re-reads a
   page before writing and skips one that is Closed or Expired. A role that came back is a new posting: it gets
   its own record through the sweep.

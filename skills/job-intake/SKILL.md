@@ -20,6 +20,12 @@ decide from memory.
 
 ## 1. Load the profile
 
+**Requirements first:** `python3 -I <plugin>/lib/requirements.py job-intake`. Exit 1 → with the user present, ask for what is
+missing, write the answer where it says and go on; unattended → stop and put the list in the report. Never fill a
+gap with a guess or a default. An item under "could not check" → look for it in the profile yourself; not there → it
+is missing. The script cannot run (denied, no `python3`, an exit 2 other than a missing profile) → check the same
+items by reading the profile, and go on.
+
 Resolve `CAREER_PROFILE` (the `CAREER_PROFILE` environment variable, then the `CAREER_PROFILE:` line in
 the project's `CLAUDE.md` or `AGENTS.md`, then in `~/.claude/CLAUDE.md`). The name maps to nothing →
 use the default `~/.kings-ai/career/README.md` when that file exists, and say so in one line; it
@@ -28,10 +34,9 @@ doesn't exist either → stop and ask where the profile is. Never run without ru
 
 From the index take `Target roles` (for the screener), the pipeline format (`notion` or
 markdown) and the opportunities, outreach and queue tables (a file, or the pipeline command that
-keeps them) — each `pipeline-keeper` call gets the one for its event. **`Target roles` empty and
-`rules.md` → Targeting → Role focus empty** → ask the user what roles count and what to drop (another
-stack, QA, management…), write the answer in both places, then go on — as `job-sweep` does. Never
-screen against a rule of the plugin's own.
+keeps them) — each `pipeline-keeper` call gets the one for its event. Asking for the target roles, ask also what
+to drop (another specialty, a level, management…) and write the answer in both places. Never screen against a rule
+of the plugin's own.
 
 ## 2. Screen
 
@@ -72,7 +77,7 @@ there, so the next posting doesn't ask again:
 | Role focus matches, mode and country allowed | Proceed |
 | Mode or country rule says `skip` | Discard, say which rule |
 | Seniority above the candidate's, rule says `ask first` | Show the gap in one line and wait |
-| Stack or industry on the skip list | Discard, say which |
+| Specialty or industry on the skip list | Discard, say which |
 | A red flag in the card's `signals` or in `rules.md` → Red flags | **Stop and show** the card; nothing is sent until the user answers |
 
 Say the fit in **one line**, with the gaps named ("asks 8+ years; BLE mandatory"). Don't write
@@ -90,6 +95,12 @@ an essay; don't inflate.
 **And, for every route**, the outreach rule from `rules.md` ("a posting link always means…"):
 when the author is `2nd`/`3rd`, queue the invitation through `linkedin-outreach`; when `1st`,
 nothing — they're already connected.
+
+**A run is already applying.** With an Application queue in the index, `python3 -I <plugin>/lib/queues.py live applications` before the route.
+`free` → the route above, as always. `live` → a second form would fight for the browser: record the opportunity (§6), add
+the role to the queue as `job-sweep` §6 does, and only then ask `live` again. Still `live` → say that the run takes it, and
+the route ends there. `free` (it ended meanwhile) → `python3 -I <plugin>/lib/after_sweep.py ask --queue applications` starts
+the job when the browser is free; it says the setting is off or there is no start command → run `job-apply` here.
 
 ## 6. Record
 

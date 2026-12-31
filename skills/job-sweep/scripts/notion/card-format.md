@@ -9,7 +9,7 @@ The daily sweep never writes to Notion while it searches. Every posting found be
 | 1b. Origin | [`origin.py`](../origin.py) | `origin`, and `link` + `via` when it found the posting's origin |
 | 2. Candidates | `sweep_candidates.py` | `candidates` |
 | 3. Verify + enrich | [`sweep-verifier`](../../../../agents/sweep-verifier.md) → [`posting-briefer`](../../../../agents/posting-briefer.md) | `verdict`, `merge_into`, `previous`, `notes`, `apply`, and everything under "enriched" |
-| 4. Create | `create_opportunities.py` | `created` |
+| 4. Create | `create_opportunities.py` (also `--join`, right after the verifier) | `created`, `applied` |
 
 The keys below are the ones on disk (the sweep prompts write them); each also accepts the English alias in the
 table at the end, which the scripts rename on read. The property names, option names and page texts the
@@ -80,16 +80,26 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
 - `apply`: `ok`, `gone`, `paused`, `needs-browser`, `no way to apply` or `blocked: <why>`. Only `ok` becomes a page; a login or a free
   account at the origin is `ok`, with `needs an account` in `notes`.
 - `verdict`: `same-origin` (the origin is already a page: its links table gains `via`, and a closed page is reopened when
-  the posting answers open), `new` (create a page), `duplicate` (the file is deleted instead), `merge` (a copy of a role
-  whose page was created on the run's date: `merge_into` = that page id, the card's link and country become
-  a row of its links-by-country table), `skip` (not worth recording, with `reason`: `old`, `closed`, `not-target`,
-  `evergreen`, or `blocked`, `login`, `unreadable` when it could not be read; `rejected.py collect` files it). Roles are
-  grouped by day: the same role whose page is from an earlier date — open, closed or expired — is `new`, with
-  `previous`; a `merge` into an earlier page is turned into that by the create script.
-- `previous`: the id (or a list of ids) of an earlier page of the same role; the new page opens with
-  "Republished from: <mention of that page>". `fold_cards.py` fills it for an aggregator card whose role
-  already has a page in the same country; the `sweep-verifier` agent fills it for the rest. A page candidate's `created`
-  (from `sweep_candidates.py`) tells the two cases apart.
+  the posting answers open), `new` (create a page, or join the open page of the role: see `previous`), `duplicate`
+  (the file is deleted instead), `merge` (a copy of a role whose page was created on the run's date: `merge_into` =
+  that page id, the card's link and country become a row of its links-by-country table; into an earlier page, the
+  create script takes it as `new` with that `previous`), `skip` (not worth recording, with `reason`: `old`, `closed`,
+  `not-target`, `evergreen`, or `blocked`, `login`, `unreadable` when it could not be read; `rejected.py collect`
+  files it).
+- `check_description`: `true` on a card kept only by a "Check-the-description term", until its text is judged
+  (`target_rule.py check`, the `posting-briefer` agent); `false` once judged. A card still `true` is never recorded as a new posting.
+  `origin_read` and `unread_link` are the check's own notes: the link whose text it read, or failed to read.
+- `to_decide`: one line with the doubt the scripts leave to the user.
+- `previous`: the ids of every earlier page of the same role (one id or a list). `fold_cards.py` fills it for an
+  aggregator card whose role already has pages in the same country; the `sweep-verifier` agent checks it and fills
+  it for the rest. A page candidate's `created` (from `sweep_candidates.py`) tells an earlier page from today's. The
+  create script applies the sweep's [same-role rule](../../SKILL.md#4-merge-and-dedupe) to these pages and to the
+  ones their "Republished from" lines name.
+- `created`: the page the card ended in. `same_origin`: an existing page, no new one; `same_role` too when the card
+  joined the open page of its role; `reopened`: the role is back after its pages closed (a new page, or a closed one
+  set to active).
+- `applied`: written by the create script, the application pages of the role that were sent
+  (`names.opportunities.properties.application`, a relation; without it the check is off and the script says so).
 - `notes`: one line from the verifier, the fact that decided the verdict.
 - `copies`: other countries or cities of the same role found in the same run, already folded into this card.
 - `restricao`: never empty, never `-`. One line, in the profile's summary language (rules.md → Targeting →

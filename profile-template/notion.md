@@ -76,7 +76,7 @@ options your database uses for the values the scripts write, and the texts writt
 `python3 <plugin>/skills/job-sweep/scripts/notion/notion_schema.py` prints every key with its default (the
 names of this page). An unknown key, or a property missing in Notion, stops the script with a message naming
 the database, the key and the expected name; `notion_check.py` lists them all at once. Which titles the
-scripts keep (target terms, other stacks, country aliases) is in `rules.md` → Targeting, not here.
+scripts keep (target terms, other specialties, country aliases) is in `rules.md` → Targeting, not here.
 
 ## Create the databases
 
@@ -103,9 +103,9 @@ and write the ids above. Names are yours (the **Names** table below maps them); 
 | Currency | select | The agents add options |
 | Pay | text | Only when published |
 | Seniority | select | `Junior`, `Mid`, `Senior` (and `Staff`, `Lead` if you track them) |
-| Technologies | multi-select | Your stack's options; the agents never add one |
+| Technologies | multi-select | The tools and skills of your field; the agents never add one |
 | Sector | select | The agents add options |
-| Application | relation → Applications | Two-way |
+| Application | relation → Applications | Two-way. The sweep reads it, so a role already applied to is never queued; optional |
 
 **Applications** (required)
 
@@ -161,7 +161,7 @@ Contacts (participants); the body is the note or transcript as recorded.
 | How | text | The tested method, verbatim, with its pagination sentence |
 | Notes | text | |
 | Script | checkbox | Ticked when the page body holds a `Script` section (the per-source script, `job-sweep/script-contract.md`) |
-| Off reason | multi-select | `Not tech`, `Browser only`, `CAPTCHA`, `Login`, `Robots forbid`, `Down`, `No listing`, `Split`, `Duplicate`, `Paid`, `Not jobs`, `To investigate` — required whenever Active is `Off` (the neutral names and meanings: `source-check/sources-command.md`) |
+| Off reason | multi-select | `Other field`, `Browser only`, `CAPTCHA`, `Login`, `Robots forbid`, `Down`, `No listing`, `Split`, `Duplicate`, `Paid`, `Not jobs`, `To investigate` — required whenever Active is `Off` (the neutral names and meanings: `source-check/sources-command.md`) |
 
 **Reports** (optional; one page per run of a flow, replacing the markdown reports — set
 `data_sources.reports` in `notion.json`; how they work: the plugin's `lib/report/README.md`)
@@ -193,7 +193,7 @@ your databases' real names (in any language); the rules below use the left colum
 | Opportunity title | `Title` |
 | Opportunity posted date | `Posted on` |
 | Opportunity status · checked date | `Status` · `Checked on` |
-| Opportunity → Application relation | `Application` |
+| Opportunity → Application relation (the scripts read `notion.json` → `names.opportunities.properties.application`, not this row; default `Application`) | `Application` |
 | Application title | `Title` |
 | Application → Opportunity relation | `Opportunity` |
 | Application → Process relation | `Process` |

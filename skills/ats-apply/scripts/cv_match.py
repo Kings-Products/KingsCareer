@@ -8,7 +8,9 @@ Matching is case-insensitive; an alias that is also an ordinary word ("go", "res
 that off for it: `re:(?-i:\bGo\b)`.
 
 The vocabulary is the candidate's own list of terms (the profile's `cv-vocabulary.json`, template in
-`profile-template/`); the script ships none. Every term of it that the posting mentions is sorted into:
+`profile-template/`); the script ships none, and the template's `terms` is empty (its `example` key is never read).
+When the vocabulary has no term, or the posting names none of them, there is no coverage: the report and stderr say
+to fill the vocabulary, and the posting's frequent phrases are listed with the other unknown terms. Every term of it that the posting mentions is sorted into:
 
   found    the CV says it, in the posting's words or an alias
   master   the CV does not, but a master file (the master CV, facts.md) does: worth bringing back
@@ -28,6 +30,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 
 # The report's section titles, exactly as agents/cv-tailor.md and agents/cv-match-reviewer.md read them.
 SECTIONS = {
@@ -43,10 +46,24 @@ SECTIONS = {
 PREFERRED_WORDS = ["advantage", "nice[- ]to[- ]have", "(?:is|a|as a|be a) plus", "bonus", "desirable", "preferred"]
 NEGATION_WORDS = ["no", "not", "never", "without"]
 HEADINGS = ["Summary", "Skills", "Experience", "Education"]
+# The other titles each default heading is accepted as, the ones `cv_build.py` prints in Portuguese included.
+HEADING_ALIASES = {"Summary": ["Resumo"], "Skills": ["Habilidades"],
+                   "Experience": ["Professional experience", "Work experience", "Experiência profissional",
+                                  "Experiência"],
+                   "Education": ["Educação", "Formação", "Formação acadêmica"]}
 # Words the posting capitalises that are plain English, not tools: kept out of the "unknown terms" list.
 COMMON = set("""a an and the of for to in on with or as by at from our you your we will is are be this that
 our role team experience knowledge strong solid good working commercial level ability understanding
 including such other who what how it its all any new key main core etc""".split())
+# Words that end a phrase when the posting's frequent ones are listed: the connectors and job-ad filler.
+FILLER = COMMON | set("""have has had can must should may need needs required requirements require preferred plus nice
+year years work works join looking seeking candidate candidates position job company environment skills skill
+responsibilities duties provide providing perform performing ensure ensuring support help excellent ideal if their
+they them these those not no but than then when while where which more most well also per within across about into
+using use based able do does being been was were each some
+o os um uma de da do das dos e em no na nos nas com para por que se ao aos ou seu sua como mais são ser
+el la los las un una y en con del al su es son""".split())
+PHRASES = 20
 CONTACT = {"email": r"[\w.+-]+@[\w-]+\.[\w.]+", "phone": r"\+?\d[\d\s().-]{8,}\d",
            "linkedin": r"linkedin\.com/in/[\w-]+"}
 
@@ -65,8 +82,8 @@ def load_vocabulary(path):
     except ValueError as error:
         raise VocabularyError(f"vocabulary: {path} is not valid JSON: {error}")
     terms = data.get("terms") if isinstance(data, dict) else None
-    if not isinstance(terms, dict) or not terms:
-        raise VocabularyError(f"vocabulary: {path} needs a non-empty \"terms\" object (term -> list of aliases)")
+    if not isinstance(terms, dict):
+        raise VocabularyError(f"vocabulary: {path} needs a \"terms\" object (term -> list of aliases)")
     for term, aliases in terms.items():
         if not isinstance(aliases, list) or not aliases or not all(isinstance(a, str) and a for a in aliases):
             raise VocabularyError(f"vocabulary: term '{term}' needs a list of alias strings")
@@ -131,13 +148,31 @@ def ats(path, text, headings, max_pages):
         report[name] = found.group(0) if found else None
         if not found:
             report["problems"].append(f"{name} not found in the first lines")
-    positions = [(h, m.start()) for h in headings for m in [re.search(rf"^\s*{re.escape(h)}\s*$", text, re.M)] if m]
-    report["headings"] = [h for h, _ in positions]
-    missing = [h for h in headings if h not in report["headings"]]
+    default = headings is None
+    headings = HEADINGS if default else headings
+    positions = {}
+    for heading in headings:
+        titles = [heading] + (HEADING_ALIASES.get(heading, []) if default else [])
+        # As written, or all capitals (a PDF carries a CSS uppercase title so): a wrapped line that only says
+        # "experience" is not a heading.
+        either = "|".join(map(re.escape, titles + [t.upper() for t in titles]))
+        found = re.search(rf"^\s*(?:{either})\s*$", text, re.M)
+        if found:
+            positions[heading] = found.start()
+    report["headings"] = [h for h in headings if h in positions]
+    missing = [h for h in headings if h not in positions]
     if missing:
         report["problems"].append("headings not found as their own line: " + ", ".join(missing))
-    if [p for _, p in positions] != sorted(p for _, p in positions):
+    order = sorted(positions, key=positions.get)
+    accepted = [report["headings"]]
+    if default and "Education" in positions:
+        # Someone starting out puts education before the skills.
+        early = [h for h in report["headings"] if h != "Education"]
+        early.insert(1 if "Summary" in early else 0, "Education")
+        accepted.append(early)
+    if order not in accepted:
         report["problems"].append("headings come out of order")
+    report["headings"] = order
     broken = len(re.findall(r"[�]|\(cid:\d+\)", text))
     if broken:
         report["problems"].append(f"{broken} unreadable glyphs (font without a text map)")
@@ -172,6 +207,26 @@ def unknown_terms(posting, vocab):
             continue
         seen.append(word)
     return seen
+
+
+def frequent_phrases(posting, vocab):
+    """The posting's two-word phrases, and the single words it repeats, most frequent first."""
+    text = posting.lower()
+    for pattern in vocab.values():
+        text = pattern.sub("|", text)
+    pairs, words = Counter(), Counter()
+    for clause in re.split(r"[^\w\s/'+#-]+|\n", text):
+        run = []
+        for word in clause.split() + [""]:
+            word = word.strip("'-/")
+            if len(word) > 1 and word not in FILLER and not word.isdigit():
+                run.append(word)
+                continue
+            pairs.update(f"{a} {b}" for a, b in zip(run, run[1:]))
+            words.update(run)
+            run = []
+    repeated = Counter({w: n for w, n in words.items() if n > 1 and not any(w in p.split() for p in pairs)})
+    return [phrase for phrase, _ in (pairs + repeated).most_common(PHRASES)]
 
 
 def in_master(pattern, master, negation):
@@ -210,8 +265,16 @@ def keywords(posting, cv, master, vocabulary):
     def score(rs):
         return round(100 * sum(weight[r["status"]] for r in rs) / len(rs)) if rs else None
 
-    return {"rows": rows, "score_required": score([r for r in rows if r["required"]]), "score_all": score(rows),
-            "unknown": unknown_terms(posting, vocab)}
+    result = {"rows": rows, "score_required": score([r for r in rows if r["required"]]), "score_all": score(rows),
+              "unknown": unknown_terms(posting, vocab)}
+    if not rows:
+        why = "none of your vocabulary's terms is in this posting" if vocab else "your vocabulary has no terms"
+        result["warning"] = (f"No coverage: {why}. Fill your vocabulary: add to \"terms\" in cv-vocabulary.json the words "
+                             "of your field that this posting asks for, each with its aliases "
+                             "(\"Wound care\": [\"wound care\", \"wound dressing\"]).")
+        listed = {t.lower() for t in result["unknown"]}
+        result["unknown"] += [p for p in frequent_phrases(posting, vocab) if p not in listed]
+    return result
 
 
 def markdown(report):
@@ -225,6 +288,7 @@ def markdown(report):
         out += [f"- **Problem:** {p}" for p in a["problems"]] or ["- No problem found"]
     k = report["keywords"]
     out += ([""] if out else []) + ["## " + SECTIONS["keywords"],
+        f"- **{k['warning']}**" if "warning" in k else
         f"- Coverage of required terms: **{k['score_required']}%** · all terms: {k['score_all']}% (near counts half)"]
     for status in ("found", "master", "near", "missing"):
         rows = [r for r in k["rows"] if r["status"] == status]
@@ -238,12 +302,13 @@ def markdown(report):
 
 
 def build(posting_path, cv_path, vocabulary, master_paths=(), with_ats=False):
-    posting = open(posting_path, encoding="utf-8").read()
+    with open(posting_path, encoding="utf-8") as f:
+        posting = f.read()
     cv = read_text(cv_path)
     master = "\n".join(read_text(p) for p in master_paths)
     report = {"ats": None, "keywords": keywords(posting, cv, master, vocabulary)}
     if with_ats and cv_path.lower().endswith(".pdf"):
-        report["ats"] = ats(cv_path, cv, vocabulary.get("headings") or HEADINGS, int(vocabulary.get("max_pages", 2)))
+        report["ats"] = ats(cv_path, cv, vocabulary.get("headings") or None, int(vocabulary.get("max_pages", 2)))
     return report
 
 
@@ -257,6 +322,8 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     report = build(args.posting, args.cv, load_vocabulary(args.vocabulary), args.master, args.ats)
+    if "warning" in report["keywords"]:
+        print(f"cv_match: {report['keywords']['warning']} File: {args.vocabulary}", file=sys.stderr)
     print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else markdown(report))
     return 0
 

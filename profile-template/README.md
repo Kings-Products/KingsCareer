@@ -23,7 +23,8 @@ otherwise.
 | [templates/](templates/) | Your approved texts — invitation note, DM, application email, cover letter, relocation sentence — in each language; its README says where each one lives (a file here, or another source) | `linkedin-outreach`, `application-email`, `ats-apply` (cover letter) |
 | [pipeline.md](pipeline.md) | Opportunities (roles found and kept as a record), outreach and queue, one row each — and the applications too, unless the pipeline format is `notion` | `job-intake`, `job-sweep`, `job-apply`, `ats-apply`, `application-email`, `inbox-triage`, `linkedin-outreach`, `pipeline-keeper` |
 | [sources.md](sources.md) | The job sources you sweep: search terms, frequency, the LinkedIn sources, your own sources (company boards, people's lists) with their tested access, and companies to watch | `job-sweep`, `source-check`, `source-discovery` |
-| `rejected.md` (written by the first sweep) | The postings the sweeps read and dropped, with the reason, so they are not read again; delete a row to have its posting judged again | `job-sweep` |
+| `rejected.md` (written by the first sweep) | The postings the sweeps read and dropped, with the reason, so they are not read again; delete a row to have its posting judged again. `not-target` rows count only for the targeting that dropped them (`search-state.json`, written by the sweep, keeps what was searched) | `job-sweep` |
+| [cv/texts.md](cv/texts.md) | Your approved CV texts, one block per section and language; every CV is built from them (a Notion page works too, see *Your CV*) | `ats-apply` (tailored CV), `cv-tailor` |
 | [cv-vocabulary.json](cv-vocabulary.json) | The terms of your field and their aliases, for the keyword match of a tailored CV | `ats-apply` (CV match command), `cv-tailor`, `cv-match-reviewer` |
 | [sites.md](sites.md) | Site notes: selectors, traps and quirks of specific job sites, careers pages and talent platforms, learned form by form | `ats-apply`, `platform-profile` |
 | [processes.md](processes.md) | Only with a markdown pipeline: how each selection process is kept as a file in the Processes folder (status, phase, offer, history, pending items, contacts) | `process-log`, `process-analyst`, `history-keeper`, `inbox-triage` |
@@ -51,7 +52,9 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Blind review target (the job the reviewer hires for, when the user names none) | e.g. `Senior backend engineer, remote` |
 | CV match command (keyword report of a CV against a posting; used for tailored CVs; the report's sections are the plugin's `ats-apply/match-report.md`) | `none` (e.g. `python3 -I <plugin>/skills/ats-apply/scripts/cv_match.py --posting <posting> --cv <cv> --master <master> --vocabulary <profile>/cv-vocabulary.json`) |
 | CV vocabulary (your terms and aliases for the match command; template: [cv-vocabulary.json](cv-vocabulary.json)) | `cv-vocabulary.json` |
-| Tailored CV build (master CV source and the command that prints a PDF from a copy of it) | `none` (e.g. `source: cv/master.md` · `build: python3 cv/build.py --from <md> --out <out>`) |
+| CV texts (the one place your CV is written; see *Your CV*) | `none` (e.g. `cv/texts.md`, or `notion: <page id>`) |
+| CV build options (the plugin's builder only) | `none` (e.g. `--education-first --template cv/template.html`) |
+| Tailored CV build (only with a builder of your own: its master CV source and the command that prints a PDF from a copy of it; `none` → the plugin builds from the CV texts) | `none` (e.g. `source: cv/master.md` · `build: python3 cv/build.py --from <md> --out <out>`) |
 | Cover letter files, one per language | e.g. `en: ~/Documents/CV/CoverLetter-en.pdf` |
 | Public link to the CV (for messages that can't attach) | `https://…/CV-en.pdf` |
 | Pipeline format | `markdown table` (or `csv`, `notion`) |
@@ -84,6 +87,41 @@ means "I don't have this", and the skill takes the path the row describes for it
 | Notion text pages (only when your texts and rules live in Notion: their ids in `notion.json` → `pages` → `texts`, `rules`; the plugin's hook copies them to `.cache/` before each flow; without them the flows read this folder's markdown files) | `none` |
 | Sweep resume command (continues a scheduled sweep the usage limit paused, from where it stopped; `none` → a stopped sweep can only run again) | `none` (e.g. `kings schedule resume job-sweep`) |
 
+## What each automation needs
+
+An automation with something missing doesn't start: it says what and where to write it. Check all of them with
+`python3 -I <plugin>/lib/requirements.py`, or some with their names after it (`--json` for the same data).
+
+## Your CV
+
+Write your texts once, in [cv/texts.md](cv/texts.md) (the file explains its own format), and name it in **CV
+texts** above. Then ask Claude "build my CV": the plugin builds it from the texts, one PDF per language. By hand:
+
+```
+python3 -I <plugin>/skills/ats-apply/scripts/cv_build.py --from cv/texts.md --out cv/out
+```
+
+Point **CV files** at the PDFs it writes. It prints them with Chrome, Edge, Chromium, Brave, Vivaldi or Opera,
+whichever it finds and can print with (`--browser <path>` picks one); on Windows, Edge is already there. Without
+any (Firefox and Safari can't print from a command), it writes the HTML for you to save as PDF from the browser.
+`--lang <code>` builds one language, `--education-first` moves education right after the summary (for someone
+starting out), `--compact` uses smaller type and spacing for a dense CV (the build suggests it past two pages and
+never shrinks on its own), and `--name <name>` names the files. A tailored CV is built from an edited copy of the texts: this
+file is never changed by it.
+
+- **A Notion page instead of the file:** set CV texts to `notion: <page id>` and build with `--page <page id>`
+  (needs the Notion CLI, `ntn`). Each section is a heading 2; under it, a tab per language with the flag as
+  its icon or the language as its name, and in the tab the same lines as in the file (a synced block is fine).
+  Callouts and toggles are your notes and are ignored; any other text outside the tabs is reported.
+- **Another template:** copy `<plugin>/skills/ats-apply/templates/cv.html` into this folder, change it, and pass it
+  with `--template` (in **CV build options**, so tailored CVs use it too). Files it names are looked for next to it.
+  Keep its `{{headline}}` and `{{contact}}`: without them the title and the contacts are lost and the build exits 5.
+  A template is a web page the browser runs, scripts included: **use only one you trust**. The plugin folder is
+  replaced on every update: never edit the template there.
+- **Your own builder:** name it in **Tailored CV build**; the plugin then uses your command and nothing above.
+- **Profile made from an older template, with a CV in Portuguese:** remove `headings` from your
+  `cv-vocabulary.json`. While it is there, the parser check asks every CV for exactly those section titles.
+
 ## What runs after a sweep
 
 Each part is `off` until you turn it `on`. Your scheduler runs
@@ -96,6 +134,7 @@ plugin's `schedules/README.md` → *The chain after a sweep*.
 | Apply to the roles that fit after a sweep (`job-apply`, when the Application queue has roles) | `off` |
 | Check new sources after a sweep (the employers of the postings found go to the Source queue as leads, and `source-check` validates them after the last sweep; needs a Source queue) | `off` |
 | Job start command (starts a scheduled job by name, `{job}` replaced, run without a shell; `none` → the chain only says what would start) | `none` (e.g. `kings schedule trigger {job}`) |
+| Job caught-up command (for a scheduler that runs a job once more when it was started while running: drops that request, `{job}` replaced, because the run already takes what arrived; `none` → at worst an extra, empty run) | `none` (e.g. `kings schedule caught-up {job}`) |
 | Last sweep of the day (the job after which new sources are checked; `none` → every sweep) | `none` (e.g. `job-sweep-linkedin`) |
 | Repair scripts after these sweeps (job names, comma separated; `none` → every sweep) | `none` (e.g. `job-sweep`) |
 

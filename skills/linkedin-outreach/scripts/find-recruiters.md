@@ -4,8 +4,9 @@ How to list the people who recruit **today** at one company, from LinkedIn's own
 a single profile. Used by `job-apply` §4c (after an application, when the profile's rules turn it on) and by
 `linkedin-outreach` when the user names a company and asks for its recruiters.
 
-**Read-only. Before any page:** the LinkedIn pause file is clear (`linkedin-outreach` §0). 9 to 12 seconds
-between page loads, one LinkedIn page at a time, in a tab of its own that is closed after. A warning of any kind
+**Read-only. Before any page:** the LinkedIn pause file is clear (`linkedin-outreach` §0). The pace is
+`rules.md` → Discovery → *Pace of LinkedIn reading* (empty → 45 seconds between page loads, 4 minutes between
+companies): one LinkedIn page at a time, in a tab of its own that is closed after. A warning of any kind
 (unusual traffic, a verification, a limit) → stop, write the pause file, report what was read so far.
 
 ## 1. The company's slug
@@ -23,27 +24,45 @@ A slug resolved once belongs in the profile's site notes for that company, so th
 
 ## 2. The People tab
 
-`https://www.linkedin.com/company/<slug>/people/?keywords=<terms>` lists **current** employees only (the
-`company=` filter of the general people search also mixes in former employers, so it does not answer "who works
-there today"). An optional `&facetGeoRegion=<id>` narrows by region; copy the id from LinkedIn's own filter URL.
+`https://www.linkedin.com/company/<slug>/people/` lists **current** employees only.
 
-- `keywords` accepts `OR`: `recruiter OR talent OR sourcer`, in the interface languages that matter. It matches
-  **anywhere in the profile**, so filter the result by headline yourself.
-- Each result is a `main li` that holds an `a[href*="/in/"]`; the degree shows as "· 2nd". Twelve load at a time:
-  press the page's "show more results" button (its label follows the interface language) until no new card appears.
-- The counter at the top says how many matched: report it with the number read.
+1. In "What they do" (the block's name follows the interface language), press **Human Resources**. The address
+   gets `?facetCurrentFunction=12` and the list is filtered. Opening the page with that parameter already in the
+   address may be ignored: check that the filter shows as selected. A `?keywords=` in the address is dropped by
+   LinkedIn, so it filters nothing.
+2. Scroll to the end, and press "show more results" when it appears, until no new person shows up.
+3. Read the people from their links, not from the cards: a card is not always a `main li`.
 
 ```js
-[...document.querySelectorAll('main li')].filter(li => li.querySelector('a[href*="/in/"]')).map(li => {
-  const slug = li.querySelector('a[href*="/in/"]').pathname.match(/\/in\/([^/]+)/)[1];
-  const lines = li.innerText.split('\n').map(s => s.trim()).filter(Boolean);
-  const degree = (li.innerText.match(/·\s*(\d)/) || [])[1];
-  const headline = lines.filter(l => !/connect|message|follow|^·|^\d+ (?:mutual|connection)/i.test(l))[1] || '';
-  return {name: lines[0], degree, headline, slug};
-})
+const people = new Map();
+const noise = /^(connect|message|follow|following|pending)$|^·|mutual connection|degree connection/i;
+const linesOf = el => el.innerText.split('\n').map(s => s.trim()).filter(l => l && !noise.test(l));
+const alone = el => new Set([...el.querySelectorAll('a[href*="/in/"]')].map(x => x.pathname)).size === 1;
+for (const a of document.querySelectorAll('main a[href*="/in/"]')) {
+  const slug = decodeURIComponent(a.pathname.match(/\/in\/([^/]+)/)[1]);
+  let card = a.closest('main li');
+  if (!card || !alone(card)) {  // climb to the block with the degree and the headline, never up to the page itself
+    card = a;
+    while (!(/·\s*\d/.test(card.innerText) && linesOf(card).length > 1) && !card.parentElement.matches('main') && alone(card.parentElement))
+      card = card.parentElement;
+  }
+  const degree = (card.innerText.match(/·\s*(\d)/) || [])[1];
+  // no degree: the block may be the page itself, so the person is listed by slug only, to be checked by hand
+  const text = degree || card.matches('li') ? linesOf(card) : ['', ''];
+  if (!people.has(slug) && text.length) people.set(slug, {name: text[0], degree, headline: text[1] || '', slug});
+}
+[...people.values()]
 ```
 
-Adjust the filter words to the interface language. Return the list as JSON: `name`, `degree`, `headline`, `slug`.
+Adjust `noise` to the interface language. Human Resources also holds people who don't recruit: filter by
+headline. The counter at the top says how many matched: report it with the number read.
+
+**The filter isn't there** (a small company, a changed page) → the people search:
+`https://www.linkedin.com/search/results/people/?keywords=recruiter&currentCompany=%5B%22<id>%22%5D`. The id is the
+number after `currentCompany=%5B%22` in the HTML of the People tab. One term per search (`recruiter`,
+`talent acquisition`, the interface language's word).
+
+Return the list as JSON: `name`, `degree`, `headline`, `slug`.
 
 ## 3. What to do with the list
 

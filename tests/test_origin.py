@@ -28,6 +28,34 @@ def web(pages):
 
 
 class FindTest(unittest.TestCase):
+    def test_a_posting_on_a_shipped_sources_hiring_system_is_direct(self):
+        for url in ("https://acme.vagas.solides.com.br/vaga/970984",
+                    "https://www.jobs.nhs.uk/candidate/jobadvert/A1583-26-00001"):
+            with self.subTest(url):
+                get = web({})
+                self.assertEqual(origin.find(url + "?utm_source=x", "Acme → Nurse", True, get=get)["url"], url)
+                self.assertEqual(get.asked, [])
+
+    def test_the_nhs_beta_address_is_the_same_posting(self):
+        got = origin.find("https://beta.jobs.nhs.uk/candidate/jobadvert/A1", get=web({}))
+        self.assertEqual(got["url"], "https://www.jobs.nhs.uk/candidate/jobadvert/A1")
+
+    def test_workables_job_board_is_not_the_companys_posting(self):
+        board = "https://jobs.workable.com/view/abc"
+        get = web({board: '<a href="https://apply.workable.com/acme/j/0123456789/">Apply now</a>'})
+        got = origin.find(board, "Acme → Nurse", True, get=get)
+        self.assertEqual((got["status"], got["url"]), ("found", "https://apply.workable.com/acme/j/0123456789/"))
+        self.assertEqual(get.asked, [board])
+
+    def test_a_company_whose_name_ends_in_jobs_is_still_on_a_hiring_system(self):
+        url = "https://acmejobs.workable.com/j/0123456789"
+        self.assertEqual(origin.find(url, get=web({}))["status"], "direct")
+
+    def test_a_whatjobs_link_is_left_to_the_agent_without_a_request(self):
+        get = web({})
+        got = origin.find("https://de.whatjobs.com/pub_api__cpl__1__2?utm_source=x", "Acme → Nurse", True, get=get)
+        self.assertEqual((got["status"], get.asked), ("agent", []))
+
     def test_a_hiring_system_link_is_the_origin_without_a_request(self):
         get = web({})
         self.assertEqual(origin.find(GH + "?utm_source=x", get=get)["status"], "direct")
@@ -69,6 +97,12 @@ class FindTest(unittest.TestCase):
         self.assertEqual(got["status"], "direct")
 
 
+class NamesRoleTest(unittest.TestCase):
+    def test_a_role_of_one_rung_word_is_not_any_page(self):
+        self.assertFalse(origin.names_role("Acme → Principal", "https://acme.example.com/p/1", "<title>Cook</title>"))
+        self.assertTrue(origin.names_role("Acme → Principal", "https://acme.example.com/p/1", "<h1>Principal</h1>"))
+
+
 class CompanyBoardTest(unittest.TestCase):
     def board(self, jobs):
         return web({"https://api.ashbyhq.com/posting-api/job-board/zopa": json.dumps({"jobs": [
@@ -97,6 +131,8 @@ class LinkTest(unittest.TestCase):
     def test_posting_url(self):
         for url, want in (("https://jobs.lever.co/a/1/apply?utm_source=x&gh_jid=7", "https://jobs.lever.co/a/1?gh_jid=7"),
                           ("https://job-boards.greenhouse.io/embed/job_app?token=824&for=coin", "https://job-boards.greenhouse.io/coin/jobs/824"),
+                          ("https://Boards.Greenhouse.io/embed/job_app?token=824&for=coin", "https://job-boards.greenhouse.io/coin/jobs/824"),
+                          ("https://othergreenhouse.io/embed/job_app?token=824&for=coin", "https://othergreenhouse.io/embed/job_app?token=824&for=coin"),
                           ("https://acme.com/jobs#ios-developer", "https://acme.com/jobs#ios-developer"),
                           ("https://acme.com/jobs/1#apply", "https://acme.com/jobs/1")):
             self.assertEqual(origin.posting_url(url), want)

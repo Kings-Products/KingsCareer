@@ -45,6 +45,14 @@ def run(args, routes):
     return code, json.loads(out.getvalue()), net
 
 
+class Terms(unittest.TestCase):
+    def test_a_plural_title_matches_as_the_targeting_reads_it(self):
+        board = {"jobs": [{"title": t, "absolute_url": "https://example.com/%d" % n}
+                          for n, t in enumerate(("Registered Nurses", "Nursery Assistant"))]}
+        _, out, _ = run(["https://job-boards.greenhouse.io/acme", "--terms", "nurse"], {"greenhouse": board})
+        self.assertEqual([j["title"] for j in out["jobs"]], ["Registered Nurses"])
+
+
 class Normalisation(unittest.TestCase):
     def test_day_from_iso_and_epoch_milliseconds(self):
         self.assertEqual(ats.day("2026-03-05T10:00:00Z"), "2026-03-05")
@@ -427,6 +435,13 @@ class CommandLine(unittest.TestCase):
         _, out, _ = run(["https://job-boards.greenhouse.io/acme", "--since", "2026-02-01"], {"greenhouse": self.GREENHOUSE})
         self.assertEqual([j["title"] for j in out["jobs"]], ["Senior iOS Engineer", "BIOS Firmware Engineer", "Iosevka Font Designer",
                                                          "Undated iOS Role"])
+
+    def test_a_since_with_a_time_keeps_the_jobs_of_its_day(self):
+        found = [run(["https://job-boards.greenhouse.io/acme", "--since", since], {"greenhouse": self.GREENHOUSE})[1]["jobs"]
+                 for since in ("2026-03-01", "2026-03-01 23:59")]
+        self.assertEqual(found[0], found[1])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run(["https://job-boards.greenhouse.io/acme", "--since", "30/12/2026"], {"greenhouse": self.GREENHOUSE})
 
     def test_a_board_that_does_not_answer_exits_1_with_an_error(self):
         code, out, net = run(["https://job-boards.greenhouse.io/ghost"], {})

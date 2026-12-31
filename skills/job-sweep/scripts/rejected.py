@@ -16,7 +16,9 @@ Reasons. Final ones are not read again: `old`, `not-target`, `evergreen`, and `c
 posting may open again. The others say the posting
 could not be read (`blocked`, `login`, `unreadable`): it is read again when its source lists it again, and only after
 failing on MAX_TRIES different days is it given up, which `collect` prints so the report can tell the user. To have a posting
-judged again, delete its row. The aggregator links that led to a posting (`via`) are filed with it.
+judged again, delete its row. A `not-target` row is final only for the search that dropped it: its Source cell
+carries the targeting's fingerprint in a comment (target_rule.py), and a row with none belongs to the search in force
+when this was first read. A run whose targeting was edited after it started files no `not-target` posting. The aggregator links that led to a posting (`via`) are filed with it.
 A page shared by several jobs (a careers page, a board's list) is never filed. Python 3.9+, standard library only.
 """
 import datetime
@@ -41,9 +43,10 @@ CLOSED_DAYS = 30
 LISTS = re.compile(r"(^|/)(careers?|jobs?|vagas|carreiras?|vacancies|join-us|openings?|positions?|(open|current)-(roles?|positions?|jobs?)|"
                    r"job-openings|work-with-us|trabalhe-conosco)$")
 BOARD_ROOT = re.compile(r"(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com)(/[^/]+)?$")
-WORKDAY_HOST = re.compile(r"//([^/]+\.myworkdayjobs\.com)/", re.I)
+SEARCH = re.compile(r"\s*<!-- search ([0-9a-f]+) -->")
 HEADER = ("# Rejected postings\n\nPostings the sweeps read and dropped, so they are not read again. Written by the "
-          "plugin's `rejected.py`;\ndelete a row to have its posting judged again.\n\n"
+          "plugin's `rejected.py`;\ndelete a row to have its posting judged again. A `not-target` row\n"
+          "counts only while the targeting that dropped it is still yours.\n\n"
           "| Date | Reason | Posting | Source | Link |\n|---|---|---|---|---|\n")
 
 
@@ -57,7 +60,8 @@ def run_date(run):
 
 
 def rows():
-    """(date, reason, title, source, link) of each row of the table; [] when there is no file."""
+    """(date, reason, title, source, link, search) of each row of the table; [] when there is no file. `search`
+    is the targeting fingerprint of the row, None when it has none."""
     try:
         with open(path(), encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -67,16 +71,15 @@ def rows():
     for line in lines:
         cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
         if len(cells) == 5 and cells[1] in FINAL + RETRY:
-            out.append((cells[0], cells[1], cells[2], cells[3], cells[4].strip("<>").replace("%7C", "|")))
+            search = SEARCH.search(cells[3])
+            out.append((cells[0], cells[1], cells[2], SEARCH.sub("", cells[3]), cells[4].strip("<>").replace("%7C", "|"),
+                        search.group(1) if search else None))
     return out
 
 
 def job_key(link):
-    """The posting's key in the table, "" for a page several jobs share. A Workday number only counts with its tenant."""
+    """The posting's key in the table, "" for a page several jobs share."""
     key = link_key(link)
-    host = WORKDAY_HOST.search(link or "")
-    if host and "://" not in key:
-        return host.group(1).lower() + "/" + key
     if "://" in key and "?" not in key and "#" not in key:
         path = key.split("://", 1)[1].partition("/")[2]
         if not path or LISTS.search(path) or BOARD_ROOT.search(key):
@@ -89,9 +92,13 @@ def ledger(today=None):
     today = datetime.date.fromisoformat(today) if today else datetime.date.today()
     reopen = (today - datetime.timedelta(days=CLOSED_DAYS)).isoformat()
     out, tries = {}, {}
-    for date, reason, _, _, link in rows():
+    table = rows()
+    if any(row[1] == "not-target" for row in table):
+        import target_rule  # here: it imports this module
+        current, unmarked = target_rule.fingerprint(), target_rule.search_state()["rows"]
+    for date, reason, _, _, link, search in table:
         key = job_key(link)
-        if not key or reason == "closed" and date <= reopen:
+        if not key or reason == "closed" and date <= reopen or reason == "not-target" and (search or unmarked) != current:
             continue
         if reason in FINAL:
             out[key] = (date, reason)
@@ -106,10 +113,19 @@ def text_cell(value):
     return re.sub(r"\s+", " ", str(value or "").replace("|", "/")).strip()
 
 
-def record(entries, date):
+def record(entries, date, run=None):
     """Adds (reason, link, title, source) entries to the table; returns (added, given up). A posting already
-    decided is left alone, and one that could not be read counts once per day."""
-    done, seen = ledger(date), {(d, job_key(link)) for d, _, _, _, link in rows()}
+    decided is left alone, and one that could not be read counts once per day. `run`: the run folder; no
+    `not-target` entry is filed when the targeting is no longer the one it started with."""
+    import target_rule  # here: it imports this module
+    search = run and target_rule.run_search(run)
+    if search and search["rows"] != target_rule.fingerprint():
+        # Neither search is sure to be the one that dropped it (the edit may be undone): read it again.
+        kept = [entry for entry in entries if entry[0] != "not-target"]
+        if len(kept) < len(entries):
+            print(f"{len(entries) - len(kept)} not-target links not filed: the search changed during this run")
+        entries = kept
+    done, seen = ledger(date), {(d, job_key(link)) for d, _, _, _, link, _ in rows()}
     added = []
     for reason, link, title, source in entries:
         key = job_key(link)
@@ -120,7 +136,10 @@ def record(entries, date):
         seen.add((date, key))
         if reason in FINAL:
             done[key] = (date, reason)
-        added.append((date, reason, text_cell(title), text_cell(source), f"<{link.strip().replace('|', '%7C')}>"))
+        source = text_cell(source)
+        if reason == "not-target":
+            source += f" <!-- search {target_rule.fingerprint()} -->"
+        added.append((date, reason, text_cell(title), source, f"<{link.strip().replace('|', '%7C')}>"))
     if added:
         new = not os.path.exists(path())
         with open(path(), "a", encoding="utf-8") as f:
@@ -136,6 +155,15 @@ def dead_end(card):
     return "closed" if apply.startswith("gone") else "blocked" if apply.startswith(("blocked", "no way")) else None
 
 
+def card_entries(card, reason):
+    """One entry per link that leads to the posting. The copies for other places share its text, so what the text
+    ruled out rules them out too; what was closed or old about one link says nothing about theirs."""
+    links = [card.get("link") or "", *(card.get("via") or [])]
+    if reason == "not-target" and "check_description" in card:
+        links += [copy.get("link") for copy in card.get("copies") or []]
+    return [(reason, link, card.get("title"), card.get("source")) for link in [u for u in links if u] or [""]]
+
+
 def skipped_cards(run):
     """(path, entries) of the cards the run dropped, one entry per link that leads to the posting."""
     for file in sorted(glob.glob(os.path.join(run, "cards", "*.json")) + glob.glob(os.path.join(run, "cards-not-target", "*.json"))):
@@ -148,8 +176,7 @@ def skipped_cards(run):
             reason = dead_end(card)
         else:
             continue
-        links = [u for u in [card.get("link") or "", *(card.get("via") or [])] if u]
-        yield file, [(reason, link, card.get("title"), card.get("source")) for link in links or [""]]
+        yield file, card_entries(card, reason)
 
 
 def collect(run):
@@ -171,7 +198,7 @@ def collect(run):
         if skipped and os.path.basename(os.path.dirname(file)) == "cards":
             os.makedirs(os.path.join(run, "cards-rejected"), exist_ok=True)
             shutil.move(file, os.path.join(run, "cards-rejected", os.path.basename(file)))
-    added, given_up = record(entries, run_date(run))
+    added, given_up = record(entries, run_date(run), run)
     final = sum(1 for a in added if a[1] in FINAL)
     print(f"{len(added)} postings filed in {path()}: {final} not to be read again, {len(added) - final} to retry")
     for a in {a[2]: a for a in given_up}.values():

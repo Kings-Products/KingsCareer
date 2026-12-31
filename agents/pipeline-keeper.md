@@ -47,8 +47,9 @@ or not (the sweep dedupes against it):
 
 `Opened | Item | Blocked by | Owner`
 
-**`status`** → find the row by `KEY` in `TABLE` and replace its `Status` (and `Next step` or
-`Note`, when given). A row that doesn't exist → `STATUS: NOT_FOUND`; don't create it.
+**`status`** → find the row by `KEY` in `TABLE` and replace its `Status` (and `Next step`, when
+given). A `Note` given is added after what the cell already holds, a link included; never replace it. A `LINK` given
+(`opportunities` only) replaces the row's `Link` cell: the caller sends only a link it saw open. A row that doesn't exist → `STATUS: NOT_FOUND`; don't create it.
 
 ## Rules
 
@@ -57,7 +58,9 @@ or not (the sweep dedupes against it):
   row quoted; don't add. The caller decides. (`job-intake` already checked; this is the safety
   net for every other caller.)
 - **Before adding an opportunity row, search for the link** (the posting's own id inside it, tracking
-  parameters ignored) and then for company + role. Found → `STATUS: DUPLICATE` with the row quoted.
+  parameters ignored) and then for company + role. Found → `STATUS: DUPLICATE` with the row quoted (the caller
+  may then send a `status` that adds the new link to its `Note`). Only `closed` rows of that company + role, none
+  with the link → add the row, its `Note` starting with `reopened`.
   An application to a recorded opportunity also sets that opportunity's status to `applied` when
   the caller asks (`EVENT: status`, `TABLE: opportunities`).
 - Status vocabulary of the Opportunities table: `open`, `applied`, `closed`, `skipped: <why>`.

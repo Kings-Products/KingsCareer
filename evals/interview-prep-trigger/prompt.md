@@ -8,4 +8,4 @@ timeout_seconds: 120
 allowed_tools: [Read, Glob, Grep, Skill]
 disallowed_tools: [Agent]
 ---
-I have a technical test on an online coding platform next Tuesday for a Senior iOS role at Acme Corp. Prepare me for it.
+I have a demo lesson next Tuesday for a biology teacher role at Acme School. Prepare me for it.

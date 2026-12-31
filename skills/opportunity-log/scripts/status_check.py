@@ -50,6 +50,8 @@ for folder in (os.path.join(HERE, "..", "..", "job-sweep", "scripts", "notion"),
         sys.path.append(folder)
 import linkedin_pause  # noqa: E402
 from career_profile_path import profile_dir  # noqa: E402
+from link_keys import DEVELOPER, RUNGS, link_key  # noqa: E402
+from origin import applies_there  # noqa: E402
 
 UA = "Mozilla/5.0 (compatible; kings-career-status-check)"
 # Full sentences about this job: they close a record even when the role's title is still on the page.
@@ -75,7 +77,7 @@ CLOSED_PHRASES = STRONG_PHRASES + LOOSE_PHRASES
 GENERIC_PHRASES = {"has expired", "no longer available", "no longer open", "no longer active", "page you are looking for"}
 CHALLENGE = ["just a moment", "cf-chl", "attention required", "enable javascript and cookies", "captcha",
              "access denied", "verify you are human", "checking your browser"]
-STOP_WORDS = set("the and for with senior sr jr lead staff principal engineer developer software mobile remote "
+STOP_WORDS = set("the and for with senior sr jr engineer developer software mobile remote "
                  "full time of a an at in".split())
 POST_ONLY = re.compile(r"linkedin\.com/(?:posts/|feed/update/|pulse/)", re.I)
 THROTTLE = {"linkedin": 2.0}
@@ -151,7 +153,8 @@ def title_in(title, text, strict=False):
         return True
     if strict:
         return False
-    words = [w for w in re.findall(r"[a-z0-9+#.]{3,}", role) if w not in STOP_WORDS] or re.findall(r"[a-z0-9]{3,}", role)
+    stop = STOP_WORDS | RUNGS if DEVELOPER.search(role) else STOP_WORDS
+    words = [w for w in re.findall(r"[a-z0-9+#.]{3,}", role) if w not in stop] or re.findall(r"[a-z0-9]{3,}", role)
     return bool(words) and sum(has_word(text, w) for w in words) / len(words) >= 0.7
 
 
@@ -163,11 +166,17 @@ def api_verdict(status, name):
     return "unverified", f"{name} API HTTP {status}"
 
 
+def on_site(host, domain):
+    """The site itself or one of its subdomains, never a name that only contains it."""
+    host = host.lower().split(":")[0].rstrip(".")
+    return host == domain or host.endswith("." + domain)
+
+
 def by_api(host, segs, query, get):
     """The ATS's public API answer for a deep link, or None when the host has no such API here."""
-    if host.endswith("greenhouse.io") and not host.startswith("boards-api") and len(segs) >= 3 and segs[1] == "jobs":
+    if on_site(host, "greenhouse.io") and not host.startswith("boards-api") and len(segs) >= 3 and segs[1] == "jobs":
         return api_verdict(get(f"https://boards-api.greenhouse.io/v1/boards/{segs[0]}/jobs/{segs[2]}")[0], "Greenhouse")
-    if host.endswith("lever.co") and len(segs) >= 2:
+    if on_site(host, "lever.co") and len(segs) >= 2:
         # The EU region has its own API host: asking the standard one about an EU posting answers 404 for a live job.
         api = "api.eu.lever.co" if host.endswith(".eu.lever.co") else "api.lever.co"
         return api_verdict(get(f"https://{api}/v0/postings/{segs[0]}/{segs[1]}")[0], "Lever")
@@ -198,7 +207,7 @@ def by_api(host, segs, query, get):
                 # isListed false only hides the posting from the public list; its direct link still works.
                 return ("open", "Ashby board lists it") if job.get("isListed", True) else ("open", "Ashby has it (isListed false: reachable by direct link only)")
         return "closed", f"Ashby board has {len(jobs)} postings, this one is absent"
-    if host.endswith("myworkdaysite.com") and "recruiting" in segs and "job" in segs:
+    if on_site(host, "myworkdaysite.com") and "recruiting" in segs and "job" in segs:
         i = segs.index("recruiting")
         if len(segs) > i + 3:
             rest = "/".join(segs[segs.index("job"):])
@@ -228,7 +237,7 @@ def by_api(host, segs, query, get):
         if ids and segs[1] in ids:
             return "open", "InHire board lists it"
         return "unverified", "not on the InHire board's list"
-    if host.endswith("myworkdayjobs.com"):
+    if on_site(host, "myworkdayjobs.com"):
         parts = [s for s in segs if not re.fullmatch(r"[a-z]{2}-[A-Z]{2}", s)]
         if "job" in parts and parts[0] != "job":
             rest = "/".join(parts[parts.index("job"):])
@@ -237,7 +246,7 @@ def by_api(host, segs, query, get):
                 return "closed", "Workday API 404"
             if status == 200 and '"jobPostingInfo"' in body:
                 return "open", "Workday API 200"
-    if host.endswith("oraclecloud.com"):
+    if on_site(host, "oraclecloud.com"):
         path = "/" + "/".join(segs)
         job, site = re.search(r"/job/(\d+)", path), re.search(r"/sites/([^/]+)", path)
         if job and site:
@@ -282,13 +291,13 @@ def by_page(record, url, get, phrases):
     old_parts, new_parts = [p for p in old.path.split("/") if p], [p for p in new.path.split("/") if p]
     ids = re.findall(r"[0-9a-f]{8}-[0-9a-f-]{27}|\d{5,}|[A-Za-z0-9]{8,}", old.path)
     if (final.rstrip("/") != url.rstrip("/") and len(old_parts) >= 2 and len(new_parts) <= 1
-            and not any(i in final for i in ids[-1:]) and "linkedin" not in new.netloc
+            and not any(i in final for i in ids[-1:]) and not on_site(new.netloc, "linkedin.com")
             and not title_in(record["title"], text, strict=True)):
         # A list page names roles of its own: a few shared words are no proof that this one is still there.
         if title_there:
             return "unverified", f"redirected to a list page that shares words with the title: {final}"
         return "closed", f"redirected to a list page: {final}"
-    if "linkedin.com" in new.netloc and re.search(r"/(?:posts|feed|in)/", final):
+    if on_site(new.netloc, "linkedin.com") and re.search(r"/(?:posts|feed|in)/", final):
         return "unverified", "redirects to a LinkedIn post or profile"
     if title_there and loose:
         return "unverified", f"title found, but only the loose phrase '{loose}' (not a sentence about this job)"
@@ -341,7 +350,7 @@ def verdict(record, phrases=CLOSED_PHRASES, get=None, today=None, expire_after=2
         return "unverified", "only a LinkedIn post" if (post or link) else "no link and no post"
     parsed = urllib.parse.urlparse(link)
     host, segs = parsed.netloc.lower(), [s for s in urllib.parse.unquote(parsed.path).split("/") if s]
-    if "linkedin.com" in host:
+    if on_site(host, "linkedin.com"):
         return linkedin_verdict(link)
     api = by_api(host, segs, parsed.query, get)
     if api and api[0] != "unverified":
@@ -349,11 +358,54 @@ def verdict(record, phrases=CLOSED_PHRASES, get=None, today=None, expire_after=2
     return by_page(record, link, get, phrases)
 
 
+# ---------------------------------------------------------------- a page: closed only when none of its links is open
+
+def safe_verdict(record, **options):
+    try:
+        return verdict(record, **options)
+    except Exception as error:  # one broken record never stops the run
+        return "unverified", "script error " + repr(error)[:150]
+
+
+def spare(record, found, evidence, table, **options):
+    """(verdict, evidence, the link that replaces the page's or None, the links left unconfirmed) once the other links
+    of a page whose Link is closed or expired were asked. `table` answers them; only one that applies_there counts."""
+    if found not in ("closed", "expired"):
+        return found, evidence, None, []
+    unsure, unsure_links = None, []
+    try:
+        for url in table():
+            if not applies_there(url, record.get("title") or "") or link_key(url) == link_key(record.get("link")):
+                continue
+            state, why = safe_verdict({**record, "link": url, "post": ""}, **options)
+            if state == "open":
+                return "open", f"open at another link of the page: {why}", url, []
+            if state == "unverified":
+                unsure = f"another link of the page is unconfirmed: {why}"
+                unsure_links.append(url)
+    except Exception as error:
+        unsure = "links table not read " + repr(error)[:150]
+    return ("unverified", unsure, None, unsure_links) if unsure else (found, evidence, None, [])
+
+
+def page_verdict(record, table, **options):
+    return spare(record, *safe_verdict(record, **options), table, **options)
+
+
 # ---------------------------------------------------------------- records: Notion and markdown
 
 def notion_db():
     import career_profile
     return career_profile.schema("opportunities"), career_profile
+
+
+def notion_links(record):
+    """The links table of a Notion record; [] for a markdown row, whose id is no page id."""
+    if not re.fullmatch(r"[0-9a-f]{32}", str(record.get("id")).replace("-", ""), re.I):
+        return []
+    from notion_api import api
+    from page_links import table_links
+    return table_links(record["id"], api)
 
 
 def export_notion():
@@ -446,11 +498,11 @@ def cmd_check(args):
     write = threading.Lock()
 
     def work(record):
-        try:
-            found, evidence = verdict(record, phrases, expire_after=args.expire_after)
-        except Exception as error:  # one broken record never stops the run
-            found, evidence = "unverified", "script error " + repr(error)[:150]
-        line = json.dumps({**record, "verdict": found, "evidence": evidence}, ensure_ascii=False)
+        found, evidence, link, unsure = page_verdict(record, lambda: notion_links(record), phrases=phrases,
+                                                     expire_after=args.expire_after)
+        result = {**record, "verdict": found, "evidence": evidence, **({"open_link": link} if link else {}),
+                  **({"unsure_links": unsure} if unsure else {})}
+        line = json.dumps(result, ensure_ascii=False)
         with write, open(args.out, "a", encoding="utf-8") as f:
             f.write(line + "\n")
 
@@ -487,11 +539,21 @@ def cmd_apply(args):
     db, _ = notion_db()
     wrote = 0
     for r in records:
+        if not transition(r):
+            continue
+        found, link = r["verdict"], None
+        # A verdict written by hand (the browser pass) has only seen the Link, unless it says it saw them all.
+        if not (found == "closed" and r.get("links_checked") is True):
+            found, _, link, unsure = spare(r, found, r.get("evidence"), lambda: notion_links(r))
+            if unsure:
+                print(f"kept open {r['id']}: other links unconfirmed: {' '.join(unsure)}")
+        r = {**r, "verdict": found, "open_link": link or r.get("open_link")}
         target = transition(r)
         if not target:
             continue
         if not args.yes:
-            print(f"would set {r['id']} {r['status']} -> {target}: {r['title']}")
+            print(f"would set {r['id']} {r['status']} -> {target}: {r['title']}"
+                  + (f" (Link -> {r['open_link']})" if r["open_link"] else ""))
             continue
         page = api(f"/v1/pages/{r['id']}")
         now = db.option_key("status", db.get(page["properties"], "status"))
@@ -500,6 +562,9 @@ def cmd_apply(args):
             continue
         props = {**db.payload("status", db.option("status", target)), **db.payload("checked_on", today)}
         api(f"/v1/pages/{r['id']}", "PATCH", {"properties": props})
+        if r["open_link"] and target == "active":
+            from page_links import swap_link
+            swap_link(r["id"], db.get(page["properties"], "link"), r["open_link"], db, api)
         wrote += 1
     print(f"{wrote} pages updated" if args.yes else "dry run: add --yes to write")
 
