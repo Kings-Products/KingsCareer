@@ -822,7 +822,13 @@ def read_template(path):
     if Path(path).resolve() != DEFAULT_TEMPLATE.resolve():
         # The HTML is written elsewhere: the template's own files are still looked for next to it.
         base = f'<base href="{html.escape(Path(path).resolve().parent.as_uri())}/">'
-        template = re.sub(r"<head\b[^>]*>", lambda m: m.group(0) + base, template, count=1, flags=re.I)
+        template = re.sub(r"<!--.*?-->\n?", "", template, flags=re.S)  # one may name the tag looked for
+        # A page may leave out <head>, and even <html>: the base then goes where the head would start.
+        for tag in ("<head", "<html", "<!doctype"):
+            place = re.search(tag + r"\b[^>]*>", template, re.I)
+            if place:
+                template = template[:place.end()] + base + template[place.end():]
+                break
     return template
 
 
