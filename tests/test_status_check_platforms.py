@@ -85,7 +85,8 @@ class LookAlikeHosts(unittest.TestCase):
     def test_a_site_named_like_linkedin_is_read_as_any_page(self):
         for host in ("notlinkedin.com", "linkedin.com.example.org"):
             self.assertEqual(self.asked(host, "/jobs/view/100001")[0], f"https://{host}/jobs/view/100001")
-        self.assertEqual(self.asked("www.linkedin.com", "/company/acme"), [])
+        for host in ("www.linkedin.com", "LinkedIn.com:443", "www.linkedin.com."):
+            self.assertEqual(self.asked(host, "/company/acme"), [])
 
 
 if __name__ == "__main__":

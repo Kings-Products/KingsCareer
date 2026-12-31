@@ -168,6 +168,7 @@ def api_verdict(status, name):
 
 def on_site(host, domain):
     """The site itself or one of its subdomains, never a name that only contains it."""
+    host = host.lower().split(":")[0].rstrip(".")
     return host == domain or host.endswith("." + domain)
 
 
@@ -290,13 +291,13 @@ def by_page(record, url, get, phrases):
     old_parts, new_parts = [p for p in old.path.split("/") if p], [p for p in new.path.split("/") if p]
     ids = re.findall(r"[0-9a-f]{8}-[0-9a-f-]{27}|\d{5,}|[A-Za-z0-9]{8,}", old.path)
     if (final.rstrip("/") != url.rstrip("/") and len(old_parts) >= 2 and len(new_parts) <= 1
-            and not any(i in final for i in ids[-1:]) and "linkedin" not in new.netloc
+            and not any(i in final for i in ids[-1:]) and not on_site(new.netloc, "linkedin.com")
             and not title_in(record["title"], text, strict=True)):
         # A list page names roles of its own: a few shared words are no proof that this one is still there.
         if title_there:
             return "unverified", f"redirected to a list page that shares words with the title: {final}"
         return "closed", f"redirected to a list page: {final}"
-    if on_site(new.netloc.lower(), "linkedin.com") and re.search(r"/(?:posts|feed|in)/", final):
+    if on_site(new.netloc, "linkedin.com") and re.search(r"/(?:posts|feed|in)/", final):
         return "unverified", "redirects to a LinkedIn post or profile"
     if title_there and loose:
         return "unverified", f"title found, but only the loose phrase '{loose}' (not a sentence about this job)"
