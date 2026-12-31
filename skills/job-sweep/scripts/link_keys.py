@@ -24,6 +24,7 @@ DEVELOPER = re.compile(
     r"front[- ]?end|full[- ]?stack)\s+lead\b|"
     rf"\b{_SOFTWARE}\s+(?:architect|arquitet[oa])\b|\barquitet[oa]\s+(?:de\s+)?{_SOFTWARE_PT}\b", re.I)
 RUNGS = {"lead", "staff", "principal"}
+WORKDAY = re.compile(r"\b(?:(?!wd\d+\.)([\w-]+)(?:\.wd\d+)?\.myworkdayjobs\.com|myworkdaysite\.com/(?:[\w-]{2,7}/)?recruiting/([\w-]+))/", re.I)
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 
@@ -32,15 +33,38 @@ def is_tracking(name):
     return name in TRACKING or name.startswith(("utm", "mc_", "trk", "_"))
 
 
+def workday_key(url):
+    """`employer/number` of a Workday job, "" when the address has no number. The site's name, the city and a language
+    (`/en-US/`) change between two links of one job, and two employers may use the same number. The number is all
+    that follows the first underscore after the title: it may have underscores itself (`R_2026_001`)."""
+    host = WORKDAY.search(url)
+    if not host:
+        return ""
+    parts = re.split(r"[?#]", url[host.end():])[0].lower().split("/")
+    start = next((n for n, part in enumerate(parts) if part in ("job", "details")), None)
+    if start is None:
+        return ""
+    parts = [part for part in parts[start + 1:] if part]
+    if "apply" in parts:
+        parts = parts[:parts.index("apply")]
+    number = parts[-1].partition("_")[2] if parts else ""
+    if not re.search(r"\d{3}", number) or re.fullmatch(r"(?:19|20)\d\d", number):
+        return ""
+    return f"{(host.group(1) or host.group(2)).lower()}/{number}"
+
+
 def link_key(url):
     """The part of a URL that identifies the posting."""
     if not url:
         return ""
+    workday = workday_key(url)
+    if workday:
+        return workday
     for pattern in (r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d{6,})", r"lever\.co/[^/]+/([0-9a-f-]{36})",
                     r"greenhouse\.io/[^/]+/jobs/(\d+)", r"[?&]gh_jid=(\d+)", r"ashbyhq\.com/[^/]+/([0-9a-f-]{36})",
                     r"himalayas\.app/companies/([^/]+/jobs/[^/?#]+)", r"jobgether\.com/offer/([0-9a-f]+)",
                     r"smartrecruiters\.com/[^/]+/(\d+)", r"gupy\.io/(?:jobs|job)/([^/?#]+)",
-                    r"myworkdayjobs\.com/.*?_(R-?\d+(?:-\d+)?)(?:[/?#]|$)", r"teamtailor\.com/jobs/(\d+)",
+                    r"teamtailor\.com/jobs/(\d+)",
                     r"workable\.com/(?:[^/]+/)?j/([0-9A-Fa-f]{10})", rf"inhire\.app/vagas/({UUID})"):
         m = re.search(pattern, url)
         if m:
@@ -63,15 +87,17 @@ def link_key(url):
 
 
 def company_key(title, empresa=""):
-    """The company without suffixes: 'Grupo Acme → …' -> 'acme', 'Beta Security → …' -> 'beta'.
+    """The company without suffixes: 'Grupo Acme → …' -> 'acme', 'Beta Security Pvt Ltd → …' -> 'beta'.
     A title with no '→' (script cards) falls back to the card's own company name; no name at all gives ''.
     A name made only of suffixes ('Digital Security Group') is kept whole."""
     company = title.split("→", 1)[0] if "→" in title else empresa
     company = name = re.sub(r"\(.*?\)", "", company.lower())
-    for noise in ("grupo", "group", "inc", "ltda", "llc", "ltd", "com", "security", "tecnologia", "tech", "connect", "digital"):
+    company = re.sub(r"\b(?:private|pvt)\b\.?(?=\s+(?:limited|ltd)\b)", "", company)
+    for noise in ("grupo", "group", "inc", "ltda", "llc", "ltd", "limited", "pvt", "corp", "corporation", "com", "security", "tecnologia", "tech", "connect", "digital"):
         company = re.sub(rf"\b{noise}\b", "", company)
     # \w keeps non-latin letters: stripping them would turn every such name into the same empty key.
-    return re.sub(r"[\W_]+", " ", company).strip() or re.sub(r"[\W_]+", " ", name).strip()
+    company, name = (re.sub(r"[\W_]+", " ", text).strip() for text in (company, name))
+    return name if company in ("", "the") else company
 
 
 LIST = re.compile(r"^(/[a-z]{2}(-[a-z]{2})?)?(/(careers?|jobs?|vagas|carreiras?|vacancies|join-us|open-positions))*/?$", re.I)
