@@ -49,6 +49,7 @@ passes `linkedin`: each sweep looks back once. The state is `search-state.json` 
 """
 import argparse
 import concurrent.futures
+import contextlib
 import datetime
 import glob
 import hashlib
@@ -325,9 +326,12 @@ def run_search(run):
 
 def day(text):
     """The day of a date or timestamp: postings carry a day only, so a time in the window would drop its whole first day."""
-    if text and not re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", text):
-        raise argparse.ArgumentTypeError(f"{text!r} is not a date (YYYY-MM-DD)")
-    return (text or "")[:10]
+    try:
+        if text and not re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", text):
+            raise ValueError
+        return datetime.date.fromisoformat(text[:10]).isoformat() if text else ""
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date (YYYY-MM-DD)") from None
 
 
 def since(run, last_run, sweep="daily"):
@@ -535,9 +539,10 @@ def check(path, target, final):
 
 
 def main(argv):
-    if argv[:1] == ["since"] and len(argv) in (3, 4) and re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", argv[2]):
-        print(since(*argv[1:]))
-        return 0
+    if argv[:1] == ["since"] and len(argv) in (3, 4) and argv[2]:
+        with contextlib.suppress(argparse.ArgumentTypeError):
+            print(since(*argv[1:]))
+            return 0
     if argv[:1] == ["swept"] and len(argv) in (2, 3):
         swept(*argv[1:])
         return 0

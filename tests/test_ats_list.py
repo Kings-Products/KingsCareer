@@ -440,6 +440,8 @@ class CommandLine(unittest.TestCase):
         found = [run(["https://job-boards.greenhouse.io/acme", "--since", since], {"greenhouse": self.GREENHOUSE})[1]["jobs"]
                  for since in ("2026-03-01", "2026-03-01 23:59")]
         self.assertEqual(found[0], found[1])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run(["https://job-boards.greenhouse.io/acme", "--since", "30/12/2026"], {"greenhouse": self.GREENHOUSE})
 
     def test_a_board_that_does_not_answer_exits_1_with_an_error(self):
         code, out, net = run(["https://job-boards.greenhouse.io/ghost"], {})

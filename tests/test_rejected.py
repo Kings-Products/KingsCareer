@@ -386,7 +386,7 @@ class SearchChange(RunCase):
         self.assertEqual(len(seen), 4)
 
     def test_since_refuses_a_date_that_is_not_one(self):
-        for args in (["2026-12-28", "linkedin"], [self.run_dir, "linkedin"], ["2026-12-28"]):
+        for args in (["2026-12-28", "linkedin"], [self.run_dir, "linkedin"], ["2026-12-28"], [self.run_dir, "2026-13-45"]):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(target_rule.main(["since", *args]), 2, args)
             self.assertIn("since <run dir>", out.getvalue())

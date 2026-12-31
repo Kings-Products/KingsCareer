@@ -38,7 +38,7 @@ import time
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from target_rule import any_term  # noqa: E402
+from target_rule import any_term, day as day_of  # noqa: E402
 
 # Why the list read so far is not the whole board; filled by the readers, printed by main().
 INCOMPLETE = []
@@ -565,7 +565,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("url", help="board URL or method text")
     ap.add_argument("--terms", default="")
-    ap.add_argument("--since", type=lambda text: text[:10])  # a time of day would drop that whole day
+    ap.add_argument("--since", type=day_of)
     ap.add_argument("--search", default=os.environ.get("KINGS_BOARD_TERMS", ""),
                     help="what a Workday board is searched by, comma-separated (default: the main one of --terms); "
                          "the titles are still filtered by --terms")
