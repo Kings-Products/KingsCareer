@@ -824,6 +824,8 @@ def wait(opts):
                     print(f.read())
             return
         if not state.get("pid") or not alive(state["pid"]):
+            if load_json(path, {}) != state:
+                continue  # it was being written, or the run ended, between the two looks
             if os.path.exists(log):
                 with open(log, encoding="utf-8") as f:
                     print("".join(f.readlines()[-10:]))
