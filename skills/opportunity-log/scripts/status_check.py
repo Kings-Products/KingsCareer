@@ -166,11 +166,17 @@ def api_verdict(status, name):
     return "unverified", f"{name} API HTTP {status}"
 
 
+def on_site(host, domain):
+    """The site itself or one of its subdomains, never a name that only contains it."""
+    host = host.lower().split(":")[0].rstrip(".")
+    return host == domain or host.endswith("." + domain)
+
+
 def by_api(host, segs, query, get):
     """The ATS's public API answer for a deep link, or None when the host has no such API here."""
-    if host.endswith("greenhouse.io") and not host.startswith("boards-api") and len(segs) >= 3 and segs[1] == "jobs":
+    if on_site(host, "greenhouse.io") and not host.startswith("boards-api") and len(segs) >= 3 and segs[1] == "jobs":
         return api_verdict(get(f"https://boards-api.greenhouse.io/v1/boards/{segs[0]}/jobs/{segs[2]}")[0], "Greenhouse")
-    if host.endswith("lever.co") and len(segs) >= 2:
+    if on_site(host, "lever.co") and len(segs) >= 2:
         # The EU region has its own API host: asking the standard one about an EU posting answers 404 for a live job.
         api = "api.eu.lever.co" if host.endswith(".eu.lever.co") else "api.lever.co"
         return api_verdict(get(f"https://{api}/v0/postings/{segs[0]}/{segs[1]}")[0], "Lever")
@@ -201,7 +207,7 @@ def by_api(host, segs, query, get):
                 # isListed false only hides the posting from the public list; its direct link still works.
                 return ("open", "Ashby board lists it") if job.get("isListed", True) else ("open", "Ashby has it (isListed false: reachable by direct link only)")
         return "closed", f"Ashby board has {len(jobs)} postings, this one is absent"
-    if host.endswith("myworkdaysite.com") and "recruiting" in segs and "job" in segs:
+    if on_site(host, "myworkdaysite.com") and "recruiting" in segs and "job" in segs:
         i = segs.index("recruiting")
         if len(segs) > i + 3:
             rest = "/".join(segs[segs.index("job"):])
@@ -231,7 +237,7 @@ def by_api(host, segs, query, get):
         if ids and segs[1] in ids:
             return "open", "InHire board lists it"
         return "unverified", "not on the InHire board's list"
-    if host.endswith("myworkdayjobs.com"):
+    if on_site(host, "myworkdayjobs.com"):
         parts = [s for s in segs if not re.fullmatch(r"[a-z]{2}-[A-Z]{2}", s)]
         if "job" in parts and parts[0] != "job":
             rest = "/".join(parts[parts.index("job"):])
@@ -240,7 +246,7 @@ def by_api(host, segs, query, get):
                 return "closed", "Workday API 404"
             if status == 200 and '"jobPostingInfo"' in body:
                 return "open", "Workday API 200"
-    if host.endswith("oraclecloud.com"):
+    if on_site(host, "oraclecloud.com"):
         path = "/" + "/".join(segs)
         job, site = re.search(r"/job/(\d+)", path), re.search(r"/sites/([^/]+)", path)
         if job and site:
@@ -285,13 +291,13 @@ def by_page(record, url, get, phrases):
     old_parts, new_parts = [p for p in old.path.split("/") if p], [p for p in new.path.split("/") if p]
     ids = re.findall(r"[0-9a-f]{8}-[0-9a-f-]{27}|\d{5,}|[A-Za-z0-9]{8,}", old.path)
     if (final.rstrip("/") != url.rstrip("/") and len(old_parts) >= 2 and len(new_parts) <= 1
-            and not any(i in final for i in ids[-1:]) and "linkedin" not in new.netloc
+            and not any(i in final for i in ids[-1:]) and not on_site(new.netloc, "linkedin.com")
             and not title_in(record["title"], text, strict=True)):
         # A list page names roles of its own: a few shared words are no proof that this one is still there.
         if title_there:
             return "unverified", f"redirected to a list page that shares words with the title: {final}"
         return "closed", f"redirected to a list page: {final}"
-    if "linkedin.com" in new.netloc and re.search(r"/(?:posts|feed|in)/", final):
+    if on_site(new.netloc, "linkedin.com") and re.search(r"/(?:posts|feed|in)/", final):
         return "unverified", "redirects to a LinkedIn post or profile"
     if title_there and loose:
         return "unverified", f"title found, but only the loose phrase '{loose}' (not a sentence about this job)"
@@ -344,7 +350,7 @@ def verdict(record, phrases=CLOSED_PHRASES, get=None, today=None, expire_after=2
         return "unverified", "only a LinkedIn post" if (post or link) else "no link and no post"
     parsed = urllib.parse.urlparse(link)
     host, segs = parsed.netloc.lower(), [s for s in urllib.parse.unquote(parsed.path).split("/") if s]
-    if "linkedin.com" in host:
+    if on_site(host, "linkedin.com"):
         return linkedin_verdict(link)
     api = by_api(host, segs, parsed.query, get)
     if api and api[0] != "unverified":
