@@ -310,7 +310,8 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    [`scripts/target_rule.py`](scripts/target_rule.py) does it: `script_cards.py` on what it reads,
    `check <run>` after `pipeline-order.md` step 7 (it reads postings: run it in the background and wait for it to
    end before the verifiers start), the `posting-briefer` agent on its
-   card, and `check <run> --final` for every card still marked, before recording. **A card still marked is never
+   card, and `check <run> --final` for every card still marked, before recording. After each `check`, in a
+   Notion pipeline, `scripts/notion/fold_cards.py <run> --after-check` joins the copies one role has per city. **A card still marked is never
    recorded.** A card with `to_decide` is reported under *For you to decide* with that doubt, and queued `To decide`.
    A title with a check word that `script_cards.py` could not read is in `scripts/no-text.tsv`, marked in its last
    column: the re-route sweeper marks its card, and one it can't read either keeps an empty `description`. A card

@@ -701,6 +701,17 @@ else:
         self.assertEqual((code, "STALLED" in out, "Slow Board" in out), (3, True, True))
         self.assertEqual(self.wait_for(going, at_most=0)[0], 4)
 
+    def test_a_run_that_ends_between_the_two_looks_is_finished(self):
+        path = os.path.join(self.tmp, "out", "run-progress.json")
+        going = {"read": 1, "total": 1, "pid": 1}
+
+        def ends(pid):
+            sr.save_json(path, dict(going, finished=True))
+            return False
+        sr.save_json(path, going)
+        with mock.patch.object(sr, "alive", ends):
+            self.assertEqual(self.call(sr.wait, stalled=1, at_most=1)[0], 0)
+
     def test_a_detached_run_ends_on_its_own(self):
         self.approve_add("a", marker_script(self.marker))
         out = os.path.join(self.tmp, "out")

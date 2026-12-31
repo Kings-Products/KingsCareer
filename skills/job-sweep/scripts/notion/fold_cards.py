@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Folds and drops aggregator cards a script can already decide, so the `sweep-verifier` agents only see the rest.
 
-Usage: fold_cards.py <run dir>      (after sweep_candidates.py; only cards with "aggregator": true)
+Usage: fold_cards.py <run dir>                   (after sweep_candidates.py; only cards with "aggregator": true)
+       fold_cards.py <run dir> --after-check     (after each `target_rule.py check`)
 
 An aggregator re-posts one role once per city and per feed, so a run brings dozens of copies of roles the
 Opportunities table already has. Two rules, both on the company key + the role with its place words removed
@@ -17,6 +18,9 @@ Opportunities table already has. Two rules, both on the company key + the role w
 A card that names no company yet is never folded nor matched to a page here: the `sweep-verifier` agent names it and decides.
 A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
 only the copies for other places fold. `same-origin` cards already have their page and are left alone.
+Copies whose description still had to be judged stay apart when their texts differ. `--after-check` folds them once the
+description of each one kept it, when the later steps say the same of both and neither is left to the user; every link
+stays in `copies`. It looks at no other card and at no page.
 Nothing is deleted: moved cards stay readable.
 """
 import collections
@@ -64,20 +68,55 @@ def key(card):
 
 def confirmed(card):
     """The card's link is the page where one applies, so its id tells this job from any other."""
-    return (card.get("origin") or {}).get("status") in ("found", "direct")
+    return card.get("apply") == "ok" or (card.get("origin") or {}).get("status") in ("found", "direct")
+
+
+def own_places(card):
+    return {(c, card.get("local")) for c in card.get("pais") or [None]}
+
+
+def places(card):
+    """Every (country, city) the card stands for, its copies' included."""
+    return own_places(card) | {(c.get("pais"), c.get("local")) for c in card.get("copies") or []}
+
+
+def two_jobs(card, other):
+    """Two confirmed links for one place are two jobs, whatever their title and text say."""
+    return confirmed(card) and confirmed(other) and bool(places(card) & own_places(other))
+
+
+def confirmed_first(items):
+    """The card whose link is where one applies is the one that stays: the others may turn out to lead nowhere."""
+    return sorted(items, key=lambda item: not confirmed(item[1]))
 
 
 def one_posting(card, other):
-    """Whether two cards of one role may fold while their description still decides (`check_description`): two marked
-    cards with different texts may not, since what drops one says nothing of the other."""
-    return not (card.get("check_description") and other.get("check_description")
-                and (card.get("description") or "").split() != (other.get("description") or "").split())
+    """Whether two cards of one role may fold while a description still decides (`check_description`): with different
+    texts, what drops a marked card says nothing of one that is marked too or that nobody judged."""
+    marks = [c.get("check_description") for c in (card, other)]
+    return True not in marks or False in marks \
+        or (card.get("description") or "").split() == (other.get("description") or "").split()
 
 
 def settle(card, other):
-    """A card folded with one already on target is on target too."""
-    if card.get("check_description") and not other.get("check_description"):
+    """A card folded with one whose description was judged and kept is on target too. One without the mark was never judged."""
+    if card.get("check_description") and other.get("check_description") is False:
         card["check_description"] = False
+
+
+def judged(card):
+    """A card its description kept, still to be recorded and with nothing left for the user to decide."""
+    return card.get("check_description") is False and card.get("verdict") in (None, "", "new") \
+        and not card.get("created") and not card.get("to_decide")
+
+
+def outcome(card):
+    """What the later steps say of a card: copies that differ in it are not told by one card. The pages to
+    compare it with count until the verifier decided on them; the other cards of the run are its copies themselves."""
+    decided = card.get("verdict")
+    pages = sorted(c["id"] for c in card.get("candidates") or [] if c.get("id"))
+    return json.dumps([decided or None, card.get("apply") or None, card.get("merge_into") or None,
+                       card.get("previous") or None, None if decided else pages])
 
 
 def move(run, path, folder):
@@ -86,37 +125,39 @@ def move(run, path, folder):
 
 
 def main():
-    run = sys.argv[1]
+    run, after_check = sys.argv[1], "--after-check" in sys.argv[2:]
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
         card = normalize_card(json.load(open(path, encoding="utf-8")))
-        if card.get("aggregator") and card.get("verdict") != "same-origin":
+        if card.get("aggregator") and card.get("verdict") != "same-origin" and (judged(card) or not after_check):
             cards.append((path, card))
 
     groups = collections.defaultdict(list)
     for path, card in cards:
-        groups[key(card) or path].append((path, card))
+        same = key(card) or path
+        groups[(same, outcome(card)) if after_check else same].append((path, card))
     folded = 0
     kept = []
     for items in groups.values():
-        path, card = items[0]
-        seen = {(tuple(card.get("pais") or []), card.get("local"))}
-        for other_path, other in items[1:]:
-            place = (tuple(other.get("pais") or []), other.get("local"))
-            if place in seen and confirmed(card) and confirmed(other) or not one_posting(card, other):
+        (path, card), *rest = confirmed_first(items)
+        for other_path, other in rest:
+            if two_jobs(card, other) or not one_posting(card, other):
                 kept.append((other_path, other))
                 continue
             settle(card, other)
             card["via"] = list(dict.fromkeys((card.get("via") or []) + (other.get("via") or [])))
-            if place not in seen:
-                seen.add(place)
-                card.setdefault("copies", []).append({"pais": (other.get("pais") or [None])[0],
-                                                      "local": other.get("local"), "link": other["link"]})
+            rows = [{"pais": c, "local": other.get("local"), "link": other["link"]} for c in other.get("pais") or [None]]
+            new = [row for row in rows if (row["pais"], row["local"]) not in places(card)] or (rows[:1] if after_check else [])
+            if new or other.get("copies"):
+                card["copies"] = (card.get("copies") or []) + new + (other.get("copies") or [])
             move(run, other_path, "cards-folded")
             folded += 1
         with open(path, "w", encoding="utf-8") as f:
             json.dump(card, f, ensure_ascii=False, indent=1)
         kept.append((path, card))
+    if after_check:
+        print(f"{len(cards)} aggregator cards kept by their description: {folded} folded into copies")
+        return
 
     pages = collections.defaultdict(list)
     for item in index_items():

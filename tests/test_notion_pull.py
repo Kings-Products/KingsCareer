@@ -31,7 +31,7 @@ class SourcesPullTest(ProfileCase):
             if path.endswith("/query"):
                 return {"results": pages, "has_more": False}
             if path.startswith("v1/databases"):
-                return {"description": [{"plain_text": "Where to look."}]}
+                return {"description": [{"plain_text": "Where to look.\n## Rule\n"}, {"plain_text": "Only intensive care."}]}
             return {"parent": {"database_id": "db"}}
 
         out = os.path.join(self.tmp, "sources.md")
@@ -52,6 +52,11 @@ class SourcesPullTest(ProfileCase):
         self.assertLess(text.index("## Needs login"), text.index("## Off"))
         self.assertIn("### Alpha\n\nintro\n#### How\nread it", text)
         self.assertNotIn("### Bravo", text)
+
+    def test_a_title_in_the_description_does_not_end_the_search_section(self):
+        search = self.pull().split("\n## ")[1]
+        self.assertIn("#### Rule", search)
+        self.assertIn("Only intensive care.", search)
 
     def test_the_script_is_saved_for_the_runner(self):
         self.pull()

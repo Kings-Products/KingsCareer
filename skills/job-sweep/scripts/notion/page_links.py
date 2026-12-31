@@ -22,7 +22,7 @@ def table_row(where, url):
 
 def links_section(rows, texts):
     head = {"type": "table_row", "table_row": {"cells": [cell(texts.text("links_place")), cell(texts.text("links_link"))]}}
-    table_rows = [head] + [table_row(where, link) for where, link in rows if link]
+    table_rows = [head] + [table_row(where, link) for where, link in dict.fromkeys(tuple(row) for row in rows) if link]
     return [heading(texts.text("links"), color="blue_background"),
             paragraph(texts.text("links_note")),
             {"type": "table", "table": {"table_width": 2, "has_column_header": True, "children": table_rows}}]
