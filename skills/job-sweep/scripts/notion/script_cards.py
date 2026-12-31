@@ -20,6 +20,7 @@ and a posting older than the profile's Freshness is filed there as `old`, with n
 Prints the counts.
 """
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -41,7 +42,12 @@ FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetc
 
 def slug(text):
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:90]
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:80]
+
+
+def file_name(name, link):
+    """The card's file, one per link: the end of a link may be the same for every job of a site (`?utm_source=api`)."""
+    return f"{slug(name)}-{hashlib.sha256(link.encode()).hexdigest()[:10]}"
 
 
 def known(links):
@@ -180,7 +186,7 @@ def main():
                     continue
                 # A job board that lists many employers names each one in the job's own "company" field.
                 company = source["name"] if board else (job.get("company") or "").strip() or None
-                card = {"slug": slug(f"{company or source['name']} {job['title']} {job['link'][-12:]}"),
+                card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
                         "source": source["name"],
                         "title": f"{company} → {job['title']}" if company else job["title"],
                         "empresa": company, "link": job["link"], "post": None, "email": None,

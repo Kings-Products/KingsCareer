@@ -409,6 +409,14 @@ class ScriptCards(Base):
             quiet(script_cards.main)
         self.assertEqual(len(os.listdir(os.path.join(self.run_dir, "cards"))), 1)
 
+    def test_links_that_end_alike_keep_a_card_each(self):
+        end = "?utm_source=api"
+        self.JOBS = {key + end: ("Intensive Care Nurse" + " and more" * 20, "Intensive care") for key in ("1540710637", "7882939036")}
+        for _ in range(2):  # the same run again writes the same files
+            _, cards = self.run_script()
+            self.assertEqual(sorted(cards), sorted(self.JOBS))
+            self.assertEqual(len(os.listdir(os.path.join(self.run_dir, "cards"))), 2)
+
     def test_without_the_row_cards_are_todays(self):
         self.write("rules.md", WITHOUT_ROW)
         out, cards = self.run_script()
