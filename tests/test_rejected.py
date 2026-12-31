@@ -393,6 +393,11 @@ class SearchChange(RunCase):
         self.assertEqual(os.listdir(self.cwd), [])
         self.assertFalse(os.path.exists(os.path.join(self.profile, "search-state.json")))
 
+    def test_the_window_is_a_day_even_when_the_previous_run_has_a_time(self):
+        self.window("2026-12-28")
+        self.finish()
+        self.assertEqual(self.window("2026-12-30 01:21")[0], "2026-12-30")
+
     def test_new_terms_for_large_boards_look_back(self):
         self.write("sources.md", "| Terms for large boards (Workday) | `nurse` |\n")
         self.window("2026-12-28")

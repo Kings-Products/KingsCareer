@@ -565,7 +565,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("url", help="board URL or method text")
     ap.add_argument("--terms", default="")
-    ap.add_argument("--since")
+    ap.add_argument("--since", type=lambda text: text[:10])  # a time of day would drop that whole day
     ap.add_argument("--search", default=os.environ.get("KINGS_BOARD_TERMS", ""),
                     help="what a Workday board is searched by, comma-separated (default: the main one of --terms); "
                          "the titles are still filtered by --terms")

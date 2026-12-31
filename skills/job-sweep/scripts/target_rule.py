@@ -47,6 +47,7 @@ is told a run finished with it, today minus the Freshness (one line on stderr sa
 passes `linkedin`: each sweep looks back once. The state is `search-state.json` in the profile folder;
 `rejected.py` reads it too.
 """
+import argparse
 import concurrent.futures
 import datetime
 import glob
@@ -322,7 +323,15 @@ def run_search(run):
     return None
 
 
+def day(text):
+    """The day of a date or timestamp: postings carry a day only, so a time in the window would drop its whole first day."""
+    if text and not re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date (YYYY-MM-DD)")
+    return (text or "")[:10]
+
+
 def since(run, last_run, sweep="daily"):
+    last_run = day(last_run)
     state = search_state()
     search = run_search(run)
     # A resumed run keeps the search it started with. A finished one in the same folder is over: this is another.
@@ -337,7 +346,7 @@ def since(run, last_run, sweep="daily"):
     save_json(state_path(), state)
     days_back = load().max_age
     back = (datetime.date.today() - datetime.timedelta(days=days_back)).isoformat()
-    start = last_run if last_run[:10] < back else back
+    start = last_run if last_run < back else back
     print(f"the search changed since the last finished sweep: every source is due, read since {start} "
           f"(Freshness: {days_back} days)", file=sys.stderr)
     return start

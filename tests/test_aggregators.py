@@ -915,6 +915,13 @@ class AggregatorLine(unittest.TestCase):
         self.assertIn("needs no approval", self.cli("show", "--scripts", self.scripts, "echo"))
         self.assertIn("approved 0 scripts", self.cli("approve", "--scripts", self.scripts, "echo"))
 
+    def test_a_since_with_a_time_keeps_the_jobs_of_its_day_and_the_script_gets_the_day(self):
+        self.store("echo", "aggregator echo")
+        for since in ("2026-12-01 01:21", "2026-12-01T23:59:00-03:00"):
+            results, _ = self.run_sources("--since", since)
+            self.assertEqual([(j["title"], j["date"]) for j in results["echo"]["jobs"]], [("nurse", "2026-12-01")])
+        self.assertIn("is not a date", self.run_sources("--since", "yesterday")[1])
+
     def test_takes_the_time_limit_of_the_shipped_file(self):
         self.assertEqual(sr.time_limit("aggregator echo"), 333)
 

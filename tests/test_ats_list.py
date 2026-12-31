@@ -436,6 +436,11 @@ class CommandLine(unittest.TestCase):
         self.assertEqual([j["title"] for j in out["jobs"]], ["Senior iOS Engineer", "BIOS Firmware Engineer", "Iosevka Font Designer",
                                                          "Undated iOS Role"])
 
+    def test_a_since_with_a_time_keeps_the_jobs_of_its_day(self):
+        found = [run(["https://job-boards.greenhouse.io/acme", "--since", since], {"greenhouse": self.GREENHOUSE})[1]["jobs"]
+                 for since in ("2026-03-01", "2026-03-01 23:59")]
+        self.assertEqual(found[0], found[1])
+
     def test_a_board_that_does_not_answer_exits_1_with_an_error(self):
         code, out, net = run(["https://job-boards.greenhouse.io/ghost"], {})
         self.assertEqual(code, 1)
