@@ -70,6 +70,20 @@ class LinkKeyTest(unittest.TestCase):
         base = "https://acme.wd1.myworkdayjobs.com/Ext/job/"
         self.assertNotEqual(link_key(base + "Lisbon/Nurse_2"), link_key(base + "Lisbon/Cook_2"))
         self.assertNotEqual(link_key(base + "Lisbon/Nurse"), link_key(base + "Lisbon/Cook"))
+        self.assertNotEqual(link_key(base + "Lisbon/Nurse_2026"), link_key(base + "Lisbon/Cook_2026"))
+        board = "https://acme.wd1.myworkdayjobs.com/Careers_20267?q="
+        self.assertNotEqual(link_key(board + "nurse&id=1"), link_key(board + "nurse&id=2"))
+
+    def test_a_workday_number_with_underscores_is_kept_whole(self):
+        base = "https://acme.wd1.myworkdayjobs.com/Ext/job/Lisbon_North/"
+        for one, other in (("Nurse_R_2025_001", "Cook_R_2026_001"), ("Nurse_US_10001", "Cook_IN_10001"),
+                           ("Nurse_REQ-100_EXT001", "Cook_REQ-200_EXT001")):
+            self.assertNotEqual(link_key(base + one), link_key(base + other))
+        self.assertEqual(link_key(base + "Nurse_R_2025_001/apply/autofillWithResume?source=x"), "acme/r_2025_001")
+
+    def test_the_shared_workday_host_is_not_an_employer(self):
+        link = "https://wd5.myworkdayjobs.com/recruiting/%s/ext/job/Lisbon/Nurse_R12345"
+        self.assertNotEqual(link_key(link % "acme"), link_key(link % "beta"))
 
 
 class RoleAndCompanyKeyTest(unittest.TestCase):
@@ -82,11 +96,13 @@ class RoleAndCompanyKeyTest(unittest.TestCase):
         self.assertEqual(company_key("Beta Security Ltda → Dev"), "beta")
         self.assertEqual(company_key("Acme (staffing) → Dev"), "acme")
 
-    def test_company_key_is_the_same_with_or_without_the_article_and_the_legal_form(self):
-        for name in ("The Acme Depot", "Acme Depot Pvt Ltd", "Acme Depot Private Limited", "Acme Depot Corp."):
+    def test_company_key_is_the_same_with_or_without_the_legal_form(self):
+        for name in ("Acme Depot Pvt. Ltd.", "Acme Depot Pvt Ltd", "Acme Depot Private Limited", "Acme Depot Corp."):
             self.assertEqual(company_key(name + " → Dev"), company_key("Acme Depot → Dev"), name)
-        self.assertEqual(company_key("The Group → Dev"), "the group")
-        self.assertNotEqual(company_key("Theorem → Dev"), company_key("Orem → Dev"))
+        self.assertEqual(sweep_candidates.same_company("The Acme Depot → Dev"), company_key("Acme Depot → Dev"))
+        # Two employers may differ only in this, and folding joins cards with no agent.
+        self.assertNotEqual(company_key("The Acme → Dev"), company_key("Acme → Dev"))
+        self.assertNotEqual(company_key("Private Bank → Dev"), company_key("Bank → Dev"))
 
     def test_a_company_named_only_with_suffixes_keeps_its_name(self):
         self.assertEqual(company_key("Digital Security Group → Analyst"), "digital security group")
