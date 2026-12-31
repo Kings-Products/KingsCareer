@@ -24,6 +24,10 @@ DEVELOPER = re.compile(
     r"front[- ]?end|full[- ]?stack)\s+lead\b|"
     rf"\b{_SOFTWARE}\s+(?:architect|arquitet[oa])\b|\barquitet[oa]\s+(?:de\s+)?{_SOFTWARE_PT}\b", re.I)
 RUNGS = {"lead", "staff", "principal"}
+# A Workday posting is its employer's code (in the host, or after `recruiting/`) and the job's: the site's name, the city and
+# a language (`/en-US/`) change between two links of one job, and two employers may use the same number.
+WORKDAY = re.compile(r"(?:([\w-]+)(?:\.wd\d+)?\.myworkdayjobs\.com|\bmyworkdaysite\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?recruiting/([\w-]+))"
+                     r"/[^?#]*_([^_/?#]*\d{3}[^_/?#]*)(?:/apply[^?#]*)?/?(?:[?#]|$)", re.I)
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 
@@ -36,11 +40,14 @@ def link_key(url):
     """The part of a URL that identifies the posting."""
     if not url:
         return ""
+    workday = WORKDAY.search(url)
+    if workday:
+        return f"{workday.group(1) or workday.group(2)}/{workday.group(3)}".lower()
     for pattern in (r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d{6,})", r"lever\.co/[^/]+/([0-9a-f-]{36})",
                     r"greenhouse\.io/[^/]+/jobs/(\d+)", r"[?&]gh_jid=(\d+)", r"ashbyhq\.com/[^/]+/([0-9a-f-]{36})",
                     r"himalayas\.app/companies/([^/]+/jobs/[^/?#]+)", r"jobgether\.com/offer/([0-9a-f]+)",
                     r"smartrecruiters\.com/[^/]+/(\d+)", r"gupy\.io/(?:jobs|job)/([^/?#]+)",
-                    r"myworkdayjobs\.com/.*?_(R-?\d+(?:-\d+)?)(?:[/?#]|$)", r"teamtailor\.com/jobs/(\d+)",
+                    r"teamtailor\.com/jobs/(\d+)",
                     r"workable\.com/(?:[^/]+/)?j/([0-9A-Fa-f]{10})", rf"inhire\.app/vagas/({UUID})"):
         m = re.search(pattern, url)
         if m:
@@ -63,12 +70,13 @@ def link_key(url):
 
 
 def company_key(title, empresa=""):
-    """The company without suffixes: 'Grupo Acme → …' -> 'acme', 'Beta Security → …' -> 'beta'.
+    """The company without suffixes: 'Grupo Acme → …' -> 'acme', 'The Beta Security Pvt Ltd → …' -> 'beta'.
     A title with no '→' (script cards) falls back to the card's own company name; no name at all gives ''.
     A name made only of suffixes ('Digital Security Group') is kept whole."""
     company = title.split("→", 1)[0] if "→" in title else empresa
     company = name = re.sub(r"\(.*?\)", "", company.lower())
-    for noise in ("grupo", "group", "inc", "ltda", "llc", "ltd", "com", "security", "tecnologia", "tech", "connect", "digital"):
+    company = re.sub(r"^\s*the\b", "", company)
+    for noise in ("grupo", "group", "inc", "ltda", "llc", "ltd", "limited", "pvt", "private", "corp", "corporation", "com", "security", "tecnologia", "tech", "connect", "digital"):
         company = re.sub(rf"\b{noise}\b", "", company)
     # \w keeps non-latin letters: stripping them would turn every such name into the same empty key.
     return re.sub(r"[\W_]+", " ", company).strip() or re.sub(r"[\W_]+", " ", name).strip()

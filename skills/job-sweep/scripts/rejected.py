@@ -43,7 +43,6 @@ CLOSED_DAYS = 30
 LISTS = re.compile(r"(^|/)(careers?|jobs?|vagas|carreiras?|vacancies|join-us|openings?|positions?|(open|current)-(roles?|positions?|jobs?)|"
                    r"job-openings|work-with-us|trabalhe-conosco)$")
 BOARD_ROOT = re.compile(r"(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com)(/[^/]+)?$")
-WORKDAY_HOST = re.compile(r"//([^/]+\.myworkdayjobs\.com)/", re.I)
 SEARCH = re.compile(r"\s*<!-- search ([0-9a-f]+) -->")
 HEADER = ("# Rejected postings\n\nPostings the sweeps read and dropped, so they are not read again. Written by the "
           "plugin's `rejected.py`;\ndelete a row to have its posting judged again. A `not-target` row\n"
@@ -79,11 +78,8 @@ def rows():
 
 
 def job_key(link):
-    """The posting's key in the table, "" for a page several jobs share. A Workday number only counts with its tenant."""
+    """The posting's key in the table, "" for a page several jobs share."""
     key = link_key(link)
-    host = WORKDAY_HOST.search(link or "")
-    if host and "://" not in key:
-        return host.group(1).lower() + "/" + key
     if "://" in key and "?" not in key and "#" not in key:
         path = key.split("://", 1)[1].partition("/")[2]
         if not path or LISTS.search(path) or BOARD_ROOT.search(key):

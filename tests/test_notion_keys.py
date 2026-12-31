@@ -49,6 +49,28 @@ class LinkKeyTest(unittest.TestCase):
         self.assertEqual(link_key("https://acme.com/jobs/ios#:~:text=role%2012345"), "https://acme.com/jobs/ios")
         self.assertEqual(link_key("https://acme.com/jobs/ios?token=a#detail"), "https://acme.com/jobs/ios?token=a")
 
+    def test_a_workday_job_has_one_key_in_every_language_and_site(self):
+        for one, other in (("https://wd1.myworkdaysite.com/recruiting/acme/ext/job/Lisbon/Nurse_R0047792-1",
+                            "https://wd1.myworkdaysite.com/en-US/recruiting/acme/ext/job/Lisbon/Nurse_R0047792-1"),
+                           ("https://acme.wd1.myworkdayjobs.com/en-US/Ext/job/Tokyo/Nurse_1036584-1",
+                            "https://acme.wd1.myworkdayjobs.com/Ext/job/Osaka/Nurse_1036584-1/apply?source=x"),
+                           ("https://acme.wd1.myworkdayjobs.com/Ext/job/Tokyo/Nurse---ICU_JR-10203",
+                            "https://acme.wd1.myworkdayjobs.com/pt-BR/Ext/details/Nurse---ICU_JR-10203/")):
+            self.assertEqual(link_key(one), link_key(other))
+        self.assertEqual(link_key("https://acme.wd1.myworkdayjobs.com/Ext/job/x/Nurse_R0047792-1"),
+                         link_key("https://wd1.myworkdaysite.com/recruiting/acme/ext/job/x/Nurse_R0047792-1"))
+
+    def test_the_same_workday_number_in_two_employers_is_two_jobs(self):
+        link = "https://%s.wd1.myworkdayjobs.com/Ext/job/Lisbon/Nurse_R12345"
+        self.assertNotEqual(link_key(link % "acme"), link_key(link % "beta"))
+        site = "https://wd1.myworkdaysite.com/recruiting/%s/ext/job/Lisbon/Nurse_R12345"
+        self.assertNotEqual(link_key(site % "acme"), link_key(site % "beta"))
+
+    def test_a_workday_address_without_a_job_number_keeps_the_whole_address(self):
+        base = "https://acme.wd1.myworkdayjobs.com/Ext/job/"
+        self.assertNotEqual(link_key(base + "Lisbon/Nurse_2"), link_key(base + "Lisbon/Cook_2"))
+        self.assertNotEqual(link_key(base + "Lisbon/Nurse"), link_key(base + "Lisbon/Cook"))
+
 
 class RoleAndCompanyKeyTest(unittest.TestCase):
     def test_role_key_drops_company_and_requisition_codes(self):
@@ -59,6 +81,12 @@ class RoleAndCompanyKeyTest(unittest.TestCase):
         self.assertEqual(company_key("Grupo Acme → Dev"), "acme")
         self.assertEqual(company_key("Beta Security Ltda → Dev"), "beta")
         self.assertEqual(company_key("Acme (staffing) → Dev"), "acme")
+
+    def test_company_key_is_the_same_with_or_without_the_article_and_the_legal_form(self):
+        for name in ("The Acme Depot", "Acme Depot Pvt Ltd", "Acme Depot Private Limited", "Acme Depot Corp."):
+            self.assertEqual(company_key(name + " → Dev"), company_key("Acme Depot → Dev"), name)
+        self.assertEqual(company_key("The Group → Dev"), "the group")
+        self.assertNotEqual(company_key("Theorem → Dev"), company_key("Orem → Dev"))
 
     def test_a_company_named_only_with_suffixes_keeps_its_name(self):
         self.assertEqual(company_key("Digital Security Group → Analyst"), "digital security group")
