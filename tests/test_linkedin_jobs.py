@@ -96,6 +96,7 @@ class Parsing(Tmp):
         today = datetime.date(2026, 12, 14)
         self.assertEqual(lj.window_seconds("2026-12-14", today), 86400)
         self.assertEqual(lj.window_seconds("2026-12-12", today), 3 * 86400)
+        self.assertEqual(lj.window_seconds("2026-12-12 01:21", today), 3 * 86400)
         self.assertEqual(lj.window_seconds("", today), 86400)
         self.assertEqual(lj.window_seconds("2020-01-01", today), 90 * 86400)
 

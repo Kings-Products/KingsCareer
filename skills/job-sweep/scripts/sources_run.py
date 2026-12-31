@@ -130,7 +130,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import generic_check  # noqa: E402
 from link_keys import is_tracking  # noqa: E402
-from target_rule import any_term  # noqa: E402
+from target_rule import any_term, day  # noqa: E402
 ATS_LIST = os.path.join(HERE, "ats_list.py")
 LINKEDIN_JOBS = os.path.join(HERE, "linkedin_jobs.py")
 AGGREGATORS = os.path.join(os.path.dirname(HERE), "aggregators")
@@ -1501,7 +1501,7 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--terms", required=True)
     r.add_argument("--board-terms", default="", help="what a Workday board is searched by (default: the first of --terms)")
-    r.add_argument("--since")
+    r.add_argument("--since", type=day)
     r.add_argument("--known", nargs="*")
     r.add_argument("--workers", type=int, default=16)
     r.add_argument("--approvals")
@@ -1531,7 +1531,7 @@ def main():
     c.add_argument("file")
     c.add_argument("--terms", default="")
     c.add_argument("--url", default="")
-    c.add_argument("--since")
+    c.add_argument("--since", type=day)
     c.set_defaults(go=check)
     for name, go in (("pending", pending), ("show", show), ("approve", approve)):
         a = sub.add_parser(name)

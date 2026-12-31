@@ -47,7 +47,9 @@ is told a run finished with it, today minus the Freshness (one line on stderr sa
 passes `linkedin`: each sweep looks back once. The state is `search-state.json` in the profile folder;
 `rejected.py` reads it too.
 """
+import argparse
 import concurrent.futures
+import contextlib
 import datetime
 import glob
 import hashlib
@@ -322,7 +324,18 @@ def run_search(run):
     return None
 
 
+def day(text):
+    """The day of a date or timestamp: postings carry a day only, so a time in the window would drop its whole first day."""
+    try:
+        if text and not re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", text):
+            raise ValueError
+        return datetime.date.fromisoformat(text[:10]).isoformat() if text else ""
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date (YYYY-MM-DD)") from None
+
+
 def since(run, last_run, sweep="daily"):
+    last_run = day(last_run)
     state = search_state()
     search = run_search(run)
     # A resumed run keeps the search it started with. A finished one in the same folder is over: this is another.
@@ -337,7 +350,7 @@ def since(run, last_run, sweep="daily"):
     save_json(state_path(), state)
     days_back = load().max_age
     back = (datetime.date.today() - datetime.timedelta(days=days_back)).isoformat()
-    start = last_run if last_run[:10] < back else back
+    start = last_run if last_run < back else back
     print(f"the search changed since the last finished sweep: every source is due, read since {start} "
           f"(Freshness: {days_back} days)", file=sys.stderr)
     return start
@@ -526,9 +539,10 @@ def check(path, target, final):
 
 
 def main(argv):
-    if argv[:1] == ["since"] and len(argv) in (3, 4) and re.match(r"\d{4}-\d{2}-\d{2}(?!\d)", argv[2]):
-        print(since(*argv[1:]))
-        return 0
+    if argv[:1] == ["since"] and len(argv) in (3, 4) and argv[2]:
+        with contextlib.suppress(argparse.ArgumentTypeError):
+            print(since(*argv[1:]))
+            return 0
     if argv[:1] == ["swept"] and len(argv) in (2, 3):
         swept(*argv[1:])
         return 0

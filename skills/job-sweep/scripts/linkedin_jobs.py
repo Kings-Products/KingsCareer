@@ -135,7 +135,7 @@ def relevance(terms):
 def window_seconds(since, today=None):
     today = today or datetime.date.today()
     try:
-        days = (today - datetime.date.fromisoformat(since)).days + 1 if since else 1
+        days = (today - datetime.date.fromisoformat(since[:10])).days + 1 if since else 1
     except ValueError:
         days = 1
     return max(1, min(days, 90)) * 86400
