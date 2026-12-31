@@ -111,11 +111,12 @@ def judged(card):
 
 
 def outcome(card):
-    """What the later steps say of a card: copies that differ in it are not told by one card. The candidates count
-    until the verifier decided on them."""
+    """What the later steps say of a card: copies that differ in it are not told by one card. The pages to
+    compare it with count until the verifier decided on them; the other cards of the run are its copies themselves."""
     decided = card.get("verdict")
+    pages = sorted(c["id"] for c in card.get("candidates") or [] if c.get("id"))
     return json.dumps([decided or None, card.get("apply") or None, card.get("merge_into") or None,
-                       card.get("previous") or None, None if decided else card.get("candidates") or None])
+                       card.get("previous") or None, None if decided else pages])
 
 
 def move(run, path, folder):

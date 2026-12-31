@@ -10,7 +10,10 @@ from unittest import mock
 from notion_support import ProfileCase
 
 import fold_cards
+import page_links
 import refine_cards
+import sweep_candidates
+from career_profile import schema
 
 
 class FoldCards(ProfileCase):
@@ -91,6 +94,26 @@ class FoldCards(ProfileCase):
                                    c={**self.KEPT, "local": "", "pais": ["France", "Spain"]}), ["a.json"])
         self.assertEqual([(c["pais"], c["link"]) for c in self.card("a")["copies"]],
                          [("Brazil", "https://x.test/b"), ("France", "https://x.test/c"), ("Spain", "https://x.test/c")])
+
+    def test_the_city_copies_fold_after_the_candidates_step_listed_them_to_each_other(self):
+        self.fold(**{n: {**self.KEPT, "check_description": True, "local": city, "description": f"Intensive care in {city}"}
+                     for n, city in (("a", "Leeds"), ("b", "York"), ("c", "Bath"))})
+        run = os.path.join(self.tmp, "run-2026-12-24")
+        with mock.patch.object(sweep_candidates, "index_items", lambda: []), mock.patch.object(sys, "argv", ["s", run]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            sweep_candidates.main()
+        for name in "abc":
+            card = self.card(name)
+            self.assertEqual(len(card["candidates"]), 2)
+            with open(os.path.join(run, "cards", name + ".json"), "w") as f:
+                json.dump({**card, "check_description": False}, f)
+        with mock.patch.object(sys, "argv", ["f", run, "--after-check"]), contextlib.redirect_stdout(io.StringIO()):
+            fold_cards.main()
+        self.assertEqual(os.listdir(os.path.join(run, "cards")), ["a.json"])
+
+    def test_a_link_repeated_for_one_place_is_one_row(self):
+        table = page_links.links_section([("EU", "https://x.test/a"), ("EU", "https://x.test/a")], schema("opportunities"))[-1]
+        self.assertEqual(len(table["table"]["children"]), 2)
 
     def test_after_the_check_a_second_run_changes_nothing(self):
         self.fold(args=["--after-check"], a={**self.KEPT, "local": "Leeds"}, b={**self.KEPT, "local": "York"})
