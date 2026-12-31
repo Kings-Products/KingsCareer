@@ -417,6 +417,12 @@ class ScriptCards(Base):
             self.assertEqual(sorted(cards), sorted(self.JOBS))
             self.assertEqual(len(os.listdir(os.path.join(self.run_dir, "cards"))), 2)
 
+    def test_jobs_that_share_a_careers_page_keep_a_card_each(self):
+        long_title = "Intensive Care Nurse for the Children and Family Unit of the Example North Hospital, "
+        for titles in ((long_title + "day shift", long_title + "night shift"), ("看護師 Intensive Care", "薬剤師 Intensive Care")):
+            names = {script_cards.file_name(title, "https://example.com/careers") for title in titles}
+            self.assertEqual(len(names), 2, titles)
+
     def test_without_the_row_cards_are_todays(self):
         self.write("rules.md", WITHOUT_ROW)
         out, cards = self.run_script()

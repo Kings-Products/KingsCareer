@@ -46,8 +46,9 @@ def slug(text):
 
 
 def file_name(name, link):
-    """The card's file, one per link: the end of a link may be the same for every job of a site (`?utm_source=api`)."""
-    return f"{slug(name)}-{hashlib.sha256(link.encode()).hexdigest()[:10]}"
+    """The card's file, one per job: the links of a site may all end alike (`?utm_source=api`), several jobs may share
+    a careers page, and `slug` cuts a long title and drops other alphabets. So the code covers the whole of both."""
+    return f"{slug(name)}-{hashlib.sha256(f'{link} {name}'.encode()).hexdigest()[:10]}"
 
 
 def known(links):
