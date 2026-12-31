@@ -54,11 +54,50 @@ class FoldCards(ProfileCase):
 
     def test_after_the_check_only_cards_with_the_same_outcome_fold(self):
         card = {"title": "Acme → Registered Nurse", "check_description": False}
-        others = {"b": {"verdict": "skip"}, "c": {"to_decide": "unsure"}, "d": {"apply": "closed"}, "e": {"previous": "p1"},
+        others = {"b": {"verdict": "skip"}, "c": {"candidates": [{"id": "p1"}]}, "d": {"apply": "closed"}, "e": {"previous": "p1"},
                   "f": {"check_description": True}, "g": {"created": "page"}, "h": {"check_description": None}}
         self.assertEqual(self.fold(args=["--after-check"], a={**card, "local": "Leeds"},
                                    **{n: {**card, "local": f"City {n}", **o} for n, o in others.items()}),
                          [n + ".json" for n in "abcdefgh"])
+
+    def test_after_the_check_what_the_user_decides_stays_apart(self):
+        self.assertEqual(self.fold(args=["--after-check"], a={**self.KEPT, "local": "Leeds", "to_decide": "unsure"},
+                                   b={**self.KEPT, "local": "York", "to_decide": "unsure"}), ["a.json", "b.json"])
+
+    KEPT = {"title": "Acme → Registered Nurse", "check_description": False}
+
+    def test_a_marked_card_and_one_nobody_judged_stay_apart_when_their_texts_differ(self):
+        card = {"title": "Acme → Registered Nurse"}
+        self.assertEqual(self.fold(a={**card, "local": "Leeds", "check_description": True, "description": "General ward"},
+                                   b={**card, "local": "York", "description": "Intensive care"}), ["a.json", "b.json"])
+
+    def test_the_card_with_a_confirmed_link_is_the_one_that_stays(self):
+        self.assertEqual(self.fold(args=["--after-check"], a={**self.KEPT, "local": "Leeds", "origin": {"status": "agent"}},
+                                   b={**self.KEPT, "local": "York", "origin": {"status": "found"}}), ["b.json"])
+        self.assertEqual([c["link"] for c in self.card("b")["copies"]], ["https://x.test/a"])
+
+    def test_after_the_check_two_jobs_of_one_place_stay_two(self):
+        job = {**self.KEPT, "local": "Leeds", "verdict": "new", "apply": "ok", "origin": {"status": "agent"}}
+        self.assertEqual(self.fold(args=["--after-check"], a=job, b=job), ["a.json", "b.json"])
+
+    def test_after_the_check_a_job_of_a_place_already_in_the_copies_stays(self):
+        york = {"pais": "Brazil", "local": "York", "link": "https://x.test/york"}
+        job = {**self.KEPT, "origin": {"status": "direct"}}
+        self.assertEqual(self.fold(args=["--after-check"], a={**job, "local": "Leeds", "copies": [york]}, b={**job, "local": "York"}),
+                         ["a.json", "b.json"])
+
+    def test_after_the_check_every_link_and_country_stays(self):
+        self.assertEqual(self.fold(args=["--after-check"], a={**self.KEPT, "local": "Leeds"}, b={**self.KEPT, "local": "Leeds"},
+                                   c={**self.KEPT, "local": "", "pais": ["France", "Spain"]}), ["a.json"])
+        self.assertEqual([(c["pais"], c["link"]) for c in self.card("a")["copies"]],
+                         [("Brazil", "https://x.test/b"), ("France", "https://x.test/c"), ("Spain", "https://x.test/c")])
+
+    def test_after_the_check_a_second_run_changes_nothing(self):
+        self.fold(args=["--after-check"], a={**self.KEPT, "local": "Leeds"}, b={**self.KEPT, "local": "York"})
+        before, run = self.card("a"), os.path.join(self.tmp, "run-2026-12-24")
+        with mock.patch.object(sys, "argv", ["f", run, "--after-check"]), contextlib.redirect_stdout(io.StringIO()):
+            fold_cards.main()
+        self.assertEqual(self.card("a"), before)
 
     def test_after_the_check_no_page_takes_a_card(self):
         page = {"id": "p", "title": "Acme → Registered Nurse", "ckey": "acme", "local": "", "country": "Brazil",
@@ -104,6 +143,17 @@ class FoldCards(ProfileCase):
                   c={"title": "Acme → iOS Developer"}, d={"title": "Beta → iOS Developer"},
                   e={"title": "iOS Engineer $90,000 a year"}, f={"title": "iOS Lead $95,000 a year"})
         self.assertEqual(self.refine(), ["a.json", "b.json", "c.json", "d.json", "e.json", "f.json"])
+
+    def test_the_second_pass_keeps_two_confirmed_jobs_of_one_place_and_the_confirmed_card(self):
+        found = {"origin": {"status": "found"}, "local": "Leeds"}
+        self.fold(a={"title": "Acme → Registered Nurse", **found}, b={"title": "Acme → Registered Nurse", **found})
+        self.assertEqual(self.refine(), ["a.json", "b.json"])
+
+    def test_the_second_pass_leaves_the_confirmed_card(self):
+        text = "ward " * 60
+        self.fold(a={"title": "Acme → Registered Nurse", "description": text, "local": "York"},
+                  b={"title": "Beta → Staff Nurse", "description": text, "local": "Leeds", "origin": {"status": "found"}})
+        self.assertEqual(self.refine(), ["b.json"])
 
     def test_the_second_pass_reads_the_company_of_the_title_first(self):
         nobody = max(fold_cards.UNNAMED)
