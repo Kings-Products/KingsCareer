@@ -8,9 +8,13 @@ Usage:
   fetch_posting.py --wrap TEXT_FILE --title "<header>" --body-out FILE
   fetch_posting.py --unavailable [--unavailable-text "<callout text>"] --body-out FILE
 
-Prints JSON: {source, title, location, posted_at, poster, emails, text}. `text` is the posting
+Prints JSON: {source, title, location, posted_at, poster, emails, text}, and `company` (the employer, null when the
+page shows none) from the LinkedIn job page. `text` is the posting
 body as Notion-flavored markdown (bold section titles, "- " bullets). Exit code 2 when the URL
 belongs to no supported source: the caller falls back to reading the page in a browser.
+
+When LinkedIn turns the request away (403, 429, 999) the JSON is {"url", "error": "refused"} (exit 2): ask it nothing
+more.
 
 --body-out writes the Notion job-description content, ready to paste: the text escaped, one
 block per line, inside a synced block (Notion connector syntax: kings-general's notion-manage skill). --wrap does the same for text read elsewhere (a browser, a post);
@@ -37,14 +41,30 @@ USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
+# LinkedIn sends a reader with no session to its login wall, which answers 200.
+WALL = ("authwall", "uas/login", "checkpoint/challenge")
+_refused = {}  # address -> the refusal it answered: several readers try one posting, and the site is asked once
+
+
 def get(url, *headers):
     # curl uses the system trust store; python.org builds of Python often ship without one.
     extra = [arg for header in headers for arg in ("-H", header)]
-    result = subprocess.run(
-        ["curl", "-sSfL", "--max-time", "20", "-A", USER_AGENT, *extra, url],
-        capture_output=True,
-        check=True,
-    )
+    if url in _refused:
+        raise _refused[url]
+    try:
+        result = subprocess.run(
+            ["curl", "-sSfL", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", "20",
+             "-A", USER_AGENT, "-w", "%{stderr}%{url_effective}", *extra, url],
+            capture_output=True,
+            check=True,
+        )
+        landed = (getattr(result, "stderr", None) or b"").decode(errors="replace")
+        if "linkedin.com/" in url and any(wall in landed for wall in WALL):
+            raise subprocess.CalledProcessError(22, "curl", stderr=b"returned error: 999 (login wall)")
+    except subprocess.CalledProcessError as error:
+        if refusal(error):
+            _refused[url] = error
+        raise
     return result.stdout.decode("utf-8", errors="replace")
 
 
@@ -176,10 +196,13 @@ def ashby(url):
     }
 
 
+def linkedin_id(url):
+    # The slug stops at "?": the tracking after it has hyphens and digits of its own.
+    return re.search(r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d+)", url) or re.search(r"currentJobId=(\d+)", url)
+
+
 def linkedin_job(url):
-    match = re.search(r"linkedin\.com/jobs/view/(?:[^/]*-)?(\d+)", url) or re.search(
-        r"currentJobId=(\d+)", url
-    )
+    match = linkedin_id(url)
     if not match:
         return None
     page = get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{match.group(1)}")
@@ -188,12 +211,16 @@ def linkedin_job(url):
         return None
     title = re.search(r"top-card-layout__title[^>]*>(.*?)</h2>", page, re.S)
     location = re.search(r"topcard__flavor--bullet[^>]*>(.*?)</span>", page, re.S)
+    # The employer links to its page; one without a page is a plain span.
+    company = re.search(r"topcard__org-name-link[^>]*>(.*?)</a>", page, re.S) \
+        or re.search(r'<span class="topcard__flavor\s*">(.*?)</span>', page, re.S)
     ago = re.search(r"posted-time-ago__text[^>]*>\s*(.*?)\s*<", page, re.S)
     poster = re.search(r"Direct message the job poster.*?href=\"(https://[a-z.]*linkedin\.com/in/[^\"?]+)", page, re.S)
     text = to_markdown(body.group(1))
     return {
         "source": "linkedin",
         "title": html.unescape(title.group(1)).strip() if title else None,
+        "company": html.unescape(re.sub(r"<[^>]+>", "", company.group(1))).strip() or None if company else None,
         "location": html.unescape(location.group(1)).strip() if location else None,
         "posted_at": approximate_date(ago.group(1)) if ago else None,
         "poster": re.sub(r"https://[a-z]+\.linkedin", "https://www.linkedin", poster.group(1)) if poster else None,
@@ -697,6 +724,17 @@ def synced(lines):
     return "<synced-block>\n" + "\n\n".join(lines) + "\n</synced-block>\n"
 
 
+def fetchers(url):
+    # A LinkedIn job has one anonymous page: when it refuses, no other reader asks LinkedIn again.
+    return (linkedin_job,) if "linkedin.com/" in url and linkedin_id(url) else FETCHERS
+
+
+def refusal(error):
+    """Whether curl's failure is the site turning the request away."""
+    said = getattr(error, "stderr", None) or b""
+    return bool(re.search(rb"returned error: (401|403|429|999)\b", said))
+
+
 def option(flag):
     if flag not in sys.argv:
         return None
@@ -712,6 +750,7 @@ def write_body(content):
 
 
 def main():
+    _refused.clear()
     if "--post-date" in sys.argv:
         date = linkedin_post_date(option("--post-date") or "")
         print(date or "")
@@ -721,7 +760,7 @@ def main():
         target = option("--supports") or ""
         if "linkedin.com/posts/" in target or "linkedin.com/feed/" in target:
             sys.exit(2)
-        for fetcher in FETCHERS:
+        for fetcher in fetchers(target):
             try:
                 if fetcher(target):
                     sys.exit(0)
@@ -739,12 +778,15 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1].startswith("--"):
         sys.exit("usage: fetch_posting.py <posting-url> [--body-out FILE]")
     url = sys.argv[1]
-    for fetcher in FETCHERS:
+    for fetcher in fetchers(url):
         try:
             result = fetcher(url)
         except Exception as error:  # a dead posting or a changed endpoint: try the next source
             detail = (getattr(error, "stderr", None) or b"").decode(errors="replace").strip()  # curl says the HTTP status
             print(f"{fetcher.__name__}: {error} {detail}".rstrip(), file=sys.stderr)
+            if fetcher is linkedin_job and refusal(error):
+                print(json.dumps({"url": url, "error": "refused"}))
+                sys.exit(2)
             continue
         if result:
             result["url"] = url

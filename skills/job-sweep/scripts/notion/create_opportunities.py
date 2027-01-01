@@ -32,8 +32,8 @@ back (`held: "no company"`: back to the `sweep-verifier` agent, which names it),
 <run>/held.tsv; so is one still marked `check_description` (`held: "description not checked"`: `target_rule.py
 check <run> --final` first). One whose link, which a later step may have swapped for the original posting, is already a page is
 handled as "same-origin". A card nobody read (`unread` and no `description`, no_text.py) is held too
-(`held: "not read: <why>"`), and so is a "new" one whose origin was settled but that no briefer handled (no `apply`:
-`held: "not briefed"`). Requests go one at a time
+(`held: "not read: <why>"`), and so is a "new" one that joins no page and that no briefer handled (no `apply`:
+`held: "not briefed"`) or that has no `description`. Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.
 """
 import datetime
@@ -400,9 +400,11 @@ def without_itself(card):
     card["via"] = list(dict.fromkeys(u for u in card.get("via") or [] if u and link_key(u) != own))
 
 
-def unbriefed(card):
-    """The origin was settled and no briefer said the posting can be applied to: the run stopped before it."""
-    return not card.get("apply") and (card.get("origin") or {}).get("status") in ("found", "direct")
+def unfinished(card):
+    """Why a card can't be a new page yet, or None: no briefer said its posting can be applied to, or it has no text."""
+    if not card.get("apply"):
+        return "not briefed"
+    return None if str(card.get("description") or "").strip() else "no description"
 
 
 def save(card, path):
@@ -466,9 +468,9 @@ def main():
         if rejected.unread(card) and not card.get("created") and card.get("verdict") not in ("same-origin", "skip"):
             if join_only:
                 continue
-            if rejected.dead_end(card):
+            if str(card.get("apply") or "").startswith("gone"):
                 refused += 1
-                why = no_way_to_apply(card)
+                why = card["apply"]
                 print(f"NO    {card['title']}: {why}")
                 refused_log.write(f"{os.path.basename(path)}\t{card['title']}\t{card.get('link') or ''}\t{why}\n")
             else:
@@ -494,6 +496,9 @@ def main():
         if join_only and not (claimed == "new" and not item and previous_ids(card) and may_join(card)):
             continue
         why = None if item or join_only else no_way_to_apply(card)
+        if why and not card.get("apply") and (card.get("origin") or {}).get("status") == "agent" \
+                and card["verdict"] == "new" and claimed != "same-origin":
+            why = None  # no briefer handled it: held below, unless its role has an open page to join
         if not item and not why and card["verdict"] == "new" and claimed == "same-origin":
             # The known-link command answers KNOWN for a rejected posting too: that is no page to join, nor a new role.
             why = "rejected on %s: %s" % dropped[rejected.job_key(card.get("link"))] \
@@ -536,9 +541,9 @@ def main():
                 card.pop("applied", None)
                 if applied:
                     card["applied"] = applied
-                if not item and card["verdict"] == "new" and unbriefed(card):
+                if not item and card["verdict"] == "new" and unfinished(card):
                     held += 1
-                    hold(card, path, "not briefed", held_log)
+                    hold(card, path, unfinished(card), held_log)
                     continue
                 if item:
                     card["created"] = same_origin(card, item, joined, state)

@@ -8,15 +8,16 @@ Reads <run>/scripts/no-text.tsv and the cards an earlier run left unread (carry_
 drops, a link already in Notion, one rejected on an earlier run and a posting older than the Freshness get no card.
 Each one left is read, in this order: by fetch_posting.py; on the employer's own public board, by its exact title,
 when the employer is known; in a headless page, only when Playwright is installed and not turned off
-(--no-playwright, KINGS_PLAYWRIGHT=off). At most two requests per site at a time with a pause between them, and no
-more to a site that answered 403, 429 or a challenge twice. Nothing logs in or gets around a check.
+(--no-playwright, KINGS_PLAYWRIGHT=off). One request at a time per site (its subdomains included) with a pause
+between them, and no more to a site that answered 401, 403, 429, 503, 999 or a challenge twice; LinkedIn once, by any
+step of the run. Only public web addresses are asked. Nothing logs in or gets around a check.
 
   read     a card like script_cards.py writes
   unread   a card with an empty `description` and `unread: "<why>"`: the re-route's browser sweeper reads it, and
            one nobody reads is held by create_opportunities.py, never a page. A paused site goes straight here.
 
-Each link's outcome is added to <run>/scripts/no-text-done.tsv as it ends, so a run that stopped goes on from
-there. Prints the counts: read by script, by the employer's board, headless, unread.
+Each job's outcome is added to <run>/scripts/no-text-done.tsv as it ends, so a run that stopped goes on from
+there. Run again after origin.py: an unread card whose link became the original posting is read there. Prints the counts: read by script, by the employer's board, headless, unread.
 """
 import argparse
 import collections
@@ -34,47 +35,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts"))
 import script_cards  # noqa: E402  first: it puts the folders of the scripts below on the path
+import carry_held  # noqa: E402
 import fetch_posting  # noqa: E402
+import known_links  # noqa: E402
 import origin  # noqa: E402
 import rejected  # noqa: E402
 import sources_run  # noqa: E402
 import target_rule  # noqa: E402
 import vagas_index  # noqa: E402
+from career_profile import data_source_or_none  # noqa: E402
+from public_address import public  # noqa: E402
 
 PAUSE = 1.0
 STOP_AFTER = 2
-REFUSED = re.compile(r"returned error: (403|429)")
+STATUSES = (401, 403, 429, 503, 999)  # 999 is how LinkedIn refuses
+REFUSED = re.compile(r"returned error: (%s)\b" % "|".join(map(str, STATUSES)))
 CHALLENGE = re.compile(r"just a moment|attention required|access denied|verify (that )?you|are you a (human|robot)|captcha", re.I)
 # The element of a rendered page that holds the posting alone: never the whole page, with its menus and other jobs.
 BLOCK = ", ".join('[%s*="%s" i]' % (a, v) for a in ("class", "id", "data-testid", "data-automation-id")
                   for v in ("job-description", "jobdescription", "job_description"))
-# Runs in its own process. Arguments: url, the element's selector, then the sites no request may reach.
-RENDER = """
-import json, sys
-from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
-url, selector, blocked = sys.argv[1], sys.argv[2], sys.argv[3:]
-def gate(route):
-    host = urlsplit(route.request.url).netloc.lower()
-    if any(host == b or host.endswith("." + b) for b in blocked):
-        route.abort()
-    else:
-        route.continue_()
-with sync_playwright() as p:
-    browser = p.chromium.launch()
-    page = browser.new_page()
-    page.route("**/*", gate)
-    response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
-    try:
-        page.wait_for_load_state("networkidle", timeout=8000)
-    except Exception:
-        pass
-    element = page.query_selector(selector)
-    print(json.dumps({"status": response.status if response else 0, "url": page.url, "title": page.title(),
-                      "html": page.content(), "block": element.inner_html() if element else "",
-                      "password": bool(page.query_selector("input[type=password]"))}))
-    browser.close()
-"""
+PAGE = os.path.join(HERE, "headless_page.py")
 
 
 def read(link):
@@ -93,8 +73,8 @@ def read(link):
 def render(link, blocked):
     """The rendered page as {status, url, title, html, block, password}, or None."""
     try:
-        out = subprocess.run([sys.executable, "-I", "-c", RENDER, link, BLOCK, *blocked], capture_output=True,
-                             text=True, timeout=90)
+        out = subprocess.run([sys.executable, "-I", PAGE, link, BLOCK, *blocked], capture_output=True, text=True,
+                             timeout=90)
         return json.loads(out.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
@@ -107,48 +87,72 @@ def within(link, hosts):
     return any(site == h or site.endswith("." + h) for h in hosts)
 
 
-class Sites:
-    """The manners towards each site, shared by the three ways of reading."""
+def domain(link):
+    """The registrable domain, near enough: a site's limits cover its subdomains."""
+    labels = origin.host(link).split(".")
+    keep = 3 if len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3 else 2
+    return ".".join(labels[-keep:])
 
-    def __init__(self):
+
+class Sites:
+    """The manners towards each site, shared by the three ways of reading: one request at a time, none after it
+    refused twice (once for LinkedIn, by any step of the run)."""
+
+    def __init__(self, run):
+        self.run = run
         self.refusals = collections.Counter()
-        self.pages = {}
+        self.codes, self.pages, self.locks = {}, {}, {}
+        self.lock = threading.Lock()
 
     def stopped(self, link):
-        return self.refusals[origin.host(link)] >= STOP_AFTER
+        if within(link, ["linkedin.com"]):
+            return rejected.linkedin_refused(self.run)
+        return self.refusals[domain(link)] >= STOP_AFTER
 
-    def refuse(self, link):
-        self.refusals[origin.host(link)] += 1
+    def refuse(self, link, code):
+        self.refusals[domain(link)] += 1
+        self.codes[domain(link)] = code
+        if within(link, ["linkedin.com"]):
+            rejected.note_linkedin_refusal(self.run)
 
-    def ask(self, link, call):
-        """`call(link)` in the site's turn, with a pause after it; None for a site that was stopped."""
-        with script_cards.site_slot(link):
+    def code(self, link):
+        """The status this link's site refused with, or None."""
+        if within(link, ["linkedin.com"]) and rejected.linkedin_refused(self.run):
+            return self.codes.get(domain(link), 999)
+        return self.codes.get(domain(link))
+
+    def ask(self, link, call, refusal):
+        """`call(link)` in the site's turn, with a pause after it; None for a site that was stopped. `refusal` reads
+        the status of a refusal from the answer: counted before the turn ends, so the next one already knows."""
+        with self.lock:
+            turn = self.locks.setdefault(domain(link), threading.Lock())
+        with turn:
             if self.stopped(link):
                 return None
             answer = call(link)
+            code = refusal(answer)
+            if code:
+                self.refuse(link, code)
             time.sleep(PAUSE)
             return answer
 
     def text(self, link):
         """(posting or None, why not)."""
-        answer = self.ask(link, read)
+        def refusal(answer):
+            found = None if answer[0] else REFUSED.search(answer[1])
+            return int(found.group(1)) if found else None
+        answer = self.ask(link, read, refusal)
         if answer is None:
-            return None, "the site refused twice before"
-        posting, error = answer
-        refused = None if posting else REFUSED.search(error)
-        if refused:
-            self.refuse(link)
-            return None, "the site refused (HTTP %s)" % refused.group(1)
-        return posting, ""
+            return None, "the site refused before"
+        posting, code = answer[0], refusal(answer)
+        return posting, "the site refused (HTTP %d)" % code if code else ""
 
     def get(self, url):
         """origin.fetch for the employers' boards: one request per address, and the same manners."""
         if url not in self.pages:
-            answer = self.ask(url, origin.fetch)
+            answer = self.ask(url, origin.fetch, lambda got: got[0] if got[0] in STATUSES else None)
             if answer is None:
                 return 429, url, ""
-            if answer[0] in (403, 429):
-                self.refuse(url)
             self.pages[url] = answer
         return self.pages[url]
 
@@ -157,25 +161,33 @@ def board_posting(sites, title, place, paused):
     """The URL of the one posting with this exact title on the employer's own board, or None. Several copies are
     told apart by the place only."""
     same = origin.on_company_board(title, sites.get)
+    place = (place or "").casefold()
+
+    def there(copy):
+        other = (copy["location"] or "").casefold()
+        return bool(place and other) and (other in place or place in other)
     if len(same) > 1:
-        place = (place or "").casefold()
-        here = [c for c in same if place and c["location"]
-                and (c["location"].casefold() in place or place in c["location"].casefold())]
-        same = here if len(here) == 1 else []
-    return same[0]["url"] if same and not within(same[0]["url"], paused) else None
+        same = [c for c in same if there(c)]
+    elif same and place and same[0]["location"] and not there(same[0]):
+        same = []   # the only one is somewhere else: another opening
+    return same[0]["url"] if len(same) == 1 and not within(same[0]["url"], paused) else None
 
 
 def headless(sites, link, title, paused):
     """(posting or None, why not) from a rendered page."""
-    page = sites.ask(link, lambda url: render(url, [*paused, "linkedin.com"]) or {})
+    blocked = [*paused, "linkedin.com", "lnkd.in"]
+
+    def refusal(page):
+        status = page.get("status") or 0
+        return status or 403 if status in STATUSES or CHALLENGE.search(page.get("title") or "") else None
+    page = sites.ask(link, lambda url: render(url, blocked) or {}, refusal)
     if not page:
         return None, "the headless page did not load"
     status, landed = page.get("status") or 0, page.get("url") or link
-    if status in (403, 429) or CHALLENGE.search(page.get("title") or ""):
-        sites.refuse(link)
+    if refusal(page):
         return None, "the site refused the headless page (HTTP %s)" % status
-    if status == 401:
-        return None, "asks for a login"
+    if within(landed, blocked) or not public(landed):
+        return None, "leads to a site this step does not open"
     if status >= 400:
         return None, "HTTP %d" % status
     markup = page.get("html") or ""
@@ -194,19 +206,21 @@ def attempt(sites, source, job, company, paused, browser):
     link = job["link"]
     if within(link, paused):
         return "unread", None, link, "%s is paused" % origin.host(link)
+    if not public(link):
+        return "unread", None, link, "not a public web address"
     posting, why = sites.text(link)
     if posting:
         return "script", posting, link, ""
     title = f"{company} → {job['title']}" if company else job["title"]
     if company:
         url = board_posting(sites, title, job.get("location"), paused)
-        if url:
+        if url and public(url):
             posting, said = sites.text(url)
             if posting:
                 return "board", posting, url, ""
             why = why or said
     # A site that refused gets no second kind of request; LinkedIn shows a browser with no session a sign-in wall.
-    if browser and not why and not within(link, ["linkedin.com"]) and link.startswith(("http://", "https://")):
+    if browser and not why and not within(link, ["linkedin.com"]):
         with browser:
             posting, why = headless(sites, link, title, paused)
         if posting:
@@ -214,18 +228,12 @@ def attempt(sites, source, job, company, paused, browser):
     return "unread", None, link, why or "no script reads it"
 
 
-def dropped_by_title(target, board, title):
-    """What script_cards.py drops, and for a job site what refine_cards.py would: no text is needed for that."""
-    if target.other_stack_only(title) or target.has_check_word(title) and not target.check_title(title):
-        return True
-    return not board and not target.check_title(title) and not target.is_target_role(title)
-
-
-def lines(path):
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+def known(links):
+    """Those already recorded: pages of a Notion pipeline, else rows of the markdown one."""
+    if data_source_or_none("opportunities"):
+        return script_cards.known(links)
+    rows = known_links.index([known_links.default_file()])
+    return {link for link in links if vagas_index.link_key(link) in rows}
 
 
 def write(path, card):
@@ -246,63 +254,59 @@ def main(argv=None):
     os.makedirs(os.path.join(run, "scripts"), exist_ok=True)
     target, day = target_rule.load(), rejected.run_date(run)
     ledger, closed = rejected.ledger(day), vagas_index.closed_pages()
-    done = {row[0]: row[1] for row in lines(done_path) if len(row) > 1}
+    done = script_cards.done_ids(run)
     board_type = script_cards.schema("sources").option("type", "board")
 
-    try:
-        with open(os.path.join(run, "scripts", "script-results.json"), encoding="utf-8") as f:
-            listed = {j["link"]: (r, j) for r in json.load(f) for j in r.get("jobs", [])}
-    except (OSError, ValueError):
-        listed = {}
     carded, work = set(), {}
     for path in sorted(glob.glob(os.path.join(cards_dir, "*.json"))):
         card = target_rule.load_card(path)
         if card is None:
             continue
-        link = card.get("link")
-        carded.add(link)
-        if link and link not in done and rejected.unread(card):
-            job = {"link": link, "title": card.get("title", "").split("→", 1)[-1].strip(), "location": card.get("local")}
-            work[link] = (path, card, {"name": card.get("source")}, job)
+        link, title = card.get("link") or "", card.get("title") or ""
+        carded |= {script_cards.job_id(u, title) for u in [link, *(card.get("via") or [])] if u}
+        key = script_cards.job_id(link, title)
+        if link and key not in done and rejected.unread(card):
+            job = {"link": link, "title": title.split("→", 1)[-1].strip(), "location": card.get("local")}
+            work[key] = (path, card, {"name": card.get("source")}, job)
 
     outcomes, dropped, old = [], [], []
-    new = []
-    for row in lines(os.path.join(run, "scripts", "no-text.tsv")):
-        link = row[0]
-        if link in done or link in carded or any(link == other for other, _ in new):
-            continue
-        source, job = listed.get(link) or ({"name": row[1]}, {"link": link, "title": row[2]})
-        new.append((link, (source, job)))
-    seen = script_cards.known([link for link, _ in new]) if new else set()
-    for link, (source, job) in new:
-        if dropped_by_title(target, source.get("type") == board_type, job["title"]):
-            outcomes.append((link, "title"))
+    new = {}
+    for source, job in script_cards.no_text_jobs(run):
+        key = script_cards.job_id(job["link"], job["title"])
+        if key not in done and key not in carded:
+            new.setdefault(key, (source, job))
+    seen = known([job["link"] for _, job in new.values()]) if new else set()
+    for key, (source, job) in new.items():
+        link = job["link"]
+        if script_cards.dropped_by_title(target, source.get("type") == board_type, job["title"]):
+            outcomes.append((key, "title"))
             dropped.append((link, source["name"], job["title"], "not the target title"))
         elif rejected.job_key(link) in ledger:
-            outcomes.append((link, "rejected"))
+            outcomes.append((key, "rejected"))
         elif link in seen:
-            outcomes.append((link, "known"))
+            outcomes.append((key, "known"))
             with open(os.path.join(run, "known-by-link.tsv"), "a", encoding="utf-8") as f:
                 f.write(f"{link}\t{source['name']}\t{job['title']}\n")
         elif target.too_old(job.get("date"), day) and vagas_index.link_key(link) not in closed:
-            outcomes.append((link, "old"))
+            outcomes.append((key, "old"))
             old.append(("old", link, job["title"], source["name"]))
         else:
-            work[link] = (None, None, source, job)
+            work[key] = (None, None, source, job)
     target_rule.log_dropped(run, dropped)
 
-    sites = Sites()
+    sites = Sites(run)
     browser = threading.Semaphore(sources_run.PLAYWRIGHT_WORKERS) \
         if work and sources_run.playwright_ready(not opts.no_playwright) else None
     lock = threading.Lock()
 
-    def finish(log, link, how):
-        log.write(f"{link}\t{how}\n")
+    def finish(log, key, how):
+        log.write(f"{key}\t{how}\n")
         log.flush()
-        done[link] = how
+        done[key] = how
 
-    def one(link):
-        path, card, source, job = work[link]
+    def one(key):
+        path, card, source, job = work[key]
+        link = job["link"]
         company = card.get("empresa") if card else script_cards.card_of(source, job, {})["empresa"]
         try:
             how, posting, url, why = attempt(sites, source, job, company, opts.paused, browser)
@@ -312,6 +316,9 @@ def main(argv=None):
         with lock:
             if how != "unread" and url != link and rejected.job_key(url) in ledger:
                 how = "rejected"
+                if card:
+                    os.makedirs(os.path.join(run, "cards-rejected"), exist_ok=True)
+                    os.replace(path, os.path.join(run, "cards-rejected", os.path.basename(path)))
             elif how != "unread" and not card and target.too_old(posting.get("posted_at"), day) \
                     and vagas_index.link_key(link) not in closed:
                 how = "old"
@@ -319,7 +326,7 @@ def main(argv=None):
             else:
                 if card is None:
                     card = script_cards.card_of(source, job, posting)
-                    path = os.path.join(cards_dir, card["slug"] + ".json")
+                    path = os.path.join(cards_dir, carry_held.free_name(cards_dir, card["slug"] + ".json"))
                     # The title alone doesn't decide it: `target_rule.py check` reads the text and does.
                     if target.check_title(job["title"]):
                         card["check_description"] = True
@@ -327,22 +334,32 @@ def main(argv=None):
                     fresh = script_cards.card_of(source, job, posting)
                     card.update(description=fresh["description"], description_header=fresh["description_header"],
                                 local=card.get("local") or fresh["local"], criacao=card.get("criacao") or fresh["criacao"])
+                    if fresh["empresa"] and not card.get("empresa"):
+                        card.update(empresa=fresh["empresa"], title=f"{fresh['empresa']} → {job['title']}")
                 if how == "unread":
                     card["unread"] = why
                     if within(link, opts.paused):
                         card["origin"] = {"status": "paused", "url": None, "hops": [], "why": why}
+                    elif sites.code(link):
+                        # origin.py leaves a card that has an origin alone, and reads the status from `why`.
+                        card["origin"] = {"status": "agent", "url": None, "hops": [],
+                                          "why": "HTTP %d at %s" % (sites.code(link), link)}
                 else:
                     card.pop("unread", None)
+                    if (card.get("origin") or {}).get("status") == "agent":
+                        card.pop("origin")
+                    # The text is this link's: target_rule.py does not download it again.
+                    card["origin_read"] = url
                 if url != link:
                     card.update(link=url, via=list(dict.fromkeys([*(card.get("via") or []), link])),
                                 origin={"status": "found", "url": url, "hops": [link],
                                         "why": "same title on the company's own board"})
                 write(path, card)
-            finish(log, link, how)
+            finish(log, key, how)
 
     with open(done_path, "a", encoding="utf-8") as log:
-        for link, how in outcomes:
-            finish(log, link, how)
+        for key, how in outcomes:
+            finish(log, key, how)
         rejected.record(old, day)
         with concurrent.futures.ThreadPoolExecutor(script_cards.WORKERS) as pool:
             list(pool.map(one, work))

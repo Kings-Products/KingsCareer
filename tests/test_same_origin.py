@@ -114,14 +114,18 @@ class CreateTest(SweepCase):
         self.assertEqual(len([c for c in self.create([]) if c[1] == "/v1/pages"]), 1)
 
     def test_no_way_to_apply_is_listed_and_never_a_page(self):
-        self.put(a=card(apply="blocked: captcha"), b=card(apply=None, origin={"status": "agent", "why": "HTTP 403"}))
+        self.put(a=card(apply="blocked: captcha"), b=card(apply=None, origin={"status": "gone", "why": "HTTP 404"}))
         self.assertFalse([c for c in self.create([]) if c[1] == "/v1/pages"])
         self.assertIn("blocked: captcha", self.refused())
-        self.assertIn("HTTP 403", self.refused())
+        self.assertIn("HTTP 404", self.refused())
 
-    def test_a_card_from_a_sweep_without_the_origin_step_is_created(self):
-        self.put(a=card(apply=None, origin=None, via=None))
-        self.assertEqual(len([c for c in self.create([]) if c[1] == "/v1/pages"]), 1)
+    def test_a_new_card_no_briefer_handled_waits_whatever_its_origin(self):
+        for origin, extra, why in ((None, {}, "not briefed"), ({"status": "agent", "why": "HTTP 403"}, {}, "not briefed"),
+                                   ({"status": "direct"}, {"apply": "ok", "description": " "}, "no description")):
+            with self.subTest(origin=origin, why=why):
+                self.put(a=card(**{"apply": None, "origin": origin, **extra}))
+                self.assertFalse([c for c in self.create([]) if c[1] == "/v1/pages"])
+                self.assertEqual(self.read("a")["held"], why)
 
 
 class CandidatesTest(SweepCase):

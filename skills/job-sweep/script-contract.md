@@ -43,8 +43,12 @@ below is what the sweep expects either way.
   `python3 -I script.py` with no arguments, in a scratch folder. It prints ONE JSON object to stdout:
 
 ```json
-{"total": 42, "jobs": [{"title": "...", "link": "https://...", "location": "...", "remote": true, "date": "2026-12-01"}]}
+{"total": 42, "jobs": [{"title": "...", "link": "https://...", "company": "Example Ltd", "location": "...", "remote": true, "date": "2026-12-01"}]}
 ```
+
+  `company` is optional: the employer's own name. A source that lists many employers returns it whenever its answer
+  has it (without it the card has no employer until the posting is read). Never the source's own name, and
+  left out when the site hides the employer. A single company's board needs none.
 
 - **Playwright script** — the same program, importing `playwright.sync_api` and driving its own
   headless Chromium. **Only when no call of the page replays** outside a browser: a plain script is
@@ -227,16 +231,17 @@ above: `# generic-ok: the list holds every department` (on the script's first li
 Before a script is stored, run it and compare with the page:
 
 ```bash
-python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py check <script file> --terms "<the profile's terms>" --url <source url>
+python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py check <script file> --terms "<the profile's terms>" --url <source url> --type <board|aggregator|list|platform>
 ```
 
 Valid JSON, a total within a few of what the page shows, one distinct link per posting, the last page
 reached. `check` runs the script's code (see Approval above). It warns *did the script reach the last page?*
 when fewer jobs are listed than `total`, which is expected of a searched or newest-first script that prints the
-board's count. Then store it where the profile keeps scripts:
+board's count. It also counts the jobs with a `company` and warns when a source with many employers (`--type`)
+names none; `run` does the same in its summary. Then store it where the profile keeps scripts:
 
 - **The plugin's store** (a scripts folder in the profile — the default for a markdown sources page):
-  `sources_run.py set --scripts <folder> <source id> <file> --terms "<terms>" --name "<source>" --url <url> --type board|aggregator|list --category <ATS or feed>`.
+  `sources_run.py set --scripts <folder> <source id> <file> --terms "<terms>" --name "<source>" --url <url> --type board|aggregator|list|platform --category <ATS or feed>`.
   The source's row on the sources page gets the id in its `Script` column.
 - **The profile's own store** (a database, a page per source): the command the profile's **Sources
   command** or **Scripted sources** setting names; its pull writes the same folder shape

@@ -237,11 +237,12 @@ done (an unattended run has no one to approve it), the sweeper and the session d
 or stop: the source or step is reported as `blocked` with the tool and how many calls were refused, and the run
 goes on with what can still be read. Report, triage and queue are written with whatever was read.
 
-**No posting the scripts listed is only a line in a file.** When every sweeper is in (and after `carry_held.py`, in a
-Notion pipeline), run [`scripts/notion/no_text.py`](scripts/notion/no_text.py) `<run>` (`--paused <sites the profile
+**No posting the scripts listed is only a line in a file.** When every sweeper is in, and after
+`scripts/notion/carry_held.py <run>` (any pipeline), run [`scripts/notion/no_text.py`](scripts/notion/no_text.py) `<run>` (`--paused <sites the profile
 paused>`, and `--no-playwright` when the **Playwright** setting is `off`) for the links of `scripts/no-text.tsv` (the
-postings the scripts got no text for): it cards the ones it can read by cheap ways, and cards the rest with an empty
-`description` and `unread: "<why>"`.
+postings the scripts got no text for) and for the unread cards carried over: it cards the ones it can read by cheap
+ways, and cards the rest with an empty `description` and `unread: "<why>"`. Run it again after `origin.py`
+(`pipeline-order.md`, step 4d): an unread card whose original posting was found is read there.
 
 Then the sources a sweeper **without** the browser couldn't read (a JS-only page, empty HTML, a 403 or a check), and
 every card with `unread` whose `origin` is not `paused` (`UNREAD`, their files), go to one more browser sweeper **in the
@@ -299,7 +300,9 @@ next run.
 
 6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
    the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
-   sites it must not open. What it could not settle, and the briefing of every new card, goes to the
+   sites it must not open. After the verifiers name the employers, `origin.py run <run> --retry` looks once more at the
+   cards it left open; a link it swaps is matched again (point 2) by the briefer's known-link command and, in a
+   Notion pipeline, by the create script. What it still could not settle, and the briefing of every new card, goes to the
    [`posting-briefer`](../../agents/posting-briefer.md) agent, which reads the posting at its origin
    (`CHECK` = `scripts/target_rule.py` for a card with `check_description`).
 
@@ -311,7 +314,7 @@ next run.
      `apply: "needs-browser"`.
 
    When something stops the run (the usage limit, a refusal), what was not briefed stays as a **held** card (the create
-   script holds a new card with no `apply`) for the next run, and the report says how many and why (§5).
+   script holds a new card with no `apply` or no `description`; `carry_held.py` brings it back) for the next run, and the report says how many and why (§5).
 
 7. **A title that only the description can decide.** With **Check-the-description terms** in `rules.md` (`mobile`,
    say, or `nurse`), a title with one of them, no target, other-stack or excluded term and no

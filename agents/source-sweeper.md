@@ -37,7 +37,8 @@ caller decides; you report.
   page. Where the source can't be paged from there, say so in the source line instead of starting over
 - `UNREAD` (optional, the re-route) — card files no script could read (`unread`, empty `description`). Open each
   card's `link` as in the browser steps below and, when it is this role's posting, write its literal text into that
-  same file's `description` and remove `unread`. Can't read it, or it is closed → leave the file as it is
+  same file's `description` and remove `unread`. The page says it is closed → set `apply` = `"gone"` in that file.
+  Can't read it → leave the file as it is
 - `ATS_LIST` (API groups) — the path to `job-sweep/scripts/ats_list.py`, used by the API procedure below
 - `CARDS_DIR`, `CARD_FORMAT` and `FETCH` (optional, together) — when given, you also write one JSON
   file per role kept into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields),

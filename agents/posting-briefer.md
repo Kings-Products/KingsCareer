@@ -14,7 +14,8 @@ step tells you to stop, write the card and stop.
 - `CARD_FILE`: the card (JSON). `CARD_FORMAT`: the meaning of its fields
 - `CARDS` (instead of `CARD_FILE`): a file with one card path per line, with `BROWSER: no`, and `DONE`: a file to
   touch at the end. Work the cards one after another, all three parts each, and save each card file as soon as it
-  ends. "Stop" below ends that card, not the list
+  ends. A card that already has `apply` other than `needs-browser` was done before: skip it. "Stop" below ends that
+  card, not the list
 - `KNOWN`: the command that answers `KNOWN` or `NEW` for a link
 - `SCRIPT`: the path of `fetch_posting.py`, which reads a posting's text without a browser
 - `NOTION`: the profile's rules for the values. `LANG`: the language of the summary
