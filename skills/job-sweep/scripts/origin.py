@@ -17,7 +17,7 @@ A card gets `origin`: {"status", "url", "hops": [...], "why"}:
   paused    the link is on a site the profile paused (--paused HOST ...); nothing was requested
 
 `origin.named` says the title already named the employer when the card was looked at: `--retry` leaves it alone, and
-never asks again for a page that refused the request (401, 403, 429).
+never asks again for a page that refused the request (401, 403, 429, 503, 999).
 
 A link already followed is not requested again: --cache FILE keeps link → origin between runs.
 """
@@ -38,10 +38,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from link_keys import DEVELOPER, RUNGS, is_list, is_tracking, link_key, role_key  # noqa: E402
 
 MAX_HOPS = 6
-REFUSED = re.compile(r"HTTP (401|403|429) ")
-# What in a hiring system's address names one posting: a number, a uuid or the platform's short code.
+REFUSED = re.compile(r"HTTP (401|403|429|503|999) ")  # 999 is how LinkedIn refuses
+# What in the path of a hiring system's address names one posting: a number, a uuid or the platform's short code.
 POSTING = re.compile(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}|/j/\w{8,}|/o/[\w-]+|/p/(?=[\w-]*\d)[\w-]{6,}|"
-                     r"/apply/(?=[A-Za-z]*\d)[A-Za-z0-9]{6,}|applytojob\.com/apply/[A-Za-z0-9]{10}(?![^/])")
+                     r"/apply/(?=[A-Za-z]*\d)[A-Za-z0-9]{6,}")
+# JazzHR's code may have no digit: then its capitals are scattered, which a word such as "Categories" never has.
+JAZZHR = re.compile(r"^/apply/(?=.[A-Za-z]*[A-Z])(?=[A-Z]*[a-z])[A-Za-z]{10}(?![^/])")
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
 # Hiring systems: a posting there is where the application happens.
 HIRING = re.compile(
@@ -84,7 +86,8 @@ def posting_url(url):
     if parts.path == "/embed/job_app" and re.search(r"(^|\.)greenhouse\.io$", host(html.unescape(url))):
         q = dict(parse_qsl(parts.query))
         if q.get("for") and q.get("token"):
-            return "https://job-boards.greenhouse.io/%s/jobs/%s" % (q["for"], q["token"])
+            region = ".eu" if host(html.unescape(url)).endswith(".eu.greenhouse.io") else ""
+            return "https://job-boards%s.greenhouse.io/%s/jobs/%s" % (region, q["for"], q["token"])
     path = re.sub(r"/(application|apply|login|c/new|apply/email|apply/form)/?$", "", parts.path)
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not is_tracking(k)])
     # One posting, two names of the same site: it must not be recorded twice.
@@ -149,6 +152,16 @@ def apply_links(page_url, markup):
     return [url for _, _, url in sorted(found)]
 
 
+def posting_key(url):
+    """`link_key`, and one key for the ways one page's code writes one posting: Greenhouse's embedded form carries the
+    job's number as `token`, and iCIMS adds parameters and a slug around it."""
+    site, parts = host(url), urlsplit(url)
+    if site.endswith("greenhouse.io") and parts.path == "/embed/job_app":
+        return dict(parse_qsl(parts.query)).get("token") or link_key(url)
+    number = re.match(r"/jobs/(\d+)/", parts.path) if site.endswith("icims.com") else None
+    return "%s/%s" % (site, number.group(1)) if number else link_key(url)
+
+
 def hidden_posting(markup):
     """A hiring-system posting named anywhere in the page's code (a data block, a script), when there is only one:
     boards that hide the link behind a sign-up often still carry it. Two or more → no way to tell which."""
@@ -156,8 +169,11 @@ def hidden_posting(markup):
     for written, meant in (("\\/", "/"), ("\\u002F", "/"), ("\\u0026", "&"), ("%3A", ":"), ("%2F", "/")):
         text = text.replace(written, meant)
     found = {}
-    # "&" goes on only between a query's parameters: anywhere else it ends the address.
-    for url in re.findall(r"https?://[^\s\"'<>\\)&,?]+(?:\?[^\s\"'<>\\)&,]*(?:&[\w.-]+=[^\s\"'<>\\)&,]*)*)?", text):
+    # "&" goes on only between a query's parameters: anywhere else it ends the address. So does another address: the
+    # posting is often a parameter of a board's own link (`/out?id=1&url=https://…`).
+    step = r"(?:(?!https?://)[^\s\"'<>\\)&,%s])"
+    address = r"https?://%s+(?:\?%s*(?:&[\w.-]+=%s*)*)?" % (step % "?", step % "", step % "")
+    for url in re.findall(address, text):
         site = host(url)
         if not HIRING.search(site) or re.search(r"(^|[.-])(api|cdn)\.", site):
             continue
@@ -165,10 +181,15 @@ def hidden_posting(markup):
         # Greenhouse's embedded form names the posting only in its query.
         embedded = site.endswith("greenhouse.io") and parts.path == "/embed/job_app" \
             and re.search(r"(^|&)token=\d+", parts.query)
-        if (embedded or POSTING.search(site + parts.path)) \
+        code = site.endswith("applytojob.com") and JAZZHR.search(parts.path)
+        if (embedded or code or POSTING.search(parts.path)) \
                 and not re.search(r"\.(png|jpe?g|svg|gif|webp|css|js|ico|pdf)$|/(api|wday/cxs|images?|assets?|static|media)/",
                                   parts.path, re.I):
-            found.setdefault(link_key(posting_url(url)), posting_url(url))
+            url = posting_url(url)
+            key = posting_key(url)
+            # Of two ways to write it, the one with no query is the posting's own page.
+            if key not in found or "?" in found[key] and "?" not in url:
+                found[key] = url
     return next(iter(found.values())) if len(found) == 1 else None
 
 

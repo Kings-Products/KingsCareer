@@ -1301,6 +1301,23 @@ class EmployerTests(Base):
                 self.assertIn("company: %s jobs name one" % count, out)
                 self.assertEqual("WARNING: no job names its employer" in out, warned)
 
+    def test_a_renamed_type_option_still_warns_and_stays_as_it_is(self):
+        renamed = mock.Mock(option_key=lambda group, name: {"Agregador": "aggregator"}.get(name, name))
+        self.add("bare", listing(None), type="Agregador")
+        self.call(sr.approve, ids=["bare"])
+        with mock.patch("target_rule.schema", return_value=renamed):
+            results, out = self.run_all()
+        self.assertEqual(results["bare"]["type"], "Agregador")
+        self.assertIn("return `company` if the answer has it: BARE\n", out)
+
+    def test_with_no_type_the_readers_lines_say_it(self):
+        self.assertTrue(sr.many_employers("", "linkedin_jobs"))
+        self.assertFalse(sr.many_employers("board", "linkedin_jobs"))
+        self.assertFalse(sr.many_employers("", "ats_list https://acme.example.com"))
+
+    def test_only_a_text_names_an_employer(self):
+        self.assertEqual(sr.employers([{"company": "Acme"}, {"company": {"name": "x"}}, {"company": "  "}, {}]), 1)
+
     def test_run_keeps_the_employer_and_names_the_sources_without_one(self):
         self.add("named", listing("Acme", None), type="aggregator")
         self.add("bare", listing(None), type="list")

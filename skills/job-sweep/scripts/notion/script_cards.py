@@ -66,6 +66,11 @@ RETRY_PAUSE = 15
 BATCH = 50
 _sites = {}
 _sites_lock = threading.Lock()
+_linkedin_refused = threading.Event()  # set by the first refusal: the rest of the run leaves LinkedIn alone
+
+
+def linkedin(link):
+    return "linkedin.com/" in link
 
 
 def site_slot(link):
@@ -76,14 +81,17 @@ def site_slot(link):
 
 def fetch_politely(link):
     with site_slot(link):
+        if linkedin(link) and _linkedin_refused.is_set():
+            return None
         return fetch(link)
 
 
 def fetch_all(links):
-    """Texts by link; what fails the first time is tried once more, one request per site, after a pause."""
+    """Texts by link; what fails the first time is tried once more, one request per site, after a pause. Never
+    LinkedIn, asked once: after it refuses, its links come back with no text."""
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         texts = dict(zip(links, pool.map(fetch_politely, links)))
-    missing = [link for link in links if not texts[link]]
+    missing = [link for link in links if not texts[link] and not linkedin(link)]
     if missing:
         time.sleep(RETRY_PAUSE)
         global PER_SITE
@@ -100,9 +108,15 @@ def fetch(link):
     try:
         out = subprocess.run(["python3", "-I", FETCH, link], capture_output=True, text=True, timeout=120).stdout
         data = json.loads(out)
+        if data.get("error") == "refused":
+            _linkedin_refused.set()
         return data if data.get("text") else None
     except (subprocess.TimeoutExpired, json.JSONDecodeError):
         return None
+
+
+def text_of(value):
+    return value.strip() if isinstance(value, str) else ""
 
 
 def carded_links(run):
@@ -188,7 +202,7 @@ def main():
                     continue
                 # A source that lists many employers names each one in the job's own "company" field, or else the
                 # posting's page does.
-                company = source["name"] if board else (job.get("company") or posting.get("company") or "").strip() or None
+                company = source["name"] if board else text_of(job.get("company")) or text_of(posting.get("company")) or None
                 card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
                         "source": source["name"],
                         "title": f"{company} → {job['title']}" if company else job["title"],

@@ -13,6 +13,8 @@ sys.path.insert(0, os.path.join(ROOT, "skills", "job-sweep", "scripts"))
 import origin  # noqa: E402
 
 GH = "https://boards.greenhouse.io/acme/jobs/4481234567"
+UUID = "0a1b2c3d-1111-2222-3333-444455556666"
+LEVER = "https://jobs.lever.co/acme/" + UUID
 
 
 def web(pages):
@@ -149,7 +151,17 @@ class HiddenPostingTest(unittest.TestCase):
                  "https://boards.greenhouse.io/embed/job_app?token=4481234"),
                 ('"https://acme.breezy.hr/p/0a1b2c-nurse/apply"', "https://acme.breezy.hr/p/0a1b2c-nurse"),
                 ('"https://acme.applytojob.com/apply/AbCdEfGhIj/Nurse"', "https://acme.applytojob.com/apply/AbCdEfGhIj/Nurse"),
-                ('"https://acme.peopleforce.io/careers/apply/x7Yk2pQ"', "https://acme.peopleforce.io/careers/apply/x7Yk2pQ")):
+                ('"https://acme.peopleforce.io/careers/apply/x7Yk2pQ"', "https://acme.peopleforce.io/careers/apply/x7Yk2pQ"),
+                ('"https://board.example/out?id=1&url=https://jobs.lever.co/acme/%s"' % UUID, LEVER),
+                ('<a href="https://board.example/out?id=1&amp;url=https://jobs.lever.co/acme/%s">' % UUID, LEVER),
+                ('"https://board.example/out?id=1&url=https%%3A%%2F%%2Fjobs.lever.co%%2Facme%%2F%s"' % UUID, LEVER),
+                ('"https://board.example/out?url=https://jobs.lever.co/acme/%s"' % UUID, LEVER),
+                ('"https://boards.greenhouse.io/embed/job_app?token=4481234" "https://boards.greenhouse.io/acme/jobs/4481234"',
+                 "https://boards.greenhouse.io/acme/jobs/4481234"),
+                ('"https://careers-acme.icims.com/jobs/1234/nurse/job?in_iframe=1&amp;utm_source=x" '
+                 '"https://careers-acme.icims.com/jobs/1234/nurse/job"', "https://careers-acme.icims.com/jobs/1234/nurse/job"),
+                ('"https://boards.eu.greenhouse.io/embed/job_app?for=acme&token=4481234"',
+                 "https://job-boards.eu.greenhouse.io/acme/jobs/4481234")):
             with self.subTest(markup):
                 self.assertEqual(origin.hidden_posting(markup), want)
 
@@ -161,7 +173,9 @@ class HiddenPostingTest(unittest.TestCase):
                 '"https://boards-api.greenhouse.io/v1/boards/acme/jobs/4481234"',
                 '"https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/x/job/Nurse_4481234"',
                 '"https://cdn.greenhouse.io/logos/4481234"', '"https://boards.greenhouse.io/logos/4481234.png"',
-                '"https://acme.applytojob.com/apply/application"', '"https://acme.breezy.hr/p/privacy-policy"'):
+                '"https://acme.applytojob.com/apply/application"', '"https://acme.breezy.hr/p/privacy-policy"',
+                '"https://acme.applytojob.com/apply/categories"', '"https://acme.applytojob.com/apply/Categories"',
+                '"https://1800flowers.icims.com/jobs/search"', '"https://team2024.teamtailor.com/privacy"'):
             with self.subTest(markup):
                 self.assertIsNone(origin.hidden_posting(markup))
 
@@ -234,6 +248,14 @@ class RetryTest(unittest.TestCase):
             self.run_origin("--retry")
         find.assert_not_called()
         self.assertEqual(self.read("a")["link"], GH)
+
+    def test_linkedins_own_refusal_counts_too(self):
+        self.card("a", title="Acme → Nurse",
+                  origin={"status": "agent", "url": None, "hops": [], "why": "HTTP 999 at https://jobicy.com/jobs/a"})
+        with mock.patch.object(origin, "find") as find, \
+                mock.patch.object(origin, "on_company_board", return_value=[]):
+            self.run_origin("--retry")
+        find.assert_not_called()
 
 
 class RunTest(unittest.TestCase):

@@ -94,7 +94,8 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
          against the page before it is stored. It RUNS the code once without approval (and says so).
          It counts the jobs that name their employer (`company`), and warns, as `run` does, when a source with
-         many employers (--type aggregator, list or platform; `aggregator` and `linkedin_jobs` lines) names none.
+         many employers (type aggregator, list or platform; with no type, `aggregator` and `linkedin_jobs` lines)
+         names none.
   lint   --scripts DIR [--terms "..."]
          Reads every script of the folder, with no network and without running any, and says what is not generic
          (generic_check.py). Exit 1 when it finds any. `check`, `set`, `approve` and `pending` print the same
@@ -617,9 +618,33 @@ def run_code(code, scratch, env=None, terms=""):
     return total, jobs, {key: why for key, why in notes.items() if why}
 
 
+def canonical_type(value):
+    """A source's type as the plugin writes it: a Notion database may rename the options, and the index holds its
+    names. Only an unknown name reads the profile."""
+    kind = str(value or "").strip()
+    if kind.lower() in ("", "board", *MANY_EMPLOYERS):
+        return kind.lower()
+    try:
+        from target_rule import schema
+        return schema("sources").option_key("type", kind).lower()
+    except (Exception, SystemExit):  # a broken `names` section: a count never stops a run
+        return kind.lower()
+
+
+def many_employers(source_type, code):
+    """Whether the source's jobs each need their own `company`: by its type, and with none by the reader's lines."""
+    kind = canonical_type(source_type)
+    if kind:
+        return kind in MANY_EMPLOYERS
+    try:
+        return aggregators(code) is not None or linkedin_reads(code) is not None
+    except ValueError:
+        return False
+
+
 def employers(jobs):
     """How many jobs name their employer."""
-    return sum(bool(j.get("company")) for j in jobs)
+    return sum(isinstance(j.get("company"), str) and bool(j["company"].strip()) for j in jobs)
 
 
 def term_filter(terms):
@@ -1291,7 +1316,7 @@ def run(opts):
                                    if part else ""))
         if r.get("plugin_script"):
             print("    a script of the plugin, not queued for repair: if it goes on failing, update the plugin")
-    many = [r for r in results if r.get("type", "").lower() in MANY_EMPLOYERS and r.get("jobs")]
+    many = [r for r in results if r.get("jobs") and many_employers(r.get("type"), codes.get(r["id"], ""))]
     if many:
         print("company: %d of %d jobs from sources with many employers name one"
               % (sum(employers(r["jobs"]) for r in many), sum(len(r["jobs"]) for r in many)))
@@ -1387,8 +1412,7 @@ def check(opts):
         print("WARNING: no job listed, and the board is not said to be empty: a broken script looks like this; "
               "try terms that have openings")
     print("company: %d of %d jobs name one" % (employers(jobs), len(jobs)))
-    many = (opts.type or "").lower() in MANY_EMPLOYERS or aggregators(code) is not None or linkedin_reads(code) is not None
-    if many and jobs and not employers(jobs):
+    if many_employers(opts.type, code) and jobs and not employers(jobs):
         print("WARNING: no job names its employer; return `company` if the answer has it")
     for j in (matched or jobs)[:5]:
         print("  - %s | %s | %s | %s" % (j.get("title"), j.get("location"), j.get("date"), j.get("link")))

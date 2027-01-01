@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -60,6 +61,19 @@ class DateHelpers(unittest.TestCase):
 def job_page(top):
     return ('<h2 class="top-card-layout__title">Nurse</h2>%s<span class="topcard__flavor topcard__flavor--bullet">'
             'Lisbon</span><div class="show-more-less-html__markup"><p>Care.</p></div>' % top)
+
+
+class LinkedinRefusal(unittest.TestCase):
+    def test_a_refusal_is_said_in_the_answer(self):
+        for status, want in ((429, "refused"), (999, "refused"), (403, "refused"), (404, "unsupported source")):
+            error = subprocess.CalledProcessError(22, "curl", stderr=b"curl: (22) The requested URL returned error: %d" % status)
+            out = io.StringIO()
+            with self.subTest(status), mock.patch.object(fetch_posting, "get", side_effect=error), \
+                    mock.patch.object(sys, "argv", ["fetch_posting.py", "https://www.linkedin.com/jobs/view/4012345678"]), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                fetch_posting.main()
+            self.assertEqual(json.loads(out.getvalue())["error"], want)
 
 
 class LinkedinJob(unittest.TestCase):

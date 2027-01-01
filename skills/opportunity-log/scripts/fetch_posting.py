@@ -13,6 +13,9 @@ page shows none) from the LinkedIn job page. `text` is the posting
 body as Notion-flavored markdown (bold section titles, "- " bullets). Exit code 2 when the URL
 belongs to no supported source: the caller falls back to reading the page in a browser.
 
+When LinkedIn turns the request away (403, 429, 999) the JSON is {"url", "error": "refused"} (exit 2): ask it nothing
+more.
+
 --body-out writes the Notion job-description content, ready to paste: the text escaped, one
 block per line, inside a synced block (Notion connector syntax: kings-general's notion-manage skill). --wrap does the same for text read elsewhere (a browser, a post);
 --unavailable writes the "posting taken down" callout in its place, in the profile's wording when
@@ -706,6 +709,12 @@ def fetchers(url):
     return (linkedin_job,) if "linkedin.com/" in url and linkedin_id(url) else FETCHERS
 
 
+def refusal(error):
+    """Whether curl's failure is the site turning the request away."""
+    said = getattr(error, "stderr", None) or b""
+    return bool(re.search(rb"returned error: (403|429|999)\b", said))
+
+
 def option(flag):
     if flag not in sys.argv:
         return None
@@ -753,6 +762,9 @@ def main():
             result = fetcher(url)
         except Exception as error:  # a dead posting or a changed endpoint: try the next source
             print(f"{fetcher.__name__}: {error}", file=sys.stderr)
+            if fetcher is linkedin_job and refusal(error):
+                print(json.dumps({"url": url, "error": "refused"}))
+                sys.exit(2)
             continue
         if result:
             result["url"] = url

@@ -241,7 +241,7 @@ board's count. It also counts the jobs with a `company` and warns when a source 
 names none; `run` does the same in its summary. Then store it where the profile keeps scripts:
 
 - **The plugin's store** (a scripts folder in the profile — the default for a markdown sources page):
-  `sources_run.py set --scripts <folder> <source id> <file> --terms "<terms>" --name "<source>" --url <url> --type board|aggregator|list --category <ATS or feed>`.
+  `sources_run.py set --scripts <folder> <source id> <file> --terms "<terms>" --name "<source>" --url <url> --type board|aggregator|list|platform --category <ATS or feed>`.
   The source's row on the sources page gets the id in its `Script` column.
 - **The profile's own store** (a database, a page per source): the command the profile's **Sources
   command** or **Scripted sources** setting names; its pull writes the same folder shape

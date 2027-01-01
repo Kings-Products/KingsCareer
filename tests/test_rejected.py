@@ -168,11 +168,13 @@ class Readers(RunCase):
     def test_an_aggregators_card_takes_the_employer_of_the_job_or_else_of_the_page(self):
         jobs = [{"title": "iOS A", "link": "https://b.example/jobs/30", "company": "Acme"},
                 {"title": "iOS B", "link": "https://b.example/jobs/31"},
-                {"title": "iOS C", "link": "https://b.example/jobs/32"}]
+                {"title": "iOS C", "link": "https://b.example/jobs/32"},
+                {"title": "iOS D", "link": "https://b.example/jobs/33", "company": {"name": "Gamma"}},
+                {"title": "iOS E", "link": "https://b.example/jobs/34", "company": "  "}]
         os.makedirs(os.path.join(self.run_dir, "scripts"))
         with open(os.path.join(self.run_dir, "scripts", "script-results.json"), "w") as f:
             json.dump([{"name": "Board", "type": "", "jobs": jobs}], f)
-        pages = {"30": "Other", "31": "Beta", "32": None}
+        pages = {"30": "Other", "31": "Beta", "32": None, "33": "Gamma", "34": "Delta"}
         with mock.patch.object(script_cards, "known", return_value=set()), \
                 mock.patch.object(script_cards, "fetch_all",
                                   lambda links: {u: {"text": "x", "company": pages[u[-2:]]} for u in links}), \
@@ -183,7 +185,25 @@ class Readers(RunCase):
             with open(os.path.join(self.run_dir, "cards", name)) as f:
                 card = json.load(f)
             named[card["link"][-2:]] = (card["empresa"], card["title"])
-        self.assertEqual(named, {"30": ("Acme", "Acme → iOS A"), "31": ("Beta", "Beta → iOS B"), "32": (None, "iOS C")})
+        self.assertEqual(named, {"30": ("Acme", "Acme → iOS A"), "31": ("Beta", "Beta → iOS B"), "32": (None, "iOS C"),
+                                 "33": ("Gamma", "Gamma → iOS D"), "34": ("Delta", "Delta → iOS E")})
+
+    def test_linkedin_is_asked_once_and_not_at_all_after_it_refuses(self):
+        script_cards._linkedin_refused.clear()
+        self.addCleanup(script_cards._linkedin_refused.clear)
+        links = ["https://www.linkedin.com/jobs/view/%d" % n for n in range(1, 7)] + ["https://b.example/jobs/1"]
+        asked = []
+
+        def fetched(argv, **kw):
+            asked.append(argv[-1])
+            error = "refused" if "linkedin" in argv[-1] else "unsupported source"
+            return mock.Mock(stdout=json.dumps({"error": error}))
+        with mock.patch.object(script_cards.subprocess, "run", fetched), \
+                mock.patch.object(script_cards, "WORKERS", 1), mock.patch.object(script_cards, "RETRY_PAUSE", 0):
+            texts = script_cards.fetch_all(links)
+            script_cards.fetch_all(["https://www.linkedin.com/jobs/view/9"])
+        self.assertEqual(texts, dict.fromkeys(links))
+        self.assertEqual(asked, [links[0], links[-1], links[-1]])
 
     def test_a_posting_on_a_closed_page_is_never_too_old(self):
         link = "https://b.example/jobs/20"
