@@ -57,5 +57,38 @@ class DateHelpers(unittest.TestCase):
         self.assertEqual(card["posted_at"], "2024-01-15")
 
 
+def job_page(top):
+    return ('<h2 class="top-card-layout__title">Nurse</h2>%s<span class="topcard__flavor topcard__flavor--bullet">'
+            'Lisbon</span><div class="show-more-less-html__markup"><p>Care.</p></div>' % top)
+
+
+class LinkedinJob(unittest.TestCase):
+    ADDRESS = ("https://de.linkedin.com/jobs/view/nurse-%E2%80%93-night-at-example-4012345678"
+               "?position=1&refId=a%3D%3D&trackingId=Ab-3cd")
+
+    def test_a_country_address_with_a_query_reads_the_anonymous_page_of_its_id(self):
+        with mock.patch.object(fetch_posting, "get", return_value=job_page("")) as get:
+            self.assertEqual(fetch_posting.linkedin_job(self.ADDRESS)["title"], "Nurse")
+        get.assert_called_once_with("https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4012345678")
+
+    def test_the_employer_is_read_with_or_without_a_page_of_its_own(self):
+        for top, want in (('<span class="topcard__flavor"><a class="topcard__org-name-link topcard__flavor--black-link" '
+                           'href="https://www.linkedin.com/company/example">\n  Example &amp; Co\n</a></span>', "Example & Co"),
+                          ('<span class="topcard__flavor">\n  Example Clinic\n</span>', "Example Clinic"),
+                          ("", None)):
+            with self.subTest(want), mock.patch.object(fetch_posting, "get", return_value=job_page(top)):
+                card = fetch_posting.linkedin_job(self.ADDRESS)
+                self.assertEqual((card["company"], card["location"]), (want, "Lisbon"))
+
+    def test_a_refusal_ends_the_try_with_no_other_reader_asking_again(self):
+        for argv in ([self.ADDRESS], ["--supports", self.ADDRESS]):
+            with self.subTest(argv[0]), mock.patch.object(fetch_posting, "get", side_effect=OSError("429")) as get, \
+                    mock.patch.object(sys, "argv", ["fetch_posting.py", *argv]), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as raised:
+                fetch_posting.main()
+            self.assertEqual((raised.exception.code, get.call_count), (2, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

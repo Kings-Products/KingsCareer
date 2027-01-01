@@ -89,10 +89,12 @@ its own pull command — same two kinds of file, so `run` reads both the same wa
   set    --scripts DIR <id> <file> [--name N] [--url U] [--type T] [--category C] [--off] [--terms "..."]
          Copies FILE to DIR/<id>.txt and adds or updates the index entry (active unless --off). It never
          approves: a script that is not only `ats_list` / `linkedin_jobs` lines waits for `approve`.
-  check  <file> [--terms "ios,swift"] [--url U] [--since YYYY-MM-DD]
+  check  <file> [--terms "ios,swift"] [--url U] [--since YYYY-MM-DD] [--type T]
          Runs one script file alone, as `run` would (terms included), and prints what the contract asks to compare:
          total, distinct links, jobs matching the terms, the first jobs — so a new script is checked
          against the page before it is stored. It RUNS the code once without approval (and says so).
+         It counts the jobs that name their employer (`company`), and warns, as `run` does, when a source with
+         many employers (--type aggregator, list or platform; `aggregator` and `linkedin_jobs` lines) names none.
   lint   --scripts DIR [--terms "..."]
          Reads every script of the folder, with no network and without running any, and says what is not generic
          (generic_check.py). Exit 1 when it finds any. `check`, `set`, `approve` and `pending` print the same
@@ -159,6 +161,7 @@ LEAST_PASS = 120        # seconds: less than this is not worth another pass
 # but many sites side by side.
 RETRY_WORKERS = 8
 WAIT_POLL = 15
+MANY_EMPLOYERS = ("aggregator", "list", "platform")  # source types whose jobs each need their own `company`
 OTHER_SOURCES = "Other sources"
 # Workday refuses more than a few calls a minute. Measured on 132 boards: one reader got ~3 calls a minute through, one
 # reader per cluster (wd1, wd5…) ~11 together, but a big cluster left alone at the end almost stopped. So a few readers
@@ -612,6 +615,11 @@ def run_code(code, scratch, env=None, terms=""):
     if resumes and len(resumes) == len(incomplete):
         notes.update(resume=resumes[0] if len(resumes) == 1 else resumes, missing=list(dict.fromkeys(missing)))
     return total, jobs, {key: why for key, why in notes.items() if why}
+
+
+def employers(jobs):
+    """How many jobs name their employer."""
+    return sum(bool(j.get("company")) for j in jobs)
 
 
 def term_filter(terms):
@@ -1283,6 +1291,14 @@ def run(opts):
                                    if part else ""))
         if r.get("plugin_script"):
             print("    a script of the plugin, not queued for repair: if it goes on failing, update the plugin")
+    many = [r for r in results if r.get("type", "").lower() in MANY_EMPLOYERS and r.get("jobs")]
+    if many:
+        print("company: %d of %d jobs from sources with many employers name one"
+              % (sum(employers(r["jobs"]) for r in many), sum(len(r["jobs"]) for r in many)))
+    unnamed = [r["name"] for r in many if not employers(r["jobs"])]
+    if unnamed:
+        print("WARNING: no job names its employer, return `company` if the answer has it: %s%s"
+              % (", ".join(unnamed[:15]), "…" if len(unnamed) > 15 else ""))
     sys.stdout.flush()  # `wait` prints the log as soon as the run says it finished
     progress.finish()
 
@@ -1370,6 +1386,10 @@ def check(opts):
     elif own_script(code) and not jobs and total != 0:
         print("WARNING: no job listed, and the board is not said to be empty: a broken script looks like this; "
               "try terms that have openings")
+    print("company: %d of %d jobs name one" % (employers(jobs), len(jobs)))
+    many = (opts.type or "").lower() in MANY_EMPLOYERS or aggregators(code) is not None or linkedin_reads(code) is not None
+    if many and jobs and not employers(jobs):
+        print("WARNING: no job names its employer; return `company` if the answer has it")
     for j in (matched or jobs)[:5]:
         print("  - %s | %s | %s | %s" % (j.get("title"), j.get("location"), j.get("date"), j.get("link")))
     if problems and REFUSE_NOT_GENERIC:
@@ -1532,6 +1552,7 @@ def main():
     c.add_argument("--terms", default="")
     c.add_argument("--url", default="")
     c.add_argument("--since", type=day)
+    c.add_argument("--type", default="")
     c.set_defaults(go=check)
     for name, go in (("pending", pending), ("show", show), ("approve", approve)):
         a = sub.add_parser(name)

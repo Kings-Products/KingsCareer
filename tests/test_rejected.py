@@ -165,6 +165,26 @@ class Readers(RunCase):
         self.assertEqual(len(rejected.ledger()), 3)
 
 
+    def test_an_aggregators_card_takes_the_employer_of_the_job_or_else_of_the_page(self):
+        jobs = [{"title": "iOS A", "link": "https://b.example/jobs/30", "company": "Acme"},
+                {"title": "iOS B", "link": "https://b.example/jobs/31"},
+                {"title": "iOS C", "link": "https://b.example/jobs/32"}]
+        os.makedirs(os.path.join(self.run_dir, "scripts"))
+        with open(os.path.join(self.run_dir, "scripts", "script-results.json"), "w") as f:
+            json.dump([{"name": "Board", "type": "", "jobs": jobs}], f)
+        pages = {"30": "Other", "31": "Beta", "32": None}
+        with mock.patch.object(script_cards, "known", return_value=set()), \
+                mock.patch.object(script_cards, "fetch_all",
+                                  lambda links: {u: {"text": "x", "company": pages[u[-2:]]} for u in links}), \
+                mock.patch("sys.argv", ["script_cards.py", self.run_dir]):
+            self.call(script_cards.main)
+        named = {}
+        for name in os.listdir(os.path.join(self.run_dir, "cards")):
+            with open(os.path.join(self.run_dir, "cards", name)) as f:
+                card = json.load(f)
+            named[card["link"][-2:]] = (card["empresa"], card["title"])
+        self.assertEqual(named, {"30": ("Acme", "Acme → iOS A"), "31": ("Beta", "Beta → iOS B"), "32": (None, "iOS C")})
+
     def test_a_posting_on_a_closed_page_is_never_too_old(self):
         link = "https://b.example/jobs/20"
         with open(vagas_index.out_path(), "w") as f:

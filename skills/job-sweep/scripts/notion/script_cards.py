@@ -7,6 +7,7 @@ For every matching job: a link already in Notion (vagas_index.py --known) is onl
 <run>/known-by-link.tsv; any other gets a card in <run>/cards/ with the "found" fields and the
 posting's literal text from fetch_posting.py. A company board names the company; any other source
 (an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
+from the posting's page when fetch_posting.py reads it there, or else
 leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
 as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
 is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
@@ -185,8 +186,9 @@ def main():
                     off_target.append(("not-target", job["link"], job["title"], source["name"]))
                     dropped_now.append((job["link"], source["name"], job["title"], "no target term"))
                     continue
-                # A job board that lists many employers names each one in the job's own "company" field.
-                company = source["name"] if board else (job.get("company") or "").strip() or None
+                # A source that lists many employers names each one in the job's own "company" field, or else the
+                # posting's page does.
+                company = source["name"] if board else (job.get("company") or posting.get("company") or "").strip() or None
                 card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
                         "source": source["name"],
                         "title": f"{company} → {job['title']}" if company else job["title"],

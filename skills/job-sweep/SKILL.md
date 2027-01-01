@@ -292,7 +292,9 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 
 6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
    the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
-   sites it must not open. What it could not settle, and the briefing of every new card, goes to the
+   sites it must not open. After the verifiers name the employers, `origin.py run <run> --retry` looks once more at the
+   cards it left open; a link it swaps is matched again (point 2) by the briefer's known-link command and, in a
+   Notion pipeline, by the create script. What it still could not settle, and the briefing of every new card, goes to the
    [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin
    (`CHECK` = `scripts/target_rule.py` for a card with `check_description`).
 

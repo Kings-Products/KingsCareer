@@ -3,6 +3,8 @@
 own posting. No model, standard library only.
 
 Usage: origin.py run <run dir> [--workers N]     every card of <run>/cards; writes `origin` (and `link`, `via`)
+       origin.py run <run dir> --retry           again, only the cards left to the agent whose title now names the
+                                                 employer ("Company → Role"), which the company's own board needs
        origin.py find <url> [--title "Company → Role"] [--aggregator]     one link, prints the result as JSON
 
 A card gets `origin`: {"status", "url", "hops": [...], "why"}:
@@ -13,6 +15,9 @@ A card gets `origin`: {"status", "url", "hops": [...], "why"}:
             the `posting-briefer` agent opens it
   gone      the page answered 404 or 410
   paused    the link is on a site the profile paused (--paused HOST ...); nothing was requested
+
+`origin.named` says the title already named the employer when the card was looked at: `--retry` leaves it alone, and
+never asks again for a page that refused the request (401, 403, 429).
 
 A link already followed is not requested again: --cache FILE keeps link → origin between runs.
 """
@@ -33,6 +38,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from link_keys import DEVELOPER, RUNGS, is_list, is_tracking, link_key, role_key  # noqa: E402
 
 MAX_HOPS = 6
+REFUSED = re.compile(r"HTTP (401|403|429) ")
+# What in a hiring system's address names one posting: a number, a uuid or the platform's short code.
+POSTING = re.compile(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}|/j/\w{8,}|/o/[\w-]+|/p/(?=[\w-]*\d)[\w-]{6,}|"
+                     r"/apply/(?=[A-Za-z]*\d)[A-Za-z0-9]{6,}|applytojob\.com/apply/[A-Za-z0-9]{10}(?![^/])")
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36"
 # Hiring systems: a posting there is where the application happens.
 HIRING = re.compile(
@@ -143,14 +152,22 @@ def apply_links(page_url, markup):
 def hidden_posting(markup):
     """A hiring-system posting named anywhere in the page's code (a data block, a script), when there is only one:
     boards that hide the link behind a sign-up often still carry it. Two or more → no way to tell which."""
-    text = html.unescape(markup).replace("\\/", "/").replace("\\u002F", "/").replace("%3A", ":").replace("%2F", "/")
+    text = html.unescape(markup)
+    for written, meant in (("\\/", "/"), ("\\u002F", "/"), ("\\u0026", "&"), ("%3A", ":"), ("%2F", "/")):
+        text = text.replace(written, meant)
     found = {}
-    for url in re.findall(r"https?://[^\s\"'<>\\)&,]+", text):
-        if not HIRING.search(host(url)):
+    # "&" goes on only between a query's parameters: anywhere else it ends the address.
+    for url in re.findall(r"https?://[^\s\"'<>\\)&,?]+(?:\?[^\s\"'<>\\)&,]*(?:&[\w.-]+=[^\s\"'<>\\)&,]*)*)?", text):
+        site = host(url)
+        if not HIRING.search(site) or re.search(r"(^|[.-])(api|cdn)\.", site):
             continue
-        path = urlsplit(url).path
-        if re.search(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}|/j/\w{8,}|/o/[\w-]+", path) \
-                and not re.search(r"\.(png|jpe?g|svg|gif|webp|css|js|ico|pdf)$|/(api|images?|assets?|static|media)/", path, re.I):
+        parts = urlsplit(url)
+        # Greenhouse's embedded form names the posting only in its query.
+        embedded = site.endswith("greenhouse.io") and parts.path == "/embed/job_app" \
+            and re.search(r"(^|&)token=\d+", parts.query)
+        if (embedded or POSTING.search(site + parts.path)) \
+                and not re.search(r"\.(png|jpe?g|svg|gif|webp|css|js|ico|pdf)$|/(api|wday/cxs|images?|assets?|static|media)/",
+                                  parts.path, re.I):
             found.setdefault(link_key(posting_url(url)), posting_url(url))
     return next(iter(found.values())) if len(found) == 1 else None
 
@@ -293,10 +310,11 @@ def on_company_board(title, get=fetch):
     return []
 
 
-def resolve(url, title="", aggregator=False, paused=()):
+def resolve(url, title="", aggregator=False, paused=(), found=None):
     """`find`, and when the board hides the link, the company's own board. Several copies (one per country) are left
-    in `candidates` for the agent, which knows the card's place."""
-    origin = find(url, title, aggregator, paused)
+    in `candidates` for the agent, which knows the card's place. `found`: an earlier result of `find`, used instead of
+    requesting the page again."""
+    origin = found or find(url, title, aggregator, paused)
     if origin["status"] != "agent":
         return origin
     same = on_company_board(title)
@@ -304,6 +322,14 @@ def resolve(url, title="", aggregator=False, paused=()):
         return dict(origin, status="found", url=same[0]["url"], hops=origin["hops"] or [url],
                     why="same title on the company's own board (%s)" % origin["why"])
     return dict(origin, candidates=same[:40]) if same else origin
+
+
+def look_again(card):
+    """Whether `--retry` takes the card: left to the agent, not settled or briefed since, and its title names the
+    employer for the first time."""
+    origin = card.get("origin") or {}
+    return origin.get("status") == "agent" and not origin.get("named") and card.get("verdict") in (None, "", "new") \
+        and not (card.get("created") or card.get("apply")) and "\u2192" in (card.get("title") or "")
 
 
 def run(opts):
@@ -316,16 +342,21 @@ def run(opts):
     def one(path):
         with open(path, encoding="utf-8") as f:
             card = json.load(f)
-        link = card.get("link") or ""
-        if card.get("origin") or not link:
+        link, title = card.get("link") or "", card.get("title") or ""
+        if opts.retry:
+            if not link or not look_again(card):
+                return None
+        elif card.get("origin") or not link:
             return card.get("origin")
+        first = card.get("origin") or {}
+        refused = first if REFUSED.match(first.get("why", "")) else None
         try:
-            origin = cache.get(link_key(link)) or resolve(link, card.get("title") or "", bool(card.get("aggregator")), opts.paused)
+            origin = cache.get(link_key(link)) or resolve(link, title, bool(card.get("aggregator")), opts.paused, refused)
         except ValueError as e:  # a page with a malformed address never stops the other cards
             origin = {"status": "agent", "url": None, "hops": [], "why": "unreadable address: %s" % e}
-        card["origin"] = origin
+        card["origin"] = dict(origin, named=True) if origin["status"] == "agent" and "\u2192" in title else origin
         if origin["status"] == "found":
-            card["via"] = [link]
+            card["via"] = list(dict.fromkeys([link, *(card.get("via") or [])]))
             card["link"] = origin["url"]
         with open(path, "w", encoding="utf-8") as f:
             json.dump(card, f, ensure_ascii=False, indent=1)
@@ -342,7 +373,8 @@ def run(opts):
     counts = {}
     for o in origins:
         counts[o["status"]] = counts.get(o["status"], 0) + 1
-    print("%d cards: %s" % (len(paths), ", ".join("%d %s" % (n, s) for s, n in sorted(counts.items()))))
+    total = "%d of %d cards looked at again" % (len(origins), len(paths)) if opts.retry else "%d cards" % len(paths)
+    print("%s: %s" % (total, ", ".join("%d %s" % (n, s) for s, n in sorted(counts.items()))))
 
 
 def main():
@@ -352,6 +384,7 @@ def main():
     r.add_argument("run")
     r.add_argument("--workers", type=int, default=6)
     r.add_argument("--cache")
+    r.add_argument("--retry", action="store_true")
     f = sub.add_parser("find")
     f.add_argument("url")
     f.add_argument("--title", default="")
