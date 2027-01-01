@@ -431,6 +431,9 @@ def as_lists(card):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     global DRY
     DRY = "--dry-run" in sys.argv
     join_only = "--join" in sys.argv

@@ -76,6 +76,9 @@ def absorb(card, other):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     run, dry = sys.argv[1], "--dry-run" in sys.argv
     cards = [(p, json.load(open(p, encoding="utf-8"))) for p in sorted(glob.glob(os.path.join(run, "cards", "*.json")))]
     # A card nobody read is left alone: folded with a readable one, it could be the copy that stays.

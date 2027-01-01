@@ -127,6 +127,9 @@ def move(run, path, folder):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     run, after_check = sys.argv[1], "--after-check" in sys.argv[2:]
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):

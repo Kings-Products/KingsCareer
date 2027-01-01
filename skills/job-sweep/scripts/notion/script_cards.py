@@ -191,6 +191,9 @@ def carded_links(run):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     global RUN
     run = RUN = sys.argv[1]
     if rejected.linkedin_refused(run):

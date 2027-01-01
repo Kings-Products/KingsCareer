@@ -28,6 +28,14 @@ def public_addresses(host, port):
     return list(dict.fromkeys(out))
 
 
+def resolves(url):
+    """Whether the address's host name is found at all: a DNS failure says nothing about where it leads."""
+    try:
+        return bool(socket.getaddrinfo(urlsplit(url).hostname, None))
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
 def public(url):
     try:
         parts = urlsplit(url)

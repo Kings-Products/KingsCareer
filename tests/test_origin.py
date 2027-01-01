@@ -121,7 +121,7 @@ class CompanyBoardTest(unittest.TestCase):
     def test_one_copy_is_the_origin_and_several_are_left_to_the_agent(self):
         blocked = {"status": "agent", "url": None, "hops": [], "why": "HTTP 403"}
         one = [{"title": "T", "location": "London", "url": "https://jobs.ashbyhq.com/zopa/1"}]
-        with mock.patch.object(origin, "find", lambda *a: dict(blocked)):
+        with mock.patch.object(origin, "find", lambda *a, **k: dict(blocked)):
             with mock.patch.object(origin, "on_company_board", lambda t: one):
                 self.assertEqual(origin.resolve("https://x.io/1", "Zopa → T")["status"], "found")
             with mock.patch.object(origin, "on_company_board", lambda t: one * 2):

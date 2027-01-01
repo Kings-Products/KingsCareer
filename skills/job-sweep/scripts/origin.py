@@ -16,6 +16,9 @@ A card gets `origin`: {"status", "url", "hops": [...], "why"}:
   gone      the page answered 404 or 410
   paused    the link is on a site the profile paused (--paused HOST ...); nothing was requested
 
+LinkedIn is asked no more once it refused any step of the run (scripts/linkedin-refused): its links are left to the
+agent with no request.
+
 `origin.named` says the title already named the employer when the card was looked at: `--retry` leaves it alone, and
 never asks again for a page that refused the request (401, 403, 429, 503, 999).
 
@@ -30,6 +33,7 @@ import json
 import os
 import re
 import sys
+import threading
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
@@ -40,6 +44,7 @@ from link_keys import DEVELOPER, RUNGS, is_list, is_tracking, link_key, role_key
 
 MAX_HOPS = 6
 REFUSED = re.compile(r"HTTP (401|403|429|503|999) ")  # 999 is how LinkedIn refuses
+WALL = ("authwall", "uas/login", "checkpoint/challenge")  # where LinkedIn sends a reader with no session
 # What in the path of a hiring system's address names one posting: a number, a uuid or the platform's short code.
 POSTING = re.compile(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}|/j/\w{8,}|/o/[\w-]+|/p/(?=[\w-]*\d)[\w-]{6,}|"
                      r"/apply/(?=[A-Za-z]*\d)[A-Za-z0-9]{6,}")
@@ -231,7 +236,25 @@ def names_role(title, url, markup):
     return sum(w in text for w in words) * 2 >= len(words)
 
 
-def find(url, title="", aggregator=False, paused=(), get=fetch):
+LINKEDIN_TURN = threading.Lock()
+
+
+def ask(url, owner, get, run):
+    """get(url), None for a LinkedIn address once it refused any step of the run: asked one at a time, so that the
+    workers of this run stop at its first refusal too."""
+    if not (run and (owner == "linkedin.com" or owner.endswith(".linkedin.com"))):
+        return get(url)
+    with LINKEDIN_TURN:
+        if rejected.linkedin_refused(run):
+            return None
+        status, landed, markup = get(url)
+        if status in (401, 403, 429, 999) or any(wall in landed for wall in WALL):
+            rejected.note_linkedin_refusal(run)
+        return status, landed, markup
+
+
+def find(url, title="", aggregator=False, paused=(), get=None, run=None):
+    get = get or fetch
     hops, current = [], url
     result = lambda status, why, at=None: {"status": status, "url": at, "hops": hops, "why": why}  # noqa: E731
     for step in range(MAX_HOPS + 1):
@@ -247,7 +270,10 @@ def find(url, title="", aggregator=False, paused=(), get=fetch):
         # WhatJobs' robots.txt disallows /pub_api*, where its job links live.
         if (site == "whatjobs.com" or site.endswith(".whatjobs.com")) and urlsplit(current).path.startswith("/pub_api"):
             return result("agent", "%s asks programs not to open this link" % site)
-        status, landed, markup = get(current)
+        answer = ask(current, owner, get, run)
+        if answer is None:
+            return result("agent", "HTTP 999 at %s" % current)
+        status, landed, markup = answer
         if status in (404, 410):
             return result("gone", "HTTP %d at %s" % (status, current))
         if host(landed) != site:
@@ -332,11 +358,11 @@ def on_company_board(title, get=fetch):
     return []
 
 
-def resolve(url, title="", aggregator=False, paused=(), found=None):
+def resolve(url, title="", aggregator=False, paused=(), found=None, run=None):
     """`find`, and when the board hides the link, the company's own board. Several copies (one per country) are left
     in `candidates` for the agent, which knows the card's place. `found`: an earlier result of `find`, used instead of
     requesting the page again."""
-    origin = found or find(url, title, aggregator, paused)
+    origin = found or find(url, title, aggregator, paused, run=run)
     if origin["status"] != "agent":
         return origin
     same = on_company_board(title)
@@ -373,7 +399,7 @@ def run(opts):
         first = card.get("origin") or {}
         refused = first if REFUSED.match(first.get("why", "")) else None
         try:
-            origin = cache.get(link_key(link)) or resolve(link, title, bool(card.get("aggregator")), opts.paused, refused)
+            origin = cache.get(link_key(link)) or resolve(link, title, bool(card.get("aggregator")), opts.paused, refused, opts.run)
         except ValueError as e:  # a page with a malformed address never stops the other cards
             origin = {"status": "agent", "url": None, "hops": [], "why": "unreadable address: %s" % e}
         card["origin"] = dict(origin, named=True) if origin["status"] == "agent" and "\u2192" in title else origin

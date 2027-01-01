@@ -15,6 +15,7 @@ import create_opportunities
 import fetch_posting
 import fold_cards
 import headless_page
+import mode_level
 import no_text
 import origin
 import public_address
@@ -356,6 +357,53 @@ class Manners(NoTextCase):
         self.assertTrue(origin.look_again({**unread, "description": "d"}))
 
 
+class Origin(NoTextCase):
+    """origin.py and the run's LinkedIn mark."""
+
+    def run_origin(self, fetch, link="https://www.linkedin.com/jobs/view/%d", *args):
+        for n in range(5):
+            self.card(f"c{n}", title="iOS Engineer", link=link % n)
+        with mock.patch.object(origin, "fetch", fetch), mock.patch("sys.argv", ["origin.py", "run", self.run_dir, *args]):
+            quiet(origin.main)
+        return [json.load(open(p))["origin"]["why"] for p in glob.glob(os.path.join(self.run_dir, "cards", "*.json"))]
+
+    def test_the_first_refusal_stops_the_other_workers(self):
+        for status in (999, 403, 429):
+            with self.subTest(status=status):
+                asked = []
+                why = self.run_origin(lambda url: asked.append(url) or (status, url, ""))
+                self.assertEqual((len(asked), rejected.linkedin_refused(self.run_dir)), (1, True))
+                self.assertEqual(sorted(w.split(" at ")[0] for w in why), sorted([f"HTTP {status}"] + ["HTTP 999"] * 4))
+                os.remove(os.path.join(self.run_dir, "scripts", "linkedin-refused"))
+
+    def test_with_the_mark_there_nothing_is_asked(self):
+        rejected.note_linkedin_refusal(self.run_dir)
+        for link in ("https://www.linkedin.com/jobs/view/%d", "https://lnkd.in/d%d"):
+            why = self.run_origin(lambda url: self.fail("asked"), link)
+            self.assertEqual({w.split(" at ")[0] for w in why}, {"HTTP 999"})
+
+    def test_a_redirect_to_linkedin_is_covered(self):
+        rejected.note_linkedin_refusal(self.run_dir)
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            return 200, "https://www.linkedin.com/jobs/view/1", ""
+        why = self.run_origin(fetch, "https://jobs.example.com/%d")
+        self.assertEqual((len(asked), {w.split(" at ")[0] for w in why}), (5, {"HTTP 999"}))
+
+
+class Help(NoTextCase):
+    def test_asking_for_help_creates_nothing(self):
+        for module in (carry_held, create_opportunities, fold_cards, refine_cards, script_cards, sweep_candidates,
+                       mode_level):
+            for flag in ("-h", "--help"):
+                with self.subTest(module=module.__name__, flag=flag), \
+                        mock.patch("sys.argv", [module.__name__ + ".py", flag]):
+                    self.assertIn("Usage", quiet(module.main))
+        self.assertEqual(os.listdir(self.cwd), [])
+
+
 class Public(unittest.TestCase):
     def test_only_public_web_addresses(self):
         def resolve(host, port, **kw):
@@ -366,6 +414,15 @@ class Public(unittest.TestCase):
             for url in ("https://inside.example/", "http://loop.example/", "ftp://public.example/",
                         "http://user@public.example/", "http://127.0.0.1/", "http://2130706433/", "file:///etc/passwd"):
                 self.assertFalse(public_address.public(url), url)
+
+
+class Unresolved(NoTextCase):
+    def test_a_name_that_does_not_resolve_is_not_called_private(self):
+        def fail(*args, **kwargs):
+            raise socket.gaierror("no such name")
+        with mock.patch.object(socket, "getaddrinfo", fail):
+            how = no_text.attempt(no_text.Sites(self.run_dir), {}, self.job(1), None, [], None)
+        self.assertEqual(how[3], "could not resolve")
 
 
 class Route:
@@ -406,6 +463,15 @@ class Gate(unittest.TestCase):
             for navigation in (True, False):
                 route, _ = self.pass_gate("https://a.example/", {"https://a.example/": (302, {"location": target})}, navigation)
                 self.assertEqual((route.done, route.asked), ("aborted", ["https://a.example/"]))
+
+    def test_a_page_that_redirects_to_itself_is_asked_again_with_no_wait(self):
+        route = Route("https://a.example/", {})
+        turns = iter([(302, {"location": "/"}), (200, {})])
+        route.fetch = lambda url=None, max_redirects=None: mock.Mock(**dict(zip(("status", "headers"), next(turns))))
+        seen = {}
+        with mock.patch.object(headless_page, "public", lambda u: True):
+            headless_page.gate(route, [], seen)
+        self.assertEqual((seen, route.done["response"].status), ({"status": 200}, 200))
 
     def test_an_allowed_redirect_is_followed(self):
         hop = {"https://a.example/": (301, {"location": "/b"})}

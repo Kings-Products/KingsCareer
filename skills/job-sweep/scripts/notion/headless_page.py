@@ -39,7 +39,8 @@ def gate(route, blocked, seen):
             url = urljoin(url, location)
             if not allowed(url, blocked):
                 return route.abort()
-            if request.is_navigation_request():
+            # Back to itself (it set a cookie): asked again here, as there is no other address to wait for.
+            if request.is_navigation_request() and url != request.url:
                 seen["from"] = request.url
                 script = "<script>location.replace(%s)</script>" % json.dumps(url).replace("</", "<\\/")
                 return route.fulfill(status=200, content_type="text/html", body=script)
@@ -61,6 +62,9 @@ def main():
         browser = p.chromium.launch()
         context = browser.new_context(service_workers="block")
         context.route("**/*", lambda route: gate(route, blocked, seen))
+        # WebSockets do not pass the route above: none is opened.
+        if hasattr(context, "route_web_socket"):   # Playwright 1.48+
+            context.route_web_socket("**/*", lambda socket: socket.close())
         page = context.new_page()
         response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
         for _ in range(MAX_HOPS):

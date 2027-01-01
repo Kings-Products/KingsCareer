@@ -125,6 +125,9 @@ def page_text(run, page_id):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     run = sys.argv[1]
     paths = sorted(glob.glob(os.path.join(run, "cards", "*.json")))
     cards = {p: normalize_card(json.load(open(p, encoding="utf-8"))) for p in paths}

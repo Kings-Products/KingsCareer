@@ -62,7 +62,7 @@ ends:**
 | 2 | `groups/<name>.md` as a sweeper starts and `groups/<name>.done` as it is in; the runner's `scripts/run-progress.json` |
 | 3 | `groups/reroute-<n>.md` and `groups/reroute-<n>.done` |
 | 5 | `verify/list<n>.txt` per verifier and its `verify/list<n>.done` |
-| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script; with a markdown pipeline, the session, once the card's row is written) |
+| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script; with a markdown pipeline, the session, once the card's row is written or, for a `same-origin` card, the existing row updated) |
 
 ## 2. Pick what is due
 
@@ -351,7 +351,8 @@ database (pull to the markdown page, push, run the scripts). Three ways to use t
   `scripts/notion/notion_check.py` (read-only; it lists what does not match). Nothing else to configure.
 - **Your own Notion:** the same, plus `notion.json` → `names` with the names of your properties and options
   (only the differences; `notion_schema.py` prints the keys). `profile-template/notion.md` explains both.
-- **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts.
+- **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts, except
+  `carry_held.py` and `no_text.py`, which every pipeline runs.
 
 What titles count (target terms, other specialties, country aliases) is read from the profile's `rules.md` →
 Targeting. Each part is optional on its own: sources in markdown with opportunities in Notion works, and the

@@ -10,7 +10,8 @@ Each one left is read, in this order: by fetch_posting.py; on the employer's own
 when the employer is known; in a headless page, only when Playwright is installed and not turned off
 (--no-playwright, KINGS_PLAYWRIGHT=off). One request at a time per site (its subdomains included) with a pause
 between them, and no more to a site that answered 401, 403, 429, 503, 999 or a challenge twice; LinkedIn once, by any
-step of the run. Only public web addresses are asked. Nothing logs in or gets around a check.
+step of the run. The address asked first, and every address the headless page asks for, must be public;
+fetch_posting.py follows redirects on http(s) without that check. Nothing logs in or gets around a check.
 
   read     a card like script_cards.py writes
   unread   a card with an empty `description` and `unread: "<why>"`: the re-route's browser sweeper reads it, and
@@ -44,7 +45,7 @@ import sources_run  # noqa: E402
 import target_rule  # noqa: E402
 import vagas_index  # noqa: E402
 from career_profile import data_source_or_none  # noqa: E402
-from public_address import public  # noqa: E402
+from public_address import public, resolves  # noqa: E402
 
 PAUSE = 1.0
 STOP_AFTER = 2
@@ -90,6 +91,7 @@ def within(link, hosts):
 def domain(link):
     """The registrable domain, near enough: a site's limits cover its subdomains."""
     labels = origin.host(link).split(".")
+    # Tenants of a shared hiring system count as one site on purpose: they share its limits.
     keep = 3 if len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3 else 2
     return ".".join(labels[-keep:])
 
@@ -207,7 +209,7 @@ def attempt(sites, source, job, company, paused, browser):
     if within(link, paused):
         return "unread", None, link, "%s is paused" % origin.host(link)
     if not public(link):
-        return "unread", None, link, "not a public web address"
+        return "unread", None, link, "not a public web address" if resolves(link) else "could not resolve"
     posting, why = sites.text(link)
     if posting:
         return "script", posting, link, ""

@@ -97,6 +97,9 @@ def give_up(run, card):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     run = sys.argv[1]
     done, cards = os.path.join(run, DONE), os.path.join(run, "cards")
     if os.path.exists(done):
