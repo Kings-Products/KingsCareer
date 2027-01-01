@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,6 +19,12 @@ import board_probe  # noqa: E402
 
 SITE = "https://www.acme.example.com"
 GH = "https://boards-api.greenhouse.io/v1/boards/%s"
+
+
+def setUpModule():
+    patch = mock.patch.dict(getattr(board_probe, "PACE", {}), {"workable": 0})  # no real waits between the fake requests
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 def web(pages):
@@ -186,6 +193,21 @@ class BySite(unittest.TestCase):
         self.assertEqual(probe({SITE: home}, website=SITE)["boards"], [])
         self.assertEqual(board_probe.board_of("https://www.careers-page.com/acme")[:2], ("manatal", "acme"))
 
+    def test_a_customers_board_on_the_vendors_main_host_is_kept(self):
+        for url in ("https://www.comeet.com/jobs/acme/12.00A",
+                    "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=abc",
+                    "https://herp.careers/v1/acme", "https://portaldetalentos.senior.com.br/acme",
+                    "https://www.jobs.nhs.uk/candidate/search/results?keyword=acme"):
+            with self.subTest(url):
+                got = probe({SITE: '<a href="%s">Openings</a>' % url}, website=SITE)
+                self.assertEqual(found(got, "slug", "url", "confirmed"), [(None, url, False)])
+                self.assertIsNone(board_probe.site_url(url))
+
+    def test_a_vendor_that_is_the_lead_still_has_its_careers_page_read(self):
+        get = web({"https://rippling.com": '<a href="https://rippling.com/careers">Careers</a>'})
+        board_probe.Probe(get).lead({"name": "Rippling", "website": "https://rippling.com"})
+        self.assertIn("https://rippling.com/careers", get.asked)
+
     def test_a_site_on_a_hiring_system_is_a_board_and_not_the_companys_site(self):
         for website in ("https://ats.rippling.com/acme/jobs", "https://jobs.quickin.io/acme", "https://acme.gupy.io"):
             with self.subTest(website):
@@ -304,6 +326,15 @@ class Transport(unittest.TestCase):
             self.assertEqual(board_probe.get(self.root + "/bomb", cap=200_000), (board_probe.TOO_BIG, self.root + "/bomb", ""))
             self.assertEqual(board_probe.get(self.root + "/bomb", cap=1000)[::2], (200, "0" * 1000))
 
+    def test_a_redirect_with_a_space_or_raw_utf_8_goes_to_the_right_page(self):
+        for sent, asked in (("/vagas abertas", "/vagas%20abertas"),
+                            ("/posi\u00e7\u00f5es".encode().decode("latin-1"), "/posi%C3%A7%C3%B5es"),
+                            ("/posi\u00e7\u00f5es", "/posi%C3%A7%C3%B5es"),  # sent as latin-1
+                            ("/a%20b?x=1&y=2", "/a%20b?x=1&y=2")):
+            with self.subTest(sent):
+                self.pages.update({"/old": (301, {"Location": sent}, b""), asked: (200, {}, b"here")})
+                self.assertEqual(board_probe.get(self.root + "/old"), (200, self.root + asked, "here"))
+
     def test_a_redirect_is_followed_by_hand(self):
         self.pages.update({"/old": (301, {"Location": "/new"}, b""), "/new": (200, {}, b"here")})
         self.assertEqual(board_probe.get(self.root + "/old"), (200, self.root + "/new", "here"))
@@ -345,6 +376,7 @@ class Run(unittest.TestCase):
         said = self.run_it([{"name": "Lead %d" % i} for i in range(200)], offline)
         self.assertEqual(self.out.read_text(), "")
         self.assertIn("is the network down?", said)
+        self.assertIn("198.18.x.x", said)
         self.assertLess(len({re.search(r"lead-?(\d+)", u).group(1) for u in asked if re.search(r"lead-?\d+", u)}), 100)
         self.run_it([{"name": "Lead 1"}], web({}))
         self.assertEqual([line["name"] for line in self.lines()], ["Lead 1"])
@@ -359,6 +391,22 @@ class Run(unittest.TestCase):
             return status, url, ""
         self.run_it([{"name": "Acme"}], get)
         self.assertEqual(self.lines()[0]["unanswered"], ["ashby", "lever"])
+
+    def test_a_paced_system_is_asked_one_at_a_time_with_a_gap(self):
+        times, running, most = [], [], []
+
+        def get(url, headers=None, cap=0):
+            if "workable" in url:
+                running.append(url)
+                most.append(len(running))
+                times.append(time.monotonic())
+                time.sleep(0.01)
+                running.remove(url)
+            return 404, url, ""
+        with mock.patch.dict(board_probe.PACE, {"workable": 0.05}):
+            self.run_it([{"name": "Lead%d" % i} for i in range(4)], get)
+        self.assertEqual(max(most), 1)
+        self.assertGreaterEqual(min(b - a for a, b in zip(times, times[1:])), 0.05)
 
     def test_a_system_that_keeps_refusing_is_given_up_and_named(self):
         asked = []

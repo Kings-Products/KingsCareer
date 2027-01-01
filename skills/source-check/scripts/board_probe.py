@@ -40,7 +40,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "job-sweep", "scripts"))
@@ -51,6 +51,8 @@ import origin  # noqa: E402
 
 LEAD_WORKERS = 8
 PER_SYSTEM = 2  # requests at a time on one hiring system
+# Systems that refuse quick requests, asked one at a time with this many seconds between them.
+PACE = {"workable": 5}
 REFUSAL_WAIT = 20
 MAX_REFUSALS = 4  # 429 answers after which a system is left alone for the run
 MAX_PAGE = 1_500_000  # a company's page: what is past it is not read
@@ -99,6 +101,15 @@ def target(url):
             "%s:%d:%s" % (host, number, ",".join(addresses)))
 
 
+def escaped(location):
+    """A Location header (read as latin-1) as an address: servers send spaces and raw UTF-8 in it."""
+    try:
+        location = location.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        pass
+    return quote(location, safe="%/:?#[]@!$&'()*+,;=")
+
+
 def curl(url, pin, headers, cap, seconds):
     """One request, no redirect followed: (status, Location, body, whether the body was cut at `cap`). The reading
     stops at the cap, also when a small download unpacks into a huge one. curl verifies the certificate."""
@@ -131,6 +142,7 @@ def curl(url, pin, headers, cap, seconds):
         lines = head.decode("latin-1").split("\r\n")
         status = int(lines[0].split()[1])
         location = next((x.split(":", 1)[1].strip() for x in lines[1:] if x.lower().startswith("location:")), None)
+        location = location and escaped(location)
     return status, location, data[:cap].decode("utf-8", "replace"), cut or len(data) > cap
 
 
@@ -283,7 +295,9 @@ NOT_HIRING = re.compile(r"(^|\.)(docs\.google\.com|forms\.gle)$")
 # On the vendor's own host only these paths are a board; anything else there is the vendor's marketing or help.
 VENDOR_LABELS = {"help", "support", "blog", "resources", "developers", "docs", "info", "status"}
 OWN_LISTING = re.compile(r"//(www\.)?(careers-page\.com/(?!(?:pricing|about|contact|blog|login|privacy|terms|features)\b)[\w-]+|"
-                         r"getonbrd\.com/(companies|empresas)/[\w-]+)", re.I)
+                         r"getonbrd\.com/(companies|empresas)/[\w-]+|comeet\.com/jobs/[\w-]+/[\w.]+|"
+                         r"workforcenow\.adp\.com/mascsr/|herp\.careers/v1/[\w-]+|portaldetalentos\.senior\.com\.br/[\w-]+|"
+                         r"jobs\.nhs\.uk/candidate/)", re.I)
 # A first label or path that is the vendor's own, never a company's board.
 NOT_A_BOARD = {"www", "jobs", "careers", "apply", "api", "app", "embed", "assets", "assets-cdn", "cdn", "static", "images",
                "portal", "help", "blog", "support", "resources", "j"}
@@ -318,7 +332,7 @@ def site_url(website):
         return None
     hiring = origin.HIRING.search(host) or MORE_HIRING.search(host)
     # A vendor's own home is its company's site; any other address on a hiring system is a board.
-    if hiring and (board_of(url) or host != hiring.group(0).lstrip(".")):
+    if hiring and (host != hiring.group(0).lstrip(".") or urlsplit(url).path not in ("", "/")):
         return None
     return url
 
@@ -444,7 +458,9 @@ class Probe:
 
     def __init__(self, get=get):
         self.get = get
-        self.limits = {s: threading.Semaphore(PER_SYSTEM) for s in SYSTEMS}
+        self.limits = {s: threading.Semaphore(1 if s in PACE else PER_SYSTEM) for s in SYSTEMS}
+        self.next_at = {}  # when a paced system may be asked again
+        self.stop = threading.Event()
         self.refusals = collections.Counter()
         self.lock = threading.Lock()
 
@@ -455,7 +471,9 @@ class Probe:
         """The body of a 200 answer, else None; `log` keeps which systems answered and which did not. A 429 waits,
         holding the system's turn."""
         with self.limits[system]:
-            if self.refusals[system] >= MAX_REFUSALS:
+            if self.refusals[system] < MAX_REFUSALS:
+                self.stop.wait(max(0, self.next_at.get(system, 0) - time.monotonic()))
+            if self.stop.is_set() or self.refusals[system] >= MAX_REFUSALS:
                 log["silent"].add(system)
                 return None
             status, _, text = self.get(url, headers, MAX_BOARD)
@@ -465,6 +483,7 @@ class Probe:
                 with self.lock:
                     self.refusals[system] += 1
                 time.sleep(REFUSAL_WAIT)
+            self.next_at[system] = time.monotonic() + PACE.get(system, 0)
         return text if status == 200 else None
 
     def board(self, system, slug, log, url=None):
@@ -528,7 +547,7 @@ class Probe:
         domains = {own_domain(url), own_domain(landed)}
         found = [(b, is_careers(landed)) for b in hiring_links(markup)]
         wanted = [u for u, text in page_links(landed, markup) if CAREERS.search(urlsplit(u).path) or CAREERS.search(text)]
-        wanted = [u for u in dict.fromkeys(wanted) if site_url(u) and within(u, domains) and u != landed]
+        wanted = [u for u in dict.fromkeys(wanted) if within(u, domains) and not board_of(u) and u != landed]
         wanted = wanted or [urljoin(landed, "/" + path) for path in GUESSES]
         pages = []
         for page in wanted[:MAX_CAREERS]:
@@ -632,7 +651,8 @@ def run(leads_path, out_path, get=get):
                 written += 1
                 found += bool(line["boards"])
                 confirmed += any(b["confirmed"] for b in line["boards"])
-        finally:  # also on an interrupt: what has not started is dropped
+        finally:  # also on an interrupt: what has not started is dropped, and what runs asks no more systems
+            probe.stop.set()
             pool.shutdown(cancel_futures=True)
     summary = "%d leads probed (%d already done): %d with a board, %d of them confirmed" % (
         written, len(leads) - len(todo), found, confirmed)
@@ -641,7 +661,8 @@ def run(leads_path, out_path, get=get):
     if failed:
         summary += ". Failed, not written: %s" % ", ".join(failed[:10])
     if streak >= MAX_SILENT:
-        summary += ". Stopped after %d in a row with no result: is the network down?" % streak
+        summary += (". Stopped after %d in a row with no result: is the network down? (a VPN or DNS tool that answers "
+                    "with private addresses, such as 198.18.x.x, looks the same)" % streak)
     if probe.given_up():
         summary += ". Given up after repeated 429: %s" % ", ".join(probe.given_up())
     return summary
