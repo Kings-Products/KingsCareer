@@ -16,6 +16,9 @@ results files below), as soon as each source or lead ends: the caller reads the 
   industry and size), up to ~20 per call, each audited the same way, one after the other
 - `TERMS` — the search terms, only to test a search parameter and to report matches seen today. They never appear
   in `how` or in the `url` you return
+- `CLUES` — optional, company leads: what the caller's script found, one entry per lead: `boards` (`system`, `slug`,
+  `url`, `jobs`, `name`, `by`, `confirmed`, `name_match`), `careers_pages`, `site_status` and `unanswered` (systems the
+  script could not ask)
 - `OUT` — the JSON file to write. In a queue run it is a **results folder** instead (`<queue>/results/`) with
   each lead's file name: write one file per lead there, as soon as that lead ends, the entry of the Output
   section plus `wants_script` (true when the source goes on through an API, a feed or a page)
@@ -30,6 +33,13 @@ results files below), as soon as each source or lead ends: the caller reads the 
 
 ## Rung 0 — a company lead: find its listing
 
+**Start from `CLUES`** when given: a `confirmed` board is the listing (count it, climb from rung 1); then the
+`careers_pages`. A board with `confirmed: false` is only a clue: a matching address, the same name (`name_match`, which
+another company can have) or a link on the site that may be a client's or a partner's. **Identity check before recording
+it**: the board's website, or its postings (country, field, the company named in the text), match the lead, or a careers
+page of the company's own domain links to it as its openings. The name alone is not enough. Nothing matches → it is
+another company's: don't record it. No board in `CLUES` proves nothing, the less with systems in `unanswered`: go on below.
+
 A lead is a company, not yet a board. Before the ladder, with `curl` only (no browser), at most ~8
 requests per company:
 
@@ -43,9 +53,9 @@ requests per company:
    other. No company is left out for what it does.
 2. **Where are the openings?** The homepage's links ("careers", "jobs", "join us", "work with us",
    "vagas", "trabalhe conosco", "carreiras", "empleos"), `/careers`, `/jobs`, the sitemap — and the
-   ATS boards named in rung 1, trying the company's obvious slugs (`<name>`, `<name>-<country>`,
-   the domain without TLD). A wrong slug often answers 200 with an empty list: count it only when
-   the board's name matches the company.
+   ATS boards named in rung 1, trying the company's obvious slugs (`<name>`, `<name>-<country>`, the full legal
+   name, the same with a number appended such as `<name>1`, the domain without TLD). A wrong slug often answers 200
+   with an empty list: count it only when the board's name matches the company.
 3. A listing found → that listing is the `SOURCE`; climb the ladder from rung 1. None → `no-listing`
    (with what was tried). The site down or parked → `dead`.
 
@@ -64,14 +74,19 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    (token in the page), Gupy (`__NEXT_DATA__` of `<slug>.gupy.io`, or `portal.gupy.io/job-search/term=<q>`),
    Jibe `/api/jobs`, Workday `POST /wday/cxs/<tenant>/<site>/jobs`, Eightfold `/api/pcsx/search`,
    Oracle `hcmRestApi/resources/latest/recruitingCEJobRequisitions`.
-2. **Feeds and data in the page**: RSS/Atom, WordPress `wp-json/wp/v2/<type>`, a sitemap listing
-   job URLs, `__NEXT_DATA__` / `/_next/data`, `__NUXT__`, JSON-LD (`JobPosting`, `ItemList`), JSON
+   Often missed: Quickin `api.quickin.io/public/careersites/<slug>/jobs`, Manatal `careers-page.com/<slug>`,
+   Get on Board `getonbrd.com/api/v0/companies/<slug>/jobs`, Pandapé `<slug>.pandape.infojobs.com.br`, Factorial
+   `<slug>.factorialhr.com`, Zoho Recruit also on `.eu` and `.in`, Burh, eRecruiter, Sourceflow, and SuccessFactors,
+   whose careers URL with `career_ns=job_listing_summary&resultType=XML` returns the list as XML.
+2. **Feeds and data in the page**: RSS/Atom, WordPress `wp-json/wp/v2/<type>` (WP Job Openings:
+   `wp-json/wp/v2/awsm_job_openings`), a sitemap listing job URLs, `__NEXT_DATA__` / `/_next/data`, `__NUXT__`, JSON-LD (`JobPosting`, `ItemList`), JSON
    in a `<script>`, an Algolia app id + public search key. When a list API refuses, test whether each job
    page is server-rendered (Nuxt or Next data in the HTML) before moving to the browser. A sitemap used as
    the list needs proof: compare the **set** of job URLs with the set the page shows, not only the totals,
    and note in `notes` that how fast closed openings leave the sitemap is unknown until checked again a few
    days later.
-3. **Plain HTML**: `curl` with a browser User-Agent returns the whole list, parseable → `page-ok`.
+3. **Plain HTML**: `curl` with a browser User-Agent returns the whole list, parseable → `page-ok`. Search the whole
+   HTML (scripts and hidden blocks too) before saying it holds no list.
    A 403, or an empty HTML shell, to `curl` is **not** "browser-only": it only means the list is not in
    that response. Go on to rung 4 and 5 before recording anything.
 4. **The page's own calls**: only when the list is rendered by JavaScript. Open it in **your own
@@ -90,6 +105,8 @@ URL, and the caller sends it back later as a single `SOURCE`, so a batch never h
    check (see the access policy below). Then find the list call
    (the page's `xhr` / `fetch` responses) and, when the page itself won't render, read its JS bundle for the
    hosts, ids and body shape of that call (`environment`, `API_LIST`, `serverHost`, `this.http.post`).
+   A challenge shown to the headless page says nothing about the platform's public API (rung 1): ask it once with a
+   plain `curl` before giving up. An answer given normally is read; a refusal ends it. Never a disguise.
 5. **Rendered in a headless browser**: no call replays, but a plain headless Chromium (Playwright, when
    installed; no login, no stealth, no challenge solved) shows the whole list → `browser-only` with
    `"playwright": true` and, in `how`, the steps both a script and an agent can follow. After a headless
@@ -203,12 +220,13 @@ Before `browser-only`, `no-listing` or `dead` is written, once more, cheaply:
 
 - The headless page's own list call (rung 4): a 403 or an empty shell to `curl` is not the verdict.
 - The **real domain**: a parked or look-alike domain, a brand that differs from the legal name (drop `Ltd`, `GmbH`,
-  `S.r.l.`), a country TLD (`<name>.<cc>`), a `careers.<domain>` or `jobs.<domain>` subdomain. Read it off an
-  aggregator posting (its employer link, the recruiter's email domain) or a search snippet.
+  `S.r.l.`), a country TLD (`<name>.<cc>`), a `careers.<domain>`, `jobs.<domain>` or `vagas.<domain>` subdomain. Read it
+  off an aggregator posting (its employer link, the recruiter's email domain) or a search snippet.
 - The ATS behind the page: grep an aggregator posting's apply link and the careers page's scripts and links for ATS
   hosts, and web-search `<company> careers job board` or the exact role title: the board often shows up there.
   When the evidence names a board, record it even if the lead's name differs (a brand posts on its parent's board).
 - On a WordPress site, `/wp-json/wp/v2/types` lists a job post type.
+- An old listing address that died: follow the site's menu and sitemap to the new one before saying `dead`.
 
 Search tools can be rate-limited too ("no links found" is a limit, not a miss): repeat it later.
 
@@ -226,6 +244,8 @@ Every method states how its list pages, tested, never guessed:
   known to limit per IP (Workday, Workable): fetch 3 to 5 pages one at a time with a gap, and say "serial".
 
 A method without its pagination sentence is incomplete: the caller won't record it.
+
+A board whose postings are all older than ~18 months is stale: say so in `notes`, with the newest date.
 
 ## Verdicts
 

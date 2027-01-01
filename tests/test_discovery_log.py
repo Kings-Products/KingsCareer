@@ -204,7 +204,24 @@ class DiscoveryLog(unittest.TestCase):
         people = self.write("p.json", {"people": [{"slug": "bob"}]})
         self.cli("people", self.log, people, "--out", self.dir / "pending.json")
         said = self.cli("stats", self.log).stdout.strip()
-        self.assertEqual(said, "recruiters: 1 read, 1 waiting; companies: 2 — new 2")
+        self.assertEqual(said, "recruiters: 1 read, 1 waiting; companies: 2 — new 2; never checked: 2 (new 2)")
+
+    def test_unchecked_lists_the_companies_without_a_verdict_oldest_first(self):
+        self.log.mkdir()
+        rows = [("acme", "Acme", "https://acme.example.com", "2026-03-02", "site"), ("globex", "Globex", "", "2026-01-05", "new"),
+                ("initech", "Initech", "", "2026-02-01", "needs-browser"), ("hooli", "Hooli", "", "2026-01-01", "source"),
+                ("umbrella", "Umbrella", "", "2026-01-01", "no-listing")]
+        (self.log / "companies.tsv").write_text("company_id\tname\twebsite\tfirst_seen\tstage\n"
+                                                + "".join("\t".join(r) + "\n" for r in rows))
+        said = self.cli("unchecked", self.log).stdout.splitlines()
+        self.assertEqual([line.split()[-1] for line in said[:-1]], ["Globex", "Initech", "Acme"])
+        self.assertEqual(said[-1], "never checked: 3 (needs-browser 1, new 1, site 1)")
+        self.cli("unchecked", self.log, "--out", self.dir / "leads.json")
+        leads = self.out("leads.json")
+        self.assertEqual([(lead["name"], lead["website"]) for lead in leads],
+                         [("Globex", None), ("Initech", None), ("Acme", "https://acme.example.com")])
+        self.assertEqual(leads[0]["linkedin"], "https://www.linkedin.com/company/globex/")
+        self.assertIn("never checked: 3 (needs-browser 1, new 1, site 1)", self.cli("stats", self.log).stdout)
 
     def test_tabs_and_newlines_in_a_value_never_break_the_tsv(self):
         people = self.write("p.json", {"people": [{"slug": "ana", "name": "Ana\tR", "headline": "Line one\nline two"}]})

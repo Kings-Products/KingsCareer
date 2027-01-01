@@ -43,11 +43,14 @@ browser. A profile that lists none takes the neutral values as they are.
 | The user names a site or a link | That site. A posting link → its board: the ATS board (`boards.greenhouse.io/<co>`, `jobs.lever.co/<co>`…), the company's careers page, or the aggregator's listing |
 | `job-intake` screened a posting | The posting's board, **only when** the sources page has no row for it (match by domain and by company) |
 | `job-sweep` couldn't read a source | That source |
-| "Revalidate" | Every enabled source whose access is not the API (or the ones the user lists) |
+| "Revalidate" | Every enabled source whose access is not the API (or the ones the user lists), and the second looks below |
 | `source-discovery` hands over company leads | Each lead is a company with only its website: the validator first finds its listing (rung 0) |
 
 Already a source with an API that works → say so in one line and stop. A source that is only a
 social network post or a person's profile is not a board: skip it.
+
+**A second look.** Sources off as `browser-only`, `no-listing`, `down` or `to-investigate`, and leads recorded without a
+list, deserve one more check a while later (~30 days), starting with `board_probe.py` (§3); what fails twice is left alone.
 
 **Checked before?** With a **Source queue** in the index, ask before validating a company that is not a
 source yet, by its name:
@@ -56,6 +59,18 @@ An earlier check that found no source → don't repeat it: say when it was, what
 the user asks for it again or the reason may have changed (the site was down, a rule of the profile that is now off).
 
 ## 3. Validate — in parallel
+
+**Company leads: look by script first.** Before any validator, run the whole batch through
+[`scripts/board_probe.py`](scripts/board_probe.py):
+`python3 -I <plugin>/skills/source-check/scripts/board_probe.py <leads.json> <out.jsonl>`, with
+`leads.json` = `[{"name", "website"}]` and both files in this run's scratch folder (never in the queue folder). It asks
+public hiring systems for a board under each name and domain and reads the company's site for links to one; a stopped
+run goes on where it was (the same `out.jsonl`), and a second look starts a new one. A big batch (more than ~20
+leads) takes minutes: run it in the background and wait for it. Its last line says what got no answer: those leads are
+not in the output and the same command tries them again; without network, say so. Give each validator its lead's
+output line as `CLUES`. A board with `confirmed: false` (a matching address or name, a link that may be another
+company's) is a clue, never recorded without the validator's identity check. The script cannot run, or a lead has no
+line → validate without `CLUES`.
 
 One `source-validator` agent per source (Sonnet), all in the same turn, with `SOURCE`, `TERMS`
 (from the sources page), `FIELD` (the index's `Target roles`), `OUT` (a scratch file per source), `LANG` (the profile's), `PLAYWRIGHT: off` when the
@@ -127,7 +142,7 @@ empty, not when the first list is done: the `sources` queue of [`lib/queues.md`]
    Exit 3 → another run is on the queue and takes them: say so and stop. Files in `<queue>/results/` are a run that stopped before
    recording: record them first (step 3); one already marked `recorded` only needs
    its lead file deleted, but with `wants_script` and no `script` its script comes first (§4b). No leads and no results → `close sources`, say so in one line and stop.
-2. **Validate.** Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
+2. **Validate.** Run `board_probe.py` on the leads and pass `CLUES` (§3). Open the **anchor tab** (above). With more than ~20 leads, first a curl-only pass:
    validators in batches of ~20 leads each (`LEADS`), then the browser pass only for the leads that pass
    left as `needs-browser`, one `SOURCE` per validator, **up to 4 at a time**, each in its own tab.
    With ~20 or fewer, one validator per lead as a `SOURCE`, the same 4 at a time. The prompt gives `FIELD` and names the
@@ -161,6 +176,8 @@ empty, not when the first list is done: the `sources` queue of [`lib/queues.md`]
 4. **Then the leads that arrived meanwhile:** `python3 -I <plugin>/lib/queues.py more sources` after each batch; its `new` and `pending` go through
    steps 2 and 3 in this same run. A lead that stays in the queue (no file, a `pending` verdict) is marked, after its file is
    updated: `queues.py tried sources <file>`. When nothing is left, `python3 -I <plugin>/lib/queues.py close sources`: `"closed": false` → work on what it gives and close again; `true` → the report.
+   With a **Discovery log**, the report also says how many of its companies were never checked
+   (`discovery_log.py unchecked <log>`, its last line; `--out <leads.json>` gives them as leads).
 5. A run never ends with validated leads unrecorded, unless it is out of time: then `stop sources`, `results/` stays as
    it is and the next run starts by recording it (step 1), and the report says how many wait.
 
@@ -359,7 +376,8 @@ run) the new script stays unchecked and pending; the user reviews it and runs `c
 A repair run starts with `Scripts: <n> broken · <n> came back · <n> repaired · <n> waiting for approval · <n> now read by an agent · <n> need you`,
 then one line per source with what had changed.
 
-A queue run starts with `Queue: <n> leads · <n> recorded · <n> not created · <n> left (failed)`.
+A queue run starts with `Queue: <n> leads · <n> recorded · <n> not created · <n> left (failed)` and, with a
+**Discovery log**, ends with `Never checked: <n> (<n> per stage)`.
 
 ```
 <Source>: <verdict> — <access> (<evidence>) <created | updated | unchanged>

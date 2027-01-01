@@ -61,8 +61,6 @@ GENERIC = set("apac america argentina brasil brazil br canada careers chile colo
               "europe france germany global group grupo hiring india italy jobs labs latam mexico peru portugal "
               "pt recruiting remote remoto spain espana talent tech technology uk us usa uruguay vagas "
               "carreiras".split())
-# Stages of the discovery log that are not a decision: nobody checked the company yet.
-UNCHECKED = ("", "new", "no-site", "site", "needs-browser", "pending")
 # Job boards that publish postings under their own name: the employer is somebody else.
 BOARDS = {"4dayweek", "4dayweekio", "adzuna", "arbeitnow", "dice", "glassdoor", "himalayas", "indeed", "jobgether", "jobicy", "jobleads", "jooble",
           "ladders", "remotefirstjobs", "remotejobs", "remotejobsorg", "remoteok", "remotive", "simplyhired", "talentcom", "vagaslume", "weworkremotely",
@@ -338,12 +336,12 @@ def decided(verdict, day):
 
 
 def checked_in_log(folder):
-    """Names and sites the discovery log already decided on; the stages of UNCHECKED are not a decision."""
+    """Names and sites the discovery log already decided on; the stages of discovery_log.UNCHECKED are not a decision."""
     names, hosts = set(), set()
     if folder:
         rows = discovery_log.load(Path(folder) / "companies.tsv", discovery_log.COMPANY_COLS, "company_id")
         for row in rows.values():
-            if row["stage"] not in UNCHECKED and decided(row["stage"], row["first_seen"]):
+            if row["stage"] not in discovery_log.UNCHECKED and decided(row["stage"], row["first_seen"]):
                 names |= aliases(row["name"])
                 hosts.add(site_host(row["website"]))
     return names, hosts - {""}
@@ -479,7 +477,7 @@ def seen(queue, names, discovery=None):
     if discovery:
         rows = discovery_log.load(Path(discovery) / "companies.tsv", discovery_log.COMPANY_COLS, "company_id")
         for row in rows.values():
-            if row["stage"] not in UNCHECKED:
+            if row["stage"] not in discovery_log.UNCHECKED:
                 know(row["name"], f"{row['stage']} (discovery log)" + (f": {row['note']}" if row["note"] else ""))
     for row in read_ledger(Path(queue))[0].values():
         if row["verdict"]:
