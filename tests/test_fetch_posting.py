@@ -27,6 +27,13 @@ class DateHelpers(unittest.TestCase):
         self.assertIsNone(fetch_posting.iso_from_ms(0))
         self.assertIsNone(fetch_posting.iso_from_ms(None))
 
+    def test_a_closed_linkedin_posting_is_marked(self):
+        mark = '<figure class="closed-job topcard__flavor-row">No longer accepting applications</figure>'
+        body = '<h2 class="top-card-layout__title">iOS Engineer</h2>%s<div class="show-more-less-html__markup">%s</div>'
+        for page, closed in ((body % (mark, "Text"), True), (body % ("", "Text"), False), (body % ("", "closed-job"), False)):
+            with mock.patch.object(fetch_posting, "get", return_value=page):
+                self.assertIs(fetch_posting.linkedin_job("https://www.linkedin.com/jobs/view/1")["closed"], closed)
+
     def test_linkedin_post_date_reads_the_id(self):
         post_id = JAN_15_2024_MS << 22
         url = "https://www.linkedin.com/posts/someone_hiring-activity-%d-AbCd" % post_id

@@ -14,6 +14,7 @@ step of the run. The address asked first, and every address the headless page as
 fetch_posting.py follows redirects on http(s) without that check. Nothing logs in or gets around a check.
 
   read     a card like script_cards.py writes
+  closed   no card: the page says it takes no more applications and the employer's board doesn't list it
   unread   a card with an empty `description` and `unread: "<why>"`: the re-route's browser sweeper reads it, and
            one nobody reads is held by create_opportunities.py, never a page. A paused site goes straight here.
 
@@ -204,14 +205,15 @@ def headless(sites, link, title, paused):
 
 
 def attempt(sites, source, job, company, paused, browser):
-    """(how, posting, url, why): how is "script", "board", "headless" or "unread"; url is where the text was."""
+    """(how, posting, url, why): how is "script", "board", "headless", "closed" or "unread"; url is where the text was."""
     link = job["link"]
     if within(link, paused):
         return "unread", None, link, "%s is paused" % origin.host(link)
     if not public(link):
         return "unread", None, link, "not a public web address" if resolves(link) else "could not resolve"
     posting, why = sites.text(link)
-    if posting:
+    closed = bool(posting and posting.get("closed"))
+    if posting and not closed:
         return "script", posting, link, ""
     title = f"{company} → {job['title']}" if company else job["title"]
     if company:
@@ -221,6 +223,8 @@ def attempt(sites, source, job, company, paused, browser):
             if posting:
                 return "board", posting, url, ""
             why = why or said
+    if closed:
+        return "closed", None, link, ""
     # A site that refused gets no second kind of request; LinkedIn shows a browser with no session a sign-in wall.
     if browser and not why and not within(link, ["linkedin.com"]):
         with browser:
@@ -321,6 +325,11 @@ def main(argv=None):
                 if card:
                     os.makedirs(os.path.join(run, "cards-rejected"), exist_ok=True)
                     os.replace(path, os.path.join(run, "cards-rejected", os.path.basename(path)))
+            elif how == "closed":
+                rejected.record([("closed", link, job["title"], source["name"])], day)
+                if card:
+                    os.makedirs(os.path.join(run, "cards-rejected"), exist_ok=True)
+                    os.replace(path, os.path.join(run, "cards-rejected", os.path.basename(path)))
             elif how != "unread" and not card and target.too_old(posting.get("posted_at"), day) \
                     and vagas_index.link_key(link) not in closed:
                 how = "old"
@@ -368,7 +377,7 @@ def main(argv=None):
     n = collections.Counter(done.values())
     print(f"no-text postings: {n['script']} read by script, {n['board']} by the employer's board, {n['headless']} "
           f"headless, {n['unread']} unread ({n['title']} dropped by their title, {n['known']} already in Notion, "
-          f"{n['rejected']} rejected on an earlier run, {n['old']} too old)")
+          f"{n['rejected']} rejected on an earlier run, {n['old']} too old, {n['closed']} closed)")
 
 
 if __name__ == "__main__":

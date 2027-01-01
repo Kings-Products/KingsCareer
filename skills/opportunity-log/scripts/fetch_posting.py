@@ -225,6 +225,8 @@ def linkedin_job(url):
         "posted_at": approximate_date(ago.group(1)) if ago else None,
         "poster": re.sub(r"https://[a-z]+\.linkedin", "https://www.linkedin", poster.group(1)) if poster else None,
         "emails": sorted(set(EMAIL.findall(text))),
+        # LinkedIn keeps the page of a closed posting, text included, with this mark above the description.
+        "closed": "closed-job" in page[:body.start()],
         "text": text,
     }
 

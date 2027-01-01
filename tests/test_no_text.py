@@ -41,7 +41,7 @@ class NoTextCase(RunCase):
         self.write("rules.md", RULES)
         os.makedirs(os.path.join(self.run_dir, "scripts"))
         self.texts, self.errors, self.boards, self.rendered = {}, {}, {}, {}
-        self.read_links, self.fetched, self.opened = [], [], []
+        self.read_links, self.fetched, self.opened, self.closed = [], [], [], set()
 
     def listed(self, *jobs, kind=""):
         """Jobs of one source that ended up in no-text.tsv."""
@@ -57,7 +57,7 @@ class NoTextCase(RunCase):
         def read(link):
             self.read_links.append(link)
             text = self.texts.get(link)
-            return ({"text": text} if text else None), self.errors.get(link, "")
+            return ({"text": text, "closed": link in self.closed} if text else None), self.errors.get(link, "")
 
         def fetch(url):
             self.fetched.append(url)
@@ -295,6 +295,36 @@ class Again(NoTextCase):
         with mock.patch.object(no_text.script_cards, "known", side_effect=AssertionError("Notion asked")):
             with mock.patch.object(no_text, "PAUSE", 0), mock.patch.object(no_text.vagas_index, "closed_pages", return_value=set()):
                 self.assertIn("1 already in Notion", quiet(no_text.main, [self.run_dir, "--no-playwright"]))
+
+
+class Closed(NoTextCase):
+    LINK = "https://www.linkedin.com/jobs/view/1"
+
+    def setUp(self):
+        super().setUp()
+        self.texts[self.LINK] = POSTING
+        self.closed.add(self.LINK)
+
+    def test_a_closed_posting_gets_no_card_and_is_filed(self):
+        self.listed({"link": self.LINK, "title": "iOS Engineer"})
+        self.assertIn("1 closed", self.go(playwright=True))
+        self.assertEqual((self.by_link(), self.opened), ({}, []))
+        self.assertIn(rejected.job_key(self.LINK), rejected.ledger(rejected.run_date(self.run_dir)))
+
+    def test_an_unread_card_found_closed_leaves_the_cards(self):
+        self.card("m", link=self.LINK, title="Acme → iOS Engineer", description="", unread="refused")
+        self.go()
+        self.assertEqual(self.by_link(), {})
+        self.assertEqual(len(os.listdir(os.path.join(self.run_dir, "cards-rejected"))), 1)
+
+    def test_one_the_employer_still_lists_is_kept(self):
+        link = "https://job-boards.greenhouse.io/acme/jobs/9"
+        self.boards["https://boards-api.greenhouse.io/v1/boards/acme/jobs"] = json.dumps(
+            {"jobs": [{"title": "iOS Engineer", "id": 9, "absolute_url": link, "location": {"name": "Lisbon"}}]})
+        self.texts[link] = POSTING
+        self.listed({"link": self.LINK, "title": "iOS Engineer", "company": "Acme"})
+        self.assertIn("1 by the employer's board", self.go())
+        self.assertEqual(self.by_link()["9"]["via"], [self.LINK])
 
 
 class Manners(NoTextCase):

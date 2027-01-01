@@ -250,7 +250,8 @@ def main():
             dropped_now = []
             for source, job in batch:
                 posting = texts[job["link"]]
-                if not posting:
+                # Closed on the page that was read: no_text.py looks for it on the employer's own board.
+                if not posting or posting.get("closed"):
                     column = ("\tcheck_description" if target.check_title(job["title"]) else "\t") if target.check else ""
                     no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}{column}\n")
                     counts["no_text"] += 1
