@@ -65,9 +65,12 @@ the user asks for it again or the reason may have changed (the site was down, a 
 `python3 -I <plugin>/skills/source-check/scripts/board_probe.py <leads.json> <out.jsonl>`, with
 `leads.json` = `[{"name", "website"}]` and both files in this run's scratch folder (never in the queue folder). It asks
 public hiring systems for a board under each name and domain and reads the company's site for links to one; a stopped
-run goes on where it was (the same `out.jsonl`), and a second look starts a new one. Give each validator its lead's
-output line as `CLUES`. A board with `confirmed: false` was only found by its address: a clue, never recorded without
-the validator's identity check. The script cannot run → validate without `CLUES`.
+run goes on where it was (the same `out.jsonl`), and a second look starts a new one. A big batch (more than ~20
+leads) takes minutes: run it in the background and wait for it. Its last line says what got no answer: those leads are
+not in the output and the same command tries them again; without network, say so. Give each validator its lead's
+output line as `CLUES`. A board with `confirmed: false` (a matching address or name, a link that may be another
+company's) is a clue, never recorded without the validator's identity check. The script cannot run, or a lead has no
+line → validate without `CLUES`.
 
 One `source-validator` agent per source (Sonnet), all in the same turn, with `SOURCE`, `TERMS`
 (from the sources page), `FIELD` (the index's `Target roles`), `OUT` (a scratch file per source), `LANG` (the profile's), `PLAYWRIGHT: off` when the

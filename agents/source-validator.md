@@ -17,7 +17,8 @@ results files below), as soon as each source or lead ends: the caller reads the 
 - `TERMS` — the search terms, only to test a search parameter and to report matches seen today. They never appear
   in `how` or in the `url` you return
 - `CLUES` — optional, company leads: what the caller's script found, one entry per lead: `boards` (`system`, `slug`,
-  `url`, `jobs`, `name`, `by`, `confirmed`), `careers_pages` and `site_status`
+  `url`, `jobs`, `name`, `by`, `confirmed`, `name_match`), `careers_pages`, `site_status` and `unanswered` (systems the
+  script could not ask)
 - `OUT` — the JSON file to write. In a queue run it is a **results folder** instead (`<queue>/results/`) with
   each lead's file name: write one file per lead there, as soon as that lead ends, the entry of the Output
   section plus `wants_script` (true when the source goes on through an API, a feed or a page)
@@ -33,10 +34,11 @@ results files below), as soon as each source or lead ends: the caller reads the 
 ## Rung 0 — a company lead: find its listing
 
 **Start from `CLUES`** when given: a `confirmed` board is the listing (count it, climb from rung 1); then the
-`careers_pages`. A board with `confirmed: false` only has a matching address. **Identity check before recording it**:
-the board's own name or website, or its postings (country, field, the company named in the text), match the lead, or
-the company's site links to it. Nothing matches → it is another company's: don't record it. No board in `CLUES` proves
-nothing: go on below.
+`careers_pages`. A board with `confirmed: false` is only a clue: a matching address, the same name (`name_match`, which
+another company can have) or a link on the site that may be a client's or a partner's. **Identity check before recording
+it**: the board's website, or its postings (country, field, the company named in the text), match the lead, or a careers
+page of the company's own domain links to it as its openings. The name alone is not enough. Nothing matches → it is
+another company's: don't record it. No board in `CLUES` proves nothing, the less with systems in `unanswered`: go on below.
 
 A lead is a company, not yet a board. Before the ladder, with `curl` only (no browser), at most ~8
 requests per company:

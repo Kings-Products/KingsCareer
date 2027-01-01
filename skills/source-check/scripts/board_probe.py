@@ -4,35 +4,43 @@
   board_probe.py <leads.json> <out.jsonl>      leads: [{"name": ..., "website": <site or null>}]
 
 Two cheap looks per lead: public hiring systems asked for a board under the company's name or domain, and the
-company's home page and up to 5 careers pages read for links to hiring systems. One line per lead is added as it
-ends; a name already in the output is not probed again.
+company's home page and up to 5 careers pages of its own domain read for links to hiring systems. One line per lead
+is added as it ends; a lead (name and website) already in the output is not probed again. A lead where nothing
+answered, or whose probe failed, is not written: the next run with the same output tries it again.
 
-  boards        [{"system", "slug", "url", "jobs", "name", "by", "confirmed"}]
-                  slug       null when the link is on a hiring system whose address names no board
-                  jobs       openings counted now; null when the board was not counted
-                  name       the board's own name, null when it gives none
-                  by         "site" (the company's site links to it) or "name" (a board answers to its name)
-                  confirmed  true: linked from the company's site, or the board's own name or website is the
-                             company's. false: only the address matches, a clue and never a proof
-  careers_pages the careers pages of the site that answered
+  boards        [{"system", "slug", "url", "jobs", "name", "by", "confirmed", "name_match"}]
+                  slug        null when the link is on a hiring system whose address names no board
+                  jobs        openings counted now; null when the total is not known
+                  name        the board's own name, null when it gives none
+                  by          "site" (the website is the board, or links to it) or "name" (a board answers to its name)
+                  name_match  the board's own name is the company's; two companies can share one
+                  confirmed   by "name": only when the board's answer links to the company's own domain. by "site":
+                              the slug, name or links agree with the company, or it is the only board linked and the
+                              link is on a careers page of the company's domain. Never with a null slug. false is a
+                              clue, never a proof: it needs the identity check
+  careers_pages the careers pages of the company's domain that answered
   site_status   the home page's HTTP status, 0 when it was not reached, null when no website of its own was given
-  not_tried     systems given up by the time the lead ended (they kept answering 429): maybe not asked for it
+  unanswered    systems that gave no usable answer (unreached, 403, 429, 5xx, too big, or given up): not looked at.
+                The line is final: to ask them again, run the lead with a new output file
 
-A 403, 429 or 503 ends that try; nothing is retried and nothing gets around a challenge.
+A 403, 429 or 503 ends that try; nothing is retried and nothing gets around a challenge. Only public addresses are
+asked, and every redirect is checked again.
 """
 import argparse
 import collections
 import concurrent.futures
 import html
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "job-sweep", "scripts"))
@@ -45,29 +53,136 @@ LEAD_WORKERS = 8
 PER_SYSTEM = 2  # requests at a time on one hiring system
 REFUSAL_WAIT = 20
 MAX_REFUSALS = 4  # 429 answers after which a system is left alone for the run
-MAX_PAGE = 1_500_000
+MAX_PAGE = 1_500_000  # a company's page: what is past it is not read
+MAX_BOARD = 30_000_000  # a board's whole list: past it the board is not counted
+MAX_HOPS = 6
+MAX_SILENT = 10  # leads in a row with no answer after which the network is taken as down
+TOO_BIG = -1
 MAX_CAREERS = 5
 REFUSED = (403, 429, 503)
 
 
-def get(url, headers=None):
-    """(status, final url, body); status 0 when the site was not reached. curl verifies the certificate."""
+def public_addresses(host, port):
+    """The addresses of a host name when all are on the public internet; [] otherwise, and for an IP written out."""
+    if ":" in host or re.fullmatch(r"0x[0-9a-f]*|\d+", host.rstrip(".").split(".")[-1]):
+        return []
+    try:
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return []
+    out = []
+    for *_, address in found:
+        ip = ipaddress.ip_address(address[0].split("%")[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if not ip.is_global or ip.is_multicast:
+            return []
+        out.append("[%s]" % ip if ip.version == 6 else str(ip))
+    return list(dict.fromkeys(out))
+
+
+def target(url):
+    """(the address to ask, curl's --resolve value that holds it to the checked IPs), None for one not to be asked."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").encode("idna").decode("ascii")
+        port = parts.port
+    except (ValueError, UnicodeError):
+        return None
+    if parts.scheme not in ("http", "https") or "@" in parts.netloc or not re.fullmatch(r"[a-z0-9_.-]+", host):
+        return None
+    number = port or (443 if parts.scheme == "https" else 80)
+    addresses = public_addresses(host, number)
+    if not addresses:
+        return None
+    netloc = "%s:%d" % (host, port) if port else host
+    return (urlunsplit((parts.scheme, netloc, parts.path, parts.query, "")),
+            "%s:%d:%s" % (host, number, ",".join(addresses)))
+
+
+def curl(url, pin, headers, cap, seconds):
+    """One request, no redirect followed: (status, Location, body, whether the body was cut at `cap`). The reading
+    stops at the cap, also when a small download unpacks into a huge one. curl verifies the certificate."""
     extra = [x for k, v in (headers or {}).items() for x in ("-H", "%s: %s" % (k, v))]
-    out = subprocess.run(["curl", "-s", "-L", "--compressed", "-m", "20", "--max-redirs", "5", "-A", ats_list.UA,
-                          "--proto", "=http,https", "-w", "\n%{http_code} %{url_effective}", *extra, "--url", url], capture_output=True)
-    body, _, tail = out.stdout.decode("utf-8", "replace").rpartition("\n")
-    status, _, final = tail.partition(" ")
-    return (int(status) if out.returncode == 0 and status.isdigit() else 0), final or url, body[:MAX_PAGE]
+    # -q: no curlrc; -g: `[1-9]` and `{a,b}` in an address are not a list of requests.
+    command = ["curl", "-q", "-s", "-i", "-g", "--compressed", "-m", str(seconds), "--noproxy", "*", "--resolve", pin,
+               "--proto", "=http,https", "-A", ats_list.UA, *extra, "--url", url]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    timer = threading.Timer(seconds + 5, process.kill)
+    timer.start()
+    data, cut = bytearray(), False
+    try:
+        while not cut:
+            chunk = process.stdout.read(65536)
+            if not chunk:
+                break
+            data += chunk
+            cut = len(data) > cap + 65536  # room for the headers
+    finally:
+        timer.cancel()
+        if cut or sys.exc_info()[0]:
+            process.kill()
+        process.stdout.close()
+        process.wait()
+    if not cut and process.returncode != 0:
+        return 0, None, "", False
+    status, location, data = 0, None, bytes(data)
+    while data.startswith(b"HTTP/") and status < 200:
+        head, _, data = data.partition(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        status = int(lines[0].split()[1])
+        location = next((x.split(":", 1)[1].strip() for x in lines[1:] if x.lower().startswith("location:")), None)
+    return status, location, data[:cap].decode("utf-8", "replace"), cut or len(data) > cap
+
+
+def off_limits(host, first_host):
+    """A redirect not to be followed: LinkedIn, a social network, or a job board the request did not start on."""
+    linkedin = host == "lnkd.in" or host == "linkedin.com" or host.endswith(".linkedin.com")
+    return linkedin or bool(origin.SOCIAL.search(host)) or (host != first_host and bool(origin.BOARDS.search(host)))
+
+
+def get(url, headers=None, cap=MAX_PAGE):
+    """(status, final url, body). Status 0 when nothing was reached or the address is not a public one; TOO_BIG when
+    a board's list is past its cap; a redirect that is not followed keeps its status, with its target as the url."""
+    whole, first_host = cap > MAX_PAGE, origin.host(url)
+    for _ in range(MAX_HOPS):
+        aim = target(url)
+        if not aim:
+            return 0, url, ""
+        status, location, body, cut = curl(*aim, headers, cap, 40 if whole else 20)
+        if cut and whole:
+            return TOO_BIG, url, ""
+        if not (300 <= status < 400 and location):
+            return status, url, body
+        try:
+            url = urljoin(url, location)
+        except ValueError:
+            return status, url, ""
+        if off_limits(origin.host(url), first_host):
+            return status, url, ""
+    return 0, url, ""
 
 
 # ---- hiring systems: where each one lists a board, and how its answer is counted -------------------------------
 
-def listed(key=None, name=lambda d: None):
-    """A reader of a JSON answer whose list is the body, or under `key`."""
+def listed(key=None, name=lambda d: None, total=lambda d, rows: len(rows)):
+    """A reader of a JSON answer whose list is the body, or under `key`. `total` is None when the answer holds one page
+    of the list and does not say how long it is."""
     def read(text):
         d = json.loads(text)
-        return len(d[key] if key else d), name(d)
+        rows = d[key] if key else d
+        if not isinstance(rows, list):
+            return None
+        return (total(d, rows) if rows else 0), name(d)
     return read
+
+
+def counted(field, pages=lambda d: None):
+    """The total of a paged list: the field that holds it, else the page when it is the only one."""
+    def total(d, rows):
+        if isinstance(d.get(field), int):
+            return d[field]
+        return len(rows) if pages(d) in (0, 1) else None
+    return total
 
 
 def first(rows, *path):
@@ -127,16 +242,19 @@ SYSTEMS = {
     "rippling": ("https://api.rippling.com/platform/api/ats/v1/board/%s/jobs", "https://ats.rippling.com/%s", listed()),
     "pinpoint": ("https://%s.pinpointhq.com/postings.json", "https://%s.pinpointhq.com", listed("data")),
     "gupy": ("https://%s.gupy.io/", "https://%s.gupy.io", gupy),
-    "inhire": ("https://api.inhire.app/job-posts/public/pages", "https://%s.inhire.app/vagas", listed("jobsPage")),
-    "quickin": ("https://api.quickin.io/public/careersites/%s/jobs", "https://jobs.quickin.io/%s/jobs", listed("docs")),
+    "inhire": ("https://api.inhire.app/job-posts/public/pages", "https://%s.inhire.app/vagas", listed("jobsPage", lambda d: d.get("tenantName"))),
+    "quickin": ("https://api.quickin.io/public/careersites/%s/jobs", "https://jobs.quickin.io/%s/jobs",
+                listed("docs", total=counted("total", lambda d: d.get("pages")))),
     "solides": ("https://apigw.solides.com.br/jobs/v3/companies/%s/vacancies?take=25&page=1",
-                "https://%s.vagas.solides.com.br", listed("data")),
+                "https://%s.vagas.solides.com.br",
+                listed("data", total=counted("count", lambda d: d.get("totalPages")))),
     "manatal": ("https://www.careers-page.com/api/v1.0/c/%s/jobs/", "https://www.careers-page.com/%s",
                 lambda t: (json.loads(t)["count"], None)),
     "pandape": ("https://%s.pandape.infojobs.com.br/", "https://%s.pandape.infojobs.com.br",
                 marked(r"/[Dd]etail/(\d+)")),
     "factorial": ("https://%s.factorialhr.com/", "https://%s.factorialhr.com", marked(r"/job_posting/[\w-]+")),
-    "getonbrd": ("https://www.getonbrd.com/api/v0/companies/%s/jobs", "https://www.getonbrd.com/companies/%s", listed("data")),
+    "getonbrd": ("https://www.getonbrd.com/api/v0/companies/%s/jobs", "https://www.getonbrd.com/companies/%s",
+                 listed("data", total=counted("total", lambda d: (d.get("meta") or {}).get("total_pages")))),
     "zoho": ("https://%s.zohorecruit.com/jobs/Careers", "https://%s.zohorecruit.com/jobs/Careers", zoho),
     "zoho-eu": ("https://%s.zohorecruit.eu/jobs/Careers", "https://%s.zohorecruit.eu/jobs/Careers", zoho),
     "zoho-in": ("https://%s.zohorecruit.in/jobs/Careers", "https://%s.zohorecruit.in/jobs/Careers", zoho),
@@ -149,17 +267,23 @@ LINKS = [
     (r"([\w-]+)\.jobs\.personio\.(?:de|com)", "personio"),
     (r"([\w-]+)\.pinpointhq\.com", "pinpoint"),
     (r"([\w-]+)\.pandape\.(?:infojobs\.)?com", "pandape"),
-    (r"([\w-]+)\.factorialhr\.com", "factorial"),
+    (r"([\w-]+)\.factorialhr\.(?:com\.br|com|es|fr|de|it|pt)", "factorial"),
     (r"getonbrd\.com/(?:companies|empresas)/([\w-]+)", "getonbrd"),
     (r"([\w-]+)\.zohorecruit\.com", "zoho"),
     (r"([\w-]+)\.zohorecruit\.eu", "zoho-eu"),
     (r"([\w-]+)\.zohorecruit\.in", "zoho-in"),
 ]
+# Systems with one host per country: a linked board is counted on the host of its link.
+REGIONAL = {"factorial": "/", "pandape": "/", "personio": "/xml"}
 # Hiring hosts origin.HIRING does not name.
 MORE_HIRING = re.compile(r"(^|\.)(pandape\.(infojobs\.)?com(\.br)?|factorialhr\.(com|es|fr|de|it|pt|com\.br)|getonbrd\.com|"
                          r"recrutei\.com\.br|traffit\.com|workable\.com|burh\.com\.br|erecruiter\.pl|abler\.com\.br)$")
 # Hosts of origin.HIRING that a site links to for any document.
 NOT_HIRING = re.compile(r"(^|\.)(docs\.google\.com|forms\.gle)$")
+# On the vendor's own host only these paths are a board; anything else there is the vendor's marketing or help.
+VENDOR_LABELS = {"help", "support", "blog", "resources", "developers", "docs", "info", "status"}
+OWN_LISTING = re.compile(r"//(www\.)?(careers-page\.com/(?!(?:pricing|about|contact|blog|login|privacy|terms|features)\b)[\w-]+|"
+                         r"getonbrd\.com/(companies|empresas)/[\w-]+)", re.I)
 # A first label or path that is the vendor's own, never a company's board.
 NOT_A_BOARD = {"www", "jobs", "careers", "apply", "api", "app", "embed", "assets", "assets-cdn", "cdn", "static", "images",
                "portal", "help", "blog", "support", "resources", "j"}
@@ -173,16 +297,28 @@ WEAK = company_leads.GENERIC | origin.GENERIC | {"solutions", "services", "consu
 # Words a board adds around the company's name in its title.
 BOILERPLATE = {"careers", "career", "jobs", "job", "vagas", "carreiras", "empleos", "openings", "opening", "positions",
                "open", "current", "at", "na", "en", "join", "us", "our", "team", "the", "trabalhe", "conosco", "board",
-               "portal", "page", "site", "opportunities", "oportunidades", "de", "da", "do"}
+               "portal", "page", "site", "opportunities", "oportunidades", "de", "da", "do",
+               # a hiring system's own name, which its pages put in the title
+               "pandape", "infojobs", "zoho", "recruit", "teamtailor", "greenhouse", "lever", "gupy", "factorial",
+               "personio", "quickin", "manatal", "solides"}
+
+
+def address(website):
+    """The website as an http(s) address, None when it is not one."""
+    text = company_leads.one_line(website, company_leads.MAX_URL)
+    return company_leads.http_url(text if "//" in text else "https://" + text) if text else None
 
 
 def site_url(website):
-    """The company's own site as an address, None for none or for a page on a host many companies share."""
-    text = company_leads.one_line(website, company_leads.MAX_URL)
-    url = company_leads.http_url(text if "//" in text else "https://" + text) if text else None
+    """The company's own site as an address; None for none, for a board and for a host many companies share."""
+    url = address(website)
     host = origin.host(url)
     if "." not in host or origin.BOARDS.search(host) or origin.SOCIAL.search(host) \
             or any(host == s or host.endswith("." + s) for s in company_leads.SHARED_HOSTS):
+        return None
+    hiring = origin.HIRING.search(host) or MORE_HIRING.search(host)
+    # A vendor's own home is its company's site; any other address on a hiring system is a board.
+    if hiring and (board_of(url) or host != hiring.group(0).lstrip(".")):
         return None
     return url
 
@@ -236,6 +372,10 @@ def board_of(url):
     if re.search(r"(^|\.)greenhouse\.io$", host) and "/embed/" in url:
         slug = (parse_qs(urlsplit(url).query).get("for") or [""])[0]
         return ("greenhouse", slug, SYSTEMS["greenhouse"][1] % slug) if re.fullmatch(r"[\w-]+", slug) else None
+    vendor = hiring.group(0).lstrip(".")
+    own = host in (vendor, "www." + vendor) or host.split(".")[0] in VENDOR_LABELS
+    if own and not OWN_LISTING.search(url):
+        return None
     patterns = [(p, ats.lower().replace("ó", "o").replace(" ", "-")) for p, ats, _ in ats_list.BOARDS
                 if ats != "Eightfold"]
     for pattern, system in patterns + LINKS:
@@ -244,17 +384,23 @@ def board_of(url):
             continue
         slug = "/".join(g for g in m.groups() if g)
         if system == "teamtailor":
-            slug = slug.split(".")[0]
+            slug = re.sub(r"\.teamtailor\.com$", "", slug, flags=re.I)  # a regional host keeps its region
         if system == "lever" and ".eu.lever.co" in url:
             system = "lever-eu"
         if slug.lower() in NOT_A_BOARD:
             return None
-        page = SYSTEMS[system][1] % slug if system in SYSTEMS else "https://" + m.group(0).split("://")[-1]
+        if system in REGIONAL:
+            page = "https://" + host
+        elif system == "greenhouse" and ".eu.greenhouse.io" in host:
+            page = "https://job-boards.eu.greenhouse.io/" + slug
+        elif system in SYSTEMS:
+            page = SYSTEMS[system][1] % slug
+        else:
+            page = "https://" + m.group(0).split("://")[-1]
         return system, slug, page
     # A hiring system whose address names no board this script knows: kept as the link itself.
-    vendor = hiring.group(0).lstrip(".")
-    if urlsplit(url).path in ("", "/") and (host == vendor or host.split(".")[0] in NOT_A_BOARD):
-        return None  # the vendor's own home page, as in "powered by"
+    if urlsplit(url).path in ("", "/") and host.split(".")[0] in NOT_A_BOARD:
+        return None
     return vendor, None, url
 
 
@@ -284,6 +430,15 @@ def hiring_links(markup):
     return [b for b in (board_of(u.rstrip(".,;")) for u in re.findall(r"https?://[^\s\"'<>\\)]+", text)) if b]
 
 
+def within(url, domains):
+    host = origin.host(url)
+    return any(host == d or host.endswith("." + d) for d in domains if d)
+
+
+def is_careers(url):
+    return bool(CAREERS.search(urlsplit(url).path)) or origin.host(url).split(".")[0] in ("careers", "jobs", "vagas")
+
+
 class Probe:
     """One run: the requests, and the systems that refused too often."""
 
@@ -296,59 +451,68 @@ class Probe:
     def given_up(self):
         return sorted(s for s, n in self.refusals.items() if n >= MAX_REFUSALS)
 
-    def ask(self, system, address, headers=None):
-        """The body of a 200 answer, else None. A 429 waits, holding the system's turn."""
+    def ask(self, system, url, log, headers=None):
+        """The body of a 200 answer, else None; `log` keeps which systems answered and which did not. A 429 waits,
+        holding the system's turn."""
         with self.limits[system]:
             if self.refusals[system] >= MAX_REFUSALS:
+                log["silent"].add(system)
                 return None
-            status, _, text = self.get(address, headers)
+            status, _, text = self.get(url, headers, MAX_BOARD)
+            silent = status in (0, TOO_BIG, 403, 429) or status >= 500
+            log["silent" if silent else "answered"].add(system)
             if status == 429:
                 with self.lock:
                     self.refusals[system] += 1
                 time.sleep(REFUSAL_WAIT)
         return text if status == 200 else None
 
-    def board(self, system, slug):
-        """(openings, board's own name, answer) of one board, None when it is not there."""
-        address, _, read = SYSTEMS[system]
-        text = self.ask(system, address % slug if "%s" in address else address,
-                        {"X-Tenant": slug} if system == "inhire" else None)
+    def board(self, system, slug, log, url=None):
+        """(openings or None when unknown, board's own name, answer) of one board, None when it is not there."""
+        template, page, read = SYSTEMS[system]
+        asked = template % slug if "%s" in template else template
+        if url and system in REGIONAL:
+            asked = "https://%s%s" % (urlsplit(url).netloc, REGIONAL[system])
+        text = self.ask(system, asked, log, {"X-Tenant": slug} if system == "inhire" else None)
         if text is None:
             return None
         try:
             found = read(text)
-            count = None if found is None else int(found[0])
+            if found is None:
+                return None
+            count = None if found[0] is None else int(found[0])
         except (ValueError, KeyError, TypeError, AttributeError):
             return None
-        return None if count is None else (count, found[1] if isinstance(found[1], str) else None, text)
+        return count, found[1] if isinstance(found[1], str) else None, text
 
-    def entry(self, lead, system, slug, url, by, found):
+    def entry(self, lead, system, slug, url, by, found, log):
         count, name, text = found or (None, None, "")
-        if count and name is None and system in NAMES:
-            answer = self.ask(system, NAMES[system] % slug)
+        if found and count != 0 and name is None and system in NAMES:
+            answer = self.ask(system, NAMES[system] % slug, log)
             try:
                 name = json.loads(answer or "{}").get("name")
             except (ValueError, AttributeError):
                 name = None
-        confirmed = by == "site" or same_name(lead["name"], name) or names_domain(own_domain(lead.get("website")), text)
-        return {"system": system, "slug": slug, "url": url, "jobs": count,
-                "name": company_leads.one_line(name) or None, "by": by, "confirmed": confirmed}
+        linked = names_domain(own_domain(lead.get("website")), text)
+        return {"system": system, "slug": slug, "url": url, "jobs": count, "name": company_leads.one_line(name) or None,
+                "by": by, "confirmed": linked, "name_match": same_name(lead["name"], name)}
 
-    def by_name(self, lead):
+    def by_name(self, lead, log):
         """Boards with openings under the company's name or domain."""
         def one(pair):
             system, slug = pair
-            found = self.board(system, slug)
-            if not found or not found[0]:  # some systems answer an empty list for any name
+            found = self.board(system, slug, log)
+            if not found or found[0] == 0:  # some systems answer an empty list for any name
                 return None
-            return self.entry(lead, system, slug, SYSTEMS[system][1] % slug, "name", found)
+            return self.entry(lead, system, slug, SYSTEMS[system][1] % slug, "name", found, log)
 
         pairs = [(system, slug) for system in SYSTEMS for slug in slugs(lead["name"], lead.get("website"))]
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             return [b for b in pool.map(one, pairs) if b]
 
     def read_site(self, website):
-        """(status of the home page, careers pages that answered, boards linked) of the company's own site."""
+        """(status of the home page, careers pages that answered, [(board linked, whether a careers page of the
+        company links or forwards to it)]) of the company's own site."""
         url = site_url(website)
         if not url:
             return None, [], []
@@ -357,41 +521,62 @@ class Probe:
             again = self.get(url.replace("//", "//www.", 1), None)
             if again[0] == 200:
                 status, landed, markup = again
+        if board_of(landed):  # the site forwards to the board
+            return status, [], [(board_of(landed), True)]
         if status != 200:
             return status, [], []
-        links = page_links(landed, markup)
-        found = hiring_links(markup)
-        wanted = [u for u, text in links if CAREERS.search(urlsplit(u).path) or CAREERS.search(text)]
-        wanted = [u for u in dict.fromkeys(wanted) if site_url(u) and not board_of(u) and u != landed]
+        domains = {own_domain(url), own_domain(landed)}
+        found = [(b, is_careers(landed)) for b in hiring_links(markup)]
+        wanted = [u for u, text in page_links(landed, markup) if CAREERS.search(urlsplit(u).path) or CAREERS.search(text)]
+        wanted = [u for u in dict.fromkeys(wanted) if site_url(u) and within(u, domains) and u != landed]
         wanted = wanted or [urljoin(landed, "/" + path) for path in GUESSES]
         pages = []
         for page in wanted[:MAX_CAREERS]:
             code, final, body = self.get(page, None)
+            if board_of(final):  # the careers address forwards to the board
+                found.append((board_of(final), True))
+                continue
             if code in REFUSED:
                 break
-            if code != 200:
-                continue
-            if board_of(final):  # the careers address forwards to the board
-                found.append(board_of(final))
-            elif final.rstrip("/") != landed.rstrip("/"):
+            if code == 200 and within(final, domains) and final.rstrip("/") != landed.rstrip("/"):
                 pages.append(final)
-                found += hiring_links(body)
+                found += [(b, True) for b in hiring_links(body)]
         return status, list(dict.fromkeys(pages)), found
 
     def lead(self, lead):
-        """The output line of one lead."""
+        """The output line of one lead, None when nothing answered."""
+        log = {"answered": set(), "silent": set()}
         status, pages, linked = self.read_site(lead.get("website"))
-        boards = {}
-        for system, slug, url in linked:
+        given = address(lead.get("website"))
+        if given and board_of(given):  # the website is the board: the best clue there is
+            linked.insert(0, (board_of(given), True))
+        sites, careers = {}, set()
+        for (system, slug, url), on_careers in linked:
             key = (system, (slug or url).lower())
-            if key not in boards:
-                found = self.board(system, slug) if slug and system in SYSTEMS else None
-                boards[key] = self.entry(lead, system, slug, url, "site", found)
-        for b in self.by_name(lead):
-            boards.setdefault((b["system"], b["slug"].lower()), b)
+            if on_careers:
+                careers.add(key)
+            if key not in sites:
+                found = self.board(system, slug, log, url) if slug and system in SYSTEMS else None
+                sites[key] = self.entry(lead, system, slug, url, "site", found, log)
+        alone = sum(b["slug"] is not None for b in sites.values()) == 1
+        mine = {s.replace("-", "") for s in slugs(lead["name"], lead.get("website"))}
+        for key, b in sites.items():
+            slug = (b["slug"] or "").lower()
+            agrees = b["confirmed"] or b["name_match"] or bool({slug.replace("-", ""), slug.split(".")[0].replace("-", "")} & mine)
+            b["confirmed"] = bool(slug) and (agrees or (alone and key in careers))
+        for b in self.by_name(lead, log):
+            sites.setdefault((b["system"], b["slug"].lower()), b)
+        silent = log["silent"]
+        # A board only read off the website's address, with nothing reached, is no result either.
+        if not log["answered"] and (silent or status == 0) and not (status and sites):
+            return None
         return {"name": lead["name"], "website": lead.get("website"),
-                "boards": sorted(boards.values(), key=lambda b: (not b["confirmed"], b["system"], b["slug"] or "")),
-                "careers_pages": pages, "site_status": status, "not_tried": self.given_up()}
+                "boards": sorted(sites.values(), key=lambda b: (not b["confirmed"], b["system"], b["slug"] or "")),
+                "careers_pages": pages, "site_status": status, "unanswered": sorted(silent)}
+
+
+def lead_key(lead):
+    return lead["name"], company_leads.one_line(lead.get("website"), company_leads.MAX_URL)
 
 
 def read_leads(path):
@@ -399,41 +584,66 @@ def read_leads(path):
     for lead in json.loads(Path(path).read_text(encoding="utf-8")):
         name = company_leads.one_line(lead.get("name"), company_leads.MAX_NAME) if isinstance(lead, dict) else ""
         if name:
-            leads.setdefault(name, {"name": name, "website": lead.get("website")})
+            lead = {"name": name, "website": lead.get("website")}
+            leads.setdefault(lead_key(lead), lead)
     return leads
 
 
-def done_names(path):
-    names = set()
+def done_leads(path):
+    done = set()
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             try:
-                names.add(json.loads(line)["name"])
+                done.add(lead_key(json.loads(line)))
             except (ValueError, KeyError, TypeError):  # a line cut by a stop: that lead is probed again
                 continue
-    return names
+    return done
 
 
 def run(leads_path, out_path, get=get):
     """Probes the leads not in the output yet and returns the summary line."""
     out = Path(out_path)
-    leads, done = read_leads(leads_path), done_names(out)
-    todo = [lead for name, lead in leads.items() if name not in done]
-    probe, found, confirmed = Probe(get), 0, 0
+    leads, done = read_leads(leads_path), done_leads(out)
+    todo = [lead for key, lead in leads.items() if key not in done]
+    probe, written, found, confirmed, silent, streak, failed = Probe(get), 0, 0, 0, 0, 0, []
     cut = out.exists() and out.stat().st_size and not out.read_bytes().endswith(b"\n")
-    with out.open("a", encoding="utf-8") as f, concurrent.futures.ThreadPoolExecutor(LEAD_WORKERS) as pool:
+    with out.open("a", encoding="utf-8") as f:
         if cut:
             f.write("\n")
-        for job in concurrent.futures.as_completed([pool.submit(probe.lead, lead) for lead in todo]):
-            line = job.result()
-            f.write(json.dumps(line, ensure_ascii=False) + "\n")
-            f.flush()
-            found += bool(line["boards"])
-            confirmed += any(b["confirmed"] for b in line["boards"])
+        pool = concurrent.futures.ThreadPoolExecutor(LEAD_WORKERS)
+        try:
+            jobs = {pool.submit(probe.lead, lead): lead for lead in todo}
+            for job in concurrent.futures.as_completed(jobs):
+                try:
+                    line = job.result()
+                except Exception as e:  # one lead never ends the run
+                    failed.append("%s (%s)" % (jobs[job]["name"], type(e).__name__))
+                    line = None
+                else:
+                    silent += line is None
+                if line is None:
+                    streak += 1
+                    if streak >= MAX_SILENT:
+                        break
+                    continue
+                streak = 0
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+                f.flush()
+                written += 1
+                found += bool(line["boards"])
+                confirmed += any(b["confirmed"] for b in line["boards"])
+        finally:  # also on an interrupt: what has not started is dropped
+            pool.shutdown(cancel_futures=True)
     summary = "%d leads probed (%d already done): %d with a board, %d of them confirmed" % (
-        len(todo), len(leads) - len(todo), found, confirmed)
+        written, len(leads) - len(todo), found, confirmed)
+    if silent:
+        summary += ". %d got no answer: not written, run again" % silent
+    if failed:
+        summary += ". Failed, not written: %s" % ", ".join(failed[:10])
+    if streak >= MAX_SILENT:
+        summary += ". Stopped after %d in a row with no result: is the network down?" % streak
     if probe.given_up():
-        summary += ". Given up after repeated 429, not asked for every lead: %s" % ", ".join(probe.given_up())
+        summary += ". Given up after repeated 429: %s" % ", ".join(probe.given_up())
     return summary
 
 
