@@ -69,6 +69,7 @@ runner uses (`command -v python3`); write both forms, because a run may call eit
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/sources_run.py pending *)",
       "Bash(python3 -I <plugin>/skills/job-sweep/scripts/ats_list.py *)",
       "Bash(python3 -I <plugin>/skills/source-check/scripts/company_leads.py *)",
+      "Bash(python3 -I <plugin>/skills/source-check/scripts/board_probe.py *)",
       "Bash(python3 -I <plugin>/skills/ats-apply/scripts/cv_build.py *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py export *)",
       "Bash(python3 -I <plugin>/skills/opportunity-log/scripts/status_check.py check *)",
@@ -114,6 +115,8 @@ leave them out when your scheduled runs should only store a script and leave it 
     asked for meanwhile, with your Job start command. `after_sweep.py ask` runs only in conversations: it needs no rule.
   - **`company_leads.py`** (the last step of a sweep, when the profile checks new sources, and `checked` in a
     queue run) only writes lead files and `checked.tsv` in the Source queue folder. The rule has a `*`, so it also allows another `--queue`.
+  - **`board_probe.py`** (`source-check` on company leads) sends read requests to public hiring systems and to the
+    websites of the leads, and appends to the output file it is given. The rule has a `*`, so it also allows other files.
   - **`python3 -I *` and `curl *` are not in the list.** They mean "any code, any destination" in a session
     that reads untrusted web pages and may hold your logged-in Chrome. The plugin's scripts call `curl`
     themselves, which no rule limits. A sweeper or validator that would run `curl` by hand is asked for

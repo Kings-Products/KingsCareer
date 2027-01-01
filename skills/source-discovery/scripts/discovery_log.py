@@ -9,7 +9,8 @@ company page is opened twice:
 
 Stages of a company: new (link saved) -> site (website read) -> a verdict from source-check
 (source, no-listing, login, dead), or known (already on the sources page) or
-excluded (the profile's exclusion list).
+excluded (the profile's exclusion list). A company at new, site, no-site, needs-browser or pending
+never got a verdict: `unchecked` lists them.
 
 Commands (every one prints a short summary; JSON goes to the file given):
 
@@ -21,6 +22,8 @@ Commands (every one prints a short summary; JSON goes to the file given):
            records websites; a domain already on the sources page -> known; FILE = the leads
            for source-check (name, website, linkedin)
   verdicts LOG VALIDATOR_JSON...              records each lead's verdict
+  unchecked LOG [--out FILE]                  companies that never got a verdict, oldest first, and the
+                                              count per stage; FILE = them as leads for source-check
   stats    LOG
 """
 import argparse
@@ -42,6 +45,8 @@ END = r"[^\s()<>\[\]|\"`,]"
 ADDRESS = re.compile(rf"https?://{END}+|(?<![\w.-])(?:[\w-]+\.)+[a-z]{{2,}}\b(?::\d+)?(?:[/?#]{END}*)?"
                      rf"|(?<![\w/])/[\w.%~{{}}-]+/{END}*", re.I)
 TODAY = datetime.date.today().isoformat()
+# Stages that are not a decision: nobody checked the company yet.
+UNCHECKED = ("", "new", "no-site", "site", "needs-browser", "pending")
 
 
 def load(path, cols, key):
@@ -229,6 +234,29 @@ def cmd_verdicts(a):
     print("verdicts: " + ", ".join(f"{k} {n}" for k, n in sorted(tally.items())))
 
 
+def never_checked(companies):
+    """(the companies with no verdict, oldest first; "<n> (stage n, ...)")."""
+    rows = sorted((c for c in companies.values() if c["stage"] in UNCHECKED), key=lambda c: c["first_seen"])
+    stages = {}
+    for c in rows:
+        stages[c["stage"] or "no stage"] = stages.get(c["stage"] or "no stage", 0) + 1
+    each = ", ".join(f"{k} {n}" for k, n in sorted(stages.items()))
+    return rows, f"{len(rows)} ({each})" if rows else "0"
+
+
+def cmd_unchecked(a):
+    rows, count = never_checked(load(Path(a.log) / "companies.tsv", COMPANY_COLS, "company_id"))
+    if a.out:
+        leads = [{"name": c["name"], "website": c["website"] or None,
+                  "linkedin": f"https://www.linkedin.com/company/{c['company_id']}/", "industry": c["industry"],
+                  "size": c["size"], "stage": c["stage"], "first_seen": c["first_seen"]} for c in rows]
+        Path(a.out).write_text(json.dumps(leads, ensure_ascii=False, indent=1))
+    else:
+        for c in rows:
+            print(f"{c['first_seen']}  {c['stage']:<13}  {c['name']}")
+    print(f"never checked: {count}" + (f" -> {a.out}" if a.out else ""))
+
+
 def cmd_stats(a):
     log = Path(a.log)
     recruiters = load(log / "recruiters.tsv", RECRUITER_COLS, "slug")
@@ -238,20 +266,23 @@ def cmd_stats(a):
     for c in companies.values():
         stages[c["stage"]] = stages.get(c["stage"], 0) + 1
     print(f"recruiters: {read} read, {len(recruiters) - read} waiting; companies: {len(companies)} — "
-          + ", ".join(f"{k} {n}" for k, n in sorted(stages.items())))
+          + ", ".join(f"{k} {n}" for k, n in sorted(stages.items())) + f"; never checked: {never_checked(companies)[1]}")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("people", cmd_people), ("roles", cmd_roles), ("sites", cmd_sites),
-                     ("verdicts", cmd_verdicts), ("stats", cmd_stats)):
+                     ("verdicts", cmd_verdicts), ("unchecked", cmd_unchecked),
+                     ("stats", cmd_stats)):
         p = sub.add_parser(name)
         p.add_argument("log")
-        if name != "stats":
+        if name not in ("unchecked", "stats"):
             p.add_argument("files", nargs="+")
         if name in ("people", "roles", "sites"):
             p.add_argument("--out", required=True)
+        if name == "unchecked":
+            p.add_argument("--out")
         if name in ("roles", "sites"):
             p.add_argument("--sources")
         if name == "roles":

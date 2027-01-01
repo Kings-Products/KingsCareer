@@ -54,6 +54,10 @@ dedupe is never done by hand.
 python3 -I scripts/discovery_log.py stats "$LOG"
 ```
 
+`never checked` counts the companies saved in the log that got no verdict yet (a stopped run, a website never read,
+a browser pass never done). `discovery_log.py unchecked "$LOG" [--out leads.json]` lists them, oldest first, with the
+count per stage; hand those leads to `source-check` (§6) when the user asks, or say the number in the report.
+
 ## 2. Recruiters
 
 **Default: the user's own connections.** One `linkedin-reader` call, `MODE: search`, with people
@@ -161,6 +165,7 @@ Recruiters read: <n> (<n> waiting for the next batch)
 Companies: <n> links saved · <n> duplicates across profiles · <n> already in the log · <n> already sources · <n> new
 Websites: <n> read · <n> without a website
 Sources: <n> created (<n> API · <n> page · <n> browser) · <n> no listing · <n> of another field · <n> down
+Never checked: <n> companies of the log (<n> per stage)
 ```
 
 Then the openings matching the profile's target that the validators saw (not recorded — that's
