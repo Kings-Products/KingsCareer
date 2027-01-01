@@ -161,9 +161,10 @@ class Sites:
 
 
 def board_posting(sites, title, place, paused):
-    """The URL of the one posting with this exact title on the employer's own board, or None. Several copies are
-    told apart by the place only."""
+    """(URL, listed) for this exact title on the employer's own board. Several copies are told apart by the place
+    only: with no single one to point at, or one on a paused site, the URL is None and `listed` still says the title is there."""
     same = origin.on_company_board(title, sites.get)
+    listed = bool(same)
     place = (place or "").casefold()
 
     def there(copy):
@@ -173,7 +174,8 @@ def board_posting(sites, title, place, paused):
         same = [c for c in same if there(c)]
     elif same and place and same[0]["location"] and not there(same[0]):
         same = []   # the only one is somewhere else: another opening
-    return same[0]["url"] if len(same) == 1 and not within(same[0]["url"], paused) else None
+    url = same[0]["url"] if len(same) == 1 and not within(same[0]["url"], paused) else None
+    return url, listed
 
 
 def headless(sites, link, title, paused):
@@ -215,14 +217,20 @@ def attempt(sites, source, job, company, paused, browser):
     closed = bool(posting and posting.get("closed"))
     if posting and not closed:
         return "script", posting, link, ""
+    place = job.get("location")
+    if closed:   # its page still says whose it is and where
+        company, place = company or posting.get("company"), place or posting.get("location")
     title = f"{company} → {job['title']}" if company else job["title"]
+    url, listed = None, False
     if company:
-        url = board_posting(sites, title, job.get("location"), paused)
+        url, listed = board_posting(sites, title, place, paused)
         if url and public(url):
             posting, said = sites.text(url)
             if posting:
-                return "board", posting, url, ""
+                return "board", {**posting, "company": posting.get("company") or company}, url, ""
             why = why or said
+    if closed and listed:
+        return "unread", {"company": company}, url or link, "closed on LinkedIn, but the employer's board still lists it"
     if closed:
         return "closed", None, link, ""
     # A site that refused gets no second kind of request; LinkedIn shows a browser with no session a sign-in wall.

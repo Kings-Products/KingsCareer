@@ -9,7 +9,7 @@ posting's literal text from fetch_posting.py. A company board names the company;
 (an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
 from the posting's page when fetch_posting.py reads it there, or else
 leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
-as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
+as the agents' cards from such sources are. A posting whose text can't be fetched, or whose page says it is closed, gets no card and
 is listed in <run>/scripts/no-text.tsv, for no_text.py. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
 target_rule.py) is dropped here, as a sweeper would. A title with one of the "Check-the-description terms" and no
 target term is decided by the text. No target term in the full text of the employer's own page (a company board or a

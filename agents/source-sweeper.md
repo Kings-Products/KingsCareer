@@ -78,7 +78,8 @@ browser, no WebFetch, no judgement beyond what each step says.
    links go on. Two links of the same posting (the aggregator and the ATS) are one card.
 4. **Text** — only when `CARDS_DIR` is given; otherwise skip to step 5. For each `NEW` link run
    `FETCH` (`fetch_posting.py <link>`). Its `text` is the card's
-   `description`, literal: the posting's own words, never an aggregator's summary. No text (an
+   `description`, literal: the posting's own words, never an aggregator's summary. `closed: true` → no card, counted as
+   closed. No text (an
    error, an empty page) → no card (one exception: a link you were asked to read in the browser because it is
    `check_description` and can't be read there either still gets its card, marked, with an empty `description`); count it with the reason and the link, so the caller can read
    it another way. A posting whose company is hidden or whose text is a placeholder ("lorem

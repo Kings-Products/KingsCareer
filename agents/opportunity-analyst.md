@@ -57,7 +57,7 @@ In order, stopping at the first that works:
 
 1. `DESCRIPTION_FILE` → `python3 -I SCRIPT --wrap <file> --title "<title — location>" --body-out OUT/body.md`
 2. `python3 -I SCRIPT <LINK> --body-out OUT/body.md` → also prints JSON (`title`, `location`,
-   `posted_at`, `poster`, `emails`, `text`) for your decisions. Exit 2 = unsupported source.
+   `posted_at`, `poster`, `emails`, `text`, and `closed` from LinkedIn) for your decisions. Exit 2 = unsupported source.
 3. The posting's text lives in a Notion page (the record points to one) → `notion-fetch` it.
 4. A public JSON endpoint the script doesn't know yet (an ATS's own API) is fine through `curl`:
    save the text to `OUT/raw.txt` and wrap it as in step 1; name the endpoint in `notes` so it can

@@ -9,7 +9,7 @@ Usage:
   fetch_posting.py --unavailable [--unavailable-text "<callout text>"] --body-out FILE
 
 Prints JSON: {source, title, location, posted_at, poster, emails, text}, and `company` (the employer, null when the
-page shows none) from the LinkedIn job page. `text` is the posting
+page shows none) and `closed` (no more applications taken) from the LinkedIn job page. `text` is the posting
 body as Notion-flavored markdown (bold section titles, "- " bullets). Exit code 2 when the URL
 belongs to no supported source: the caller falls back to reading the page in a browser.
 

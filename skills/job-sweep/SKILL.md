@@ -241,7 +241,8 @@ goes on with what can still be read. Report, triage and queue are written with w
 `scripts/notion/carry_held.py <run>` (any pipeline), run [`scripts/notion/no_text.py`](scripts/notion/no_text.py) `<run>` (`--paused <sites the profile
 paused>`, and `--no-playwright` when the **Playwright** setting is `off`) for the links of `scripts/no-text.tsv` (the
 postings the scripts got no text for) and for the unread cards carried over: it cards the ones it can read by cheap
-ways, and cards the rest with an empty `description` and `unread: "<why>"`. Run it again after `origin.py`
+ways, files as `closed` those whose page takes no more applications and the employer no longer lists, and cards the rest
+with an empty `description` and `unread: "<why>"`. Run it again after `origin.py`
 (`pipeline-order.md`, step 4d): an unread card whose original posting was found is read there.
 
 Then the sources a sweeper **without** the browser couldn't read (a JS-only page, empty HTML, a 403 or a check), and
