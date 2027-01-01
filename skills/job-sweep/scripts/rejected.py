@@ -155,6 +155,22 @@ def dead_end(card):
     return "closed" if apply.startswith("gone") else "blocked" if apply.startswith(("blocked", "no way")) else None
 
 
+def unread(card):
+    """A card no script could read and nobody filled since (no_text.py): held, never a page, judged or filed."""
+    return bool(card.get("unread")) and not str(card.get("description") or "").strip()
+
+
+def linkedin_refused(run):
+    """Whether a step of this run was already refused by LinkedIn: no later one asks it again."""
+    return os.path.exists(os.path.join(run, "scripts", "linkedin-refused"))
+
+
+def note_linkedin_refusal(run):
+    os.makedirs(os.path.join(run, "scripts"), exist_ok=True)
+    with open(os.path.join(run, "scripts", "linkedin-refused"), "w", encoding="utf-8") as f:
+        f.write("LinkedIn refused a request in this run\n")
+
+
 def card_entries(card, reason):
     """One entry per link that leads to the posting. The copies for other places share its text, so what the text
     ruled out rules them out too; what was closed or old about one link says nothing about theirs."""
@@ -172,7 +188,9 @@ def skipped_cards(run):
         by_rule = os.path.basename(os.path.dirname(file)) == "cards-not-target"
         if by_rule or card.get("verdict") == "skip":
             reason = "not-target" if by_rule else card.get("reason") or ""
-        elif card.get("verdict") == "new" and not card.get("created") and dead_end(card):
+        elif unread(card) and not card.get("created") and str(card.get("apply") or "").startswith("gone"):
+            reason = "closed"   # a browser read that it is closed
+        elif card.get("verdict") == "new" and not unread(card) and not card.get("created") and dead_end(card):
             reason = dead_end(card)
         else:
             continue

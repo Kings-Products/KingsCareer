@@ -31,7 +31,9 @@ Cards already carrying `created` are skipped, so a second run never duplicates. 
 back (`held: "no company"`: back to the `sweep-verifier` agent, which names it), printed as HOLD and listed in
 <run>/held.tsv; so is one still marked `check_description` (`held: "description not checked"`: `target_rule.py
 check <run> --final` first). One whose link, which a later step may have swapped for the original posting, is already a page is
-handled as "same-origin". Requests go one at a time
+handled as "same-origin". A card nobody read (`unread` and no `description`, no_text.py) is held too
+(`held: "not read: <why>"`), and so is a "new" one that joins no page and that no briefer handled (no `apply`:
+`held: "not briefed"`) or that has no `description`. Requests go one at a time
 with a pause and retries, inside Notion's limit of about 3 per second.
 """
 import datetime
@@ -398,6 +400,27 @@ def without_itself(card):
     card["via"] = list(dict.fromkeys(u for u in card.get("via") or [] if u and link_key(u) != own))
 
 
+def unfinished(card):
+    """Why a card can't be a new page yet, or None: no briefer said its posting can be applied to, or it has no text."""
+    if not card.get("apply"):
+        return "not briefed"
+    return None if str(card.get("description") or "").strip() else "no description"
+
+
+def save(card, path):
+    if not DRY:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(card, f, ensure_ascii=False, indent=1)
+
+
+def hold(card, path, reason, log):
+    """No page in this run: marked on the card and listed, for carry_held.py to bring to the next one."""
+    card["held"] = reason
+    print(f"HOLD  {card['title']}: {reason}")
+    log.write(f"{os.path.basename(path)}\t{card['title']}\t{card.get('link') or ''}\t{reason}\n")
+    save(card, path)
+
+
 def as_lists(card):
     """Fields the page builder reads as lists may come as one string from an agent: split them instead of failing."""
     for key in ("pais", "obrigatorio", "tecnologias"):
@@ -408,6 +431,9 @@ def as_lists(card):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     global DRY
     DRY = "--dry-run" in sys.argv
     join_only = "--join" in sys.argv
@@ -442,6 +468,18 @@ def main():
         card = normalize_card(json.load(open(path, encoding="utf-8")))
         as_lists(card)
         without_itself(card)
+        if rejected.unread(card) and not card.get("created") and card.get("verdict") not in ("same-origin", "skip"):
+            if join_only:
+                continue
+            if str(card.get("apply") or "").startswith("gone"):
+                refused += 1
+                why = card["apply"]
+                print(f"NO    {card['title']}: {why}")
+                refused_log.write(f"{os.path.basename(path)}\t{card['title']}\t{card.get('link') or ''}\t{why}\n")
+            else:
+                held += 1
+                hold(card, path, f"not read: {card['unread']}", held_log)
+            continue
         if card.get("created") or card.get("verdict") not in ("new", "merge", "same-origin"):
             continue
         if card["verdict"] == "merge" and merge_target_date(card["merge_into"], created_on) != day:
@@ -461,6 +499,9 @@ def main():
         if join_only and not (claimed == "new" and not item and previous_ids(card) and may_join(card)):
             continue
         why = None if item or join_only else no_way_to_apply(card)
+        if why and not card.get("apply") and (card.get("origin") or {}).get("status") == "agent" \
+                and card["verdict"] == "new" and claimed != "same-origin":
+            why = None  # no briefer handled it: held below, unless its role has an open page to join
         if not item and not why and card["verdict"] == "new" and claimed == "same-origin":
             # The known-link command answers KNOWN for a rejected posting too: that is no page to join, nor a new role.
             why = "rejected on %s: %s" % dropped[rejected.job_key(card.get("link"))] \
@@ -475,9 +516,8 @@ def main():
             reason = "description not checked"
         if reason:
             held += 1
-            card["held"] = reason
-            print(f"HOLD  {card['title']}: {reason}")
-            held_log.write(f"{os.path.basename(path)}\t{card['title']}\t{card.get('link') or ''}\t{reason}\n")
+            hold(card, path, reason, held_log)
+            continue
         else:
             card.pop("held", None)
             try:
@@ -504,6 +544,10 @@ def main():
                 card.pop("applied", None)
                 if applied:
                     card["applied"] = applied
+                if not item and card["verdict"] == "new" and unfinished(card):
+                    held += 1
+                    hold(card, path, unfinished(card), held_log)
+                    continue
                 if item:
                     card["created"] = same_origin(card, item, joined, state)
                     card["verdict"] = "same-origin"
@@ -539,9 +583,7 @@ def main():
                 failed += 1
                 card["error"] = str(error)[:300]
                 print(f"FAIL  {card['title']}: {error}", file=sys.stderr)
-        if not DRY:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(card, f, ensure_ascii=False, indent=1)
+        save(card, path)
     held_log.close()
     refused_log.close()
     if join_only:

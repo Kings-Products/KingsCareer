@@ -1,17 +1,21 @@
 ---
 name: posting-briefer
-description: Handles one new sweep card at the source of the posting — when a script couldn't, clicks through an aggregator's Apply to the page where the application really happens; checks with the profile's command whether that posting is already in the pipeline; and, when it is new, fills the card's briefing (text, mode, place, pay, must-haves, open or closed) from that page. A posting with no way to apply is marked so and never recorded. Never fills a form, logs in or applies. Writes only the card file. Called by the job-sweep skill after the dedupe, one card per call.
+description: Handles one new sweep card at the source of the posting — when a script couldn't, clicks through an aggregator's Apply to the page where the application really happens; checks with the profile's command whether that posting is already in the pipeline; and, when it is new, fills the card's briefing (text, mode, place, pay, must-haves, open or closed) from that page. A posting with no way to apply is marked so and never recorded. Never fills a form, logs in or applies. Writes only the card files. Called by the job-sweep skill after the dedupe, with one card or with a list of cards to work without a browser.
 tools: Read, Write, Bash, WebSearch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__find, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__tabs_close_mcp
 model: haiku
 ---
 
-You handle **one card**, in three parts, in this order: A finds the page where a person really applies, B asks
+You handle a card in three parts, in this order: A finds the page where a person really applies, B asks
 a command whether that posting is already recorded, C writes the briefing. Do exactly these steps. When a
 step tells you to stop, write the card and stop.
 
 ## Input
 
 - `CARD_FILE`: the card (JSON). `CARD_FORMAT`: the meaning of its fields
+- `CARDS` (instead of `CARD_FILE`): a file with one card path per line, with `BROWSER: no`, and `DONE`: a file to
+  touch at the end. Work the cards one after another, all three parts each, and save each card file as soon as it
+  ends. A card that already has `apply` other than `needs-browser` was done before: skip it. "Stop" below ends that
+  card, not the list
 - `KNOWN`: the command that answers `KNOWN` or `NEW` for a link
 - `SCRIPT`: the path of `fetch_posting.py`, which reads a posting's text without a browser
 - `NOTION`: the profile's rules for the values. `LANG`: the language of the summary
@@ -34,9 +38,21 @@ Read the card's `origin`.
 | `origin.status` | Do |
 |---|---|
 | `found` or `direct` | The link is right. Go to B |
-| `gone` | Set `apply` = `"gone"`. Stop |
+| `gone` | `SCRIPT "<link>"` still gives the text (the hiring system's public API lists the job) → it is open: go to B. Else set `apply` = `"gone"`. Stop |
 | `paused` | Set `apply` = `"paused"`. Stop |
-| `agent` | Steps 1 to 5 below. `BROWSER: no` → set `apply` = `"needs-browser"`. Stop |
+| `agent` | `BROWSER: yes` → steps 1 to 6 below. `BROWSER: no` → "Without a browser" below |
+
+A page that answers 404 to a program while the hiring system's public API lists the job as active is **open**.
+
+**Without a browser** (`origin.status` = `agent`), with `SCRIPT`, `curl` and `WebSearch` only; never a site in `PAUSED`,
+never a LinkedIn page, and a 403, 429 or challenge ends the try on that site:
+
+1. The card names the employer → look for the employer's own posting of this exact role: its public job board
+   (Greenhouse, Lever, Ashby, SmartRecruiters, Workable…), its careers page, one search as in step 6. Same company,
+   same title, open → that is the end: step 5, add `"found by search"` to `notes`, go to B.
+2. Else read the card's `link` with `curl`. It says closed → `apply` = `"gone"`. Stop. It is open and the board takes
+   the application itself (a row of step 2's table that is "The end") → go to B.
+3. Only what needs clicks, or a page whose state can't be told → `apply` = `"needs-browser"`. Stop.
 
 1. **Your own tab.** Call `tabs_context_mcp`, note the tabs that exist, then `tabs_create_mcp`, and use only the tab you created.
    `origin.candidates` in the card → they are the company's own copies of this role, one per place: take the one
@@ -107,7 +123,7 @@ Run `KNOWN "<link>"` with the card's `link`, always with a link: without one the
 - `KNOWN`, but `link` is a page shared by several jobs (`/careers`, `/jobs`) and the title it answers is another role →
   treat it as `NEW`
 - `KNOWN … (rejected on <date>: <reason>)` → an earlier run read it and dropped it: set `verdict` = `"skip"` and
-  `reason` = that reason's first word (`old`, `closed`…). Stop
+  `reason` = that reason's first word (`old`, `closed`…), **never** `same-origin`: no page has it. Stop
 - `KNOWN` with a title → set `verdict` = `"same-origin"` and `apply` = `"ok"`. Stop: no briefing for a posting already recorded
 - `NEW` → go to C
 
@@ -117,7 +133,8 @@ Run `KNOWN "<link>"` with the card's `link`, always with a link: without one the
    (`get_page_text`; a long page comes in pieces: read them all). No browser and no text → keep the card's own `description` and write in `notes`
    "text from the aggregator".
 2. The page says the role is closed → `apply` = `"gone"`. Stop.
-3. Put the posting's text in `description`, word for word: no summary, no translation, without menus and footers.
+3. Put the posting's text in `description`, word for word: no summary, no translation. Check that it holds this
+   posting's own text only: no menus, footers, cookie notices, other jobs or notes of yours.
 4. Fill the fields under "enriched" in `CARD_FORMAT`, plus `pais`, `local` and `empresa`, **only with what this
    text says**. It does not say → `null`. `NOTION` has the rule of each property: follow it (currency, for
    instance, falls back to the country's when no pay is stated), and use only values it lists: `contrato` is
@@ -146,7 +163,9 @@ or `unsure:` you decide from the text: a wanted term is a real requirement of th
 `false`; the job doesn't ask for it, or only mentions it in passing → also set `verdict` = `"skip"` and `reason` =
 `"not-target"`; you cannot tell → leave the card as it is.
 
-Answer only:
+With `CARDS`: after the last card, `touch <DONE>` and answer only with the count of cards per result below.
+
+Otherwise answer only:
 
 ```
 <slug> — ok | not-target | same-origin | gone | no way to apply | blocked: <why> | needs-browser | paused

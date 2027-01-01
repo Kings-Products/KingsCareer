@@ -1,12 +1,14 @@
 # Sweep card — one JSON file per posting
 
 The daily sweep never writes to Notion while it searches. Every posting found becomes one JSON file in
-`<profile>/sweeps/run-<YYYY-MM-DD>/cards/<slug>.json`; scripts dedupe and create the pages.
+`<profile>/sweeps/run-<YYYY-MM-DD>/cards/<slug>.json`; scripts dedupe and create the pages. The file name must be
+unique in the folder: whoever writes a new card never overwrites an existing one.
 
 | Step | Who | Fields it writes |
 |---|---|---|
 | 1. Sweep | `source-sweeper` agents | everything under "found", plus `description` (the posting's literal text) |
-| 1b. Origin | [`origin.py`](../origin.py) | `origin`, and `link` + `via` when it found the posting's origin |
+| 1a. No text | [`no_text.py`](no_text.py) | a card for each posting the scripts got no text for: `description`, or `unread` |
+| 1b. Origin | [`origin.py`](../origin.py) | `origin`, and `link` + `via` when it found the posting's origin (`--retry` again after the verifier) |
 | 2. Candidates | `sweep_candidates.py` | `candidates` |
 | 3. Verify + enrich | [`sweep-verifier`](../../../../agents/sweep-verifier.md) → [`posting-briefer`](../../../../agents/posting-briefer.md) | `verdict`, `merge_into`, `previous`, `notes`, `apply`, and everything under "enriched" |
 | 4. Create | `create_opportunities.py` (also `--join`, right after the verifier) | `created`, `applied` |
@@ -76,7 +78,8 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
   aggregator links that led there; the create script keeps them in the page's links table, so the next sweep knows them.
 - `origin.status`: `direct` (the card's link was already the origin), `found` (another page was; `link` changed), `agent`
   (the script could not tell: the `posting-briefer` agent opens the browser; `candidates` inside it are the company's own
-  copies of the role, one per place), `gone`, `paused`.
+  copies of the role, one per place), `gone`, `paused`. After the verifier names the employers, `origin.py run <run>
+  --retry` looks again at the `agent` cards; `origin.named` marks a card already looked at with its employer in the title.
 - `apply`: `ok`, `gone`, `paused`, `needs-browser`, `no way to apply` or `blocked: <why>`. Only `ok` becomes a page; a login or a free
   account at the origin is `ok`, with `needs an account` in `notes`.
 - `verdict`: `same-origin` (the origin is already a page: its links table gains `via`, and a closed page is reopened when
@@ -89,6 +92,10 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
 - `check_description`: `true` on a card kept only by a "Check-the-description term", until its text is judged
   (`target_rule.py check`, the `posting-briefer` agent); `false` once judged. A card still `true` is never recorded as a new posting.
   `origin_read` and `unread_link` are the check's own notes: the link whose text it read, or failed to read.
+- `unread`: why nobody could read the posting, on a card with an empty `description`. No verifier or briefer gets
+  it and the create script holds it (`held: "not read: <why>"`), so `carry_held.py` brings it to the next run,
+  even when a program got a 404 for it. Whoever fills `description` removes it; a browser that finds it closed sets
+  `apply` = `"gone"`.
 - `to_decide`: one line with the doubt the scripts leave to the user.
 - `previous`: the ids of every earlier page of the same role (one id or a list). `fold_cards.py` fills it for an
   aggregator card whose role already has pages in the same country; the `sweep-verifier` agent checks it and fills

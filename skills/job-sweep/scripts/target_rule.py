@@ -407,11 +407,18 @@ def is_full_text(link):
 
 
 def fetch_text(link):
+    """The posting's text, "" when there is none, None when the site refused."""
     try:
         out = subprocess.run([sys.executable, "-I", FETCH, link], capture_output=True, text=True, timeout=120).stdout
-        return json.loads(out).get("text") or ""
+        data = json.loads(out)
+        return None if data.get("error") == "refused" else data.get("text") or ""
     except (subprocess.TimeoutExpired, ValueError):
         return ""
+
+
+def is_linkedin(link):
+    host = urlsplit(link or "").netloc.lower()
+    return host == "lnkd.in" or host == "linkedin.com" or host.endswith(".linkedin.com")
 
 
 def origin_of(card):
@@ -435,7 +442,7 @@ def at_origin(card):
 
 def unresolved(card):
     """A mark still to be settled; a card recorded, or that nobody can apply to for now, keeps it."""
-    return card.get("check_description") is True and not card.get("created") \
+    return card.get("check_description") is True and not card.get("created") and not rejected.unread(card) \
         and card.get("verdict") in (None, "", "new", "merge") and card.get("apply") in (None, "", "ok") \
         and origin_of(card) not in ("paused", "gone")
 
@@ -527,11 +534,20 @@ def check(path, target, final):
 
     for file in ready:
         count(settle(run, file, target, final))
+    # LinkedIn one at a time, and not at all once it refused a step of this run.
+    for link in [link for link in unfetched if is_linkedin(link)]:
+        files, text = unfetched.pop(link), ""
+        if not rejected.linkedin_refused(run):
+            text = fetch_text(link)
+            if text is None:
+                rejected.note_linkedin_refusal(run)
+        for file in files:
+            count(settle(run, file, target, final, link, text or ""))
     with concurrent.futures.ThreadPoolExecutor(FETCH_WORKERS) as pool:
         fetches = {pool.submit(fetch_text, link): link for link in unfetched}
         # Each card is written as its text arrives: a run cut short keeps what was read.
         for fetch in concurrent.futures.as_completed(fetches):
-            link, text = fetches[fetch], fetch.result()
+            link, text = fetches[fetch], fetch.result() or ""
             for file in unfetched[link]:
                 count(settle(run, file, target, final, link, text))
     print(f"checked by description: {counts['keep']} kept, {counts['drop']} dropped (no target term), "

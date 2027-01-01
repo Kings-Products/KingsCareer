@@ -35,12 +35,17 @@ caller decides; you report.
   those, from those pages on, never from page 1, and stop a newest-first search at the first posting older than
   `SINCE`. A term in `MISSING` that no `queue` or `later` holds was refused by the site's API: read it from its first
   page. Where the source can't be paged from there, say so in the source line instead of starting over
+- `UNREAD` (optional, the re-route) — card files no script could read (`unread`, empty `description`). Open each
+  card's `link` as in the browser steps below and, when it is this role's posting, write its literal text into that
+  same file's `description` and remove `unread`. The page says it is closed → set `apply` = `"gone"` in that file.
+  Can't read it → leave the file as it is
 - `ATS_LIST` (API groups) — the path to `job-sweep/scripts/ats_list.py`, used by the API procedure below
 - `CARDS_DIR`, `CARD_FORMAT` and `FETCH` (optional, together) — when given, you also write one JSON
   file per role kept into `CARDS_DIR`, in the shape `CARD_FORMAT` describes (the "found" fields),
   **including the posting's literal text** in `description`; `FETCH` (the `fetch_posting.py` path)
   gives it as `text` for supported ATSs, and a text read in the browser goes in as read. One file
-  per role, named by its slug; never overwrite a file another sweeper wrote. Not given (the
+  per role, named by its slug; the name must be unique in the folder: never overwrite an existing card (taken →
+  add `-2`, `-3`…). Not given (the
   default) → the cards go inline, under `cards:` in your output
 
 ## API sources — the exact procedure
@@ -73,7 +78,8 @@ browser, no WebFetch, no judgement beyond what each step says.
    links go on. Two links of the same posting (the aggregator and the ATS) are one card.
 4. **Text** — only when `CARDS_DIR` is given; otherwise skip to step 5. For each `NEW` link run
    `FETCH` (`fetch_posting.py <link>`). Its `text` is the card's
-   `description`, literal: the posting's own words, never an aggregator's summary. No text (an
+   `description`, literal: the posting's own words, never an aggregator's summary. `closed: true` → no card, counted as
+   closed. No text (an
    error, an empty page) → no card (one exception: a link you were asked to read in the browser because it is
    `check_description` and can't be read there either still gets its card, marked, with an empty `description`); count it with the reason and the link, so the caller can read
    it another way. A posting whose company is hidden or whose text is a placeholder ("lorem
@@ -84,7 +90,7 @@ browser, no WebFetch, no judgement beyond what each step says.
 6. **Card.** With `CARDS_DIR`: write one file per posting into it, with the "found" fields of
    `CARD_FORMAT`. Without it: one entry under `cards:` in the **Output** below. Either way: company = the employer named in the posting (the source's company for a company board; never
    the aggregator's name); role = the title as written; link = the ATS link from step 3;
-   date = the date from step 5. Never overwrite a file that already exists.
+   date = the date from step 5. The file name must be unique in the folder: never overwrite an existing card.
 7. **Source line.** `ok, <pages read>/<total> pages, <total> read, <n> matched, <n> cards` — or `partial (<read>/<total> pages: <why>)` / `nothing new` / `down (<why>)`.
 
 ## Steps, per source (any other access)

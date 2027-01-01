@@ -7,9 +7,10 @@ For every matching job: a link already in Notion (vagas_index.py --known) is onl
 <run>/known-by-link.tsv; any other gets a card in <run>/cards/ with the "found" fields and the
 posting's literal text from fetch_posting.py. A company board names the company; any other source
 (an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
+from the posting's page when fetch_posting.py reads it there, or else
 leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
-as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
-is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
+as the agents' cards from such sources are. A posting whose text can't be fetched, or whose page says it is closed, gets no card and
+is listed in <run>/scripts/no-text.tsv, for no_text.py. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
 target_rule.py) is dropped here, as a sweeper would. A title with one of the "Check-the-description terms" and no
 target term is decided by the text. No target term in the full text of the employer's own page (a company board or a
 hiring system) → filed as `not-target`, with no card; a target term → a normal card; anything less certain keeps the
@@ -36,6 +37,7 @@ sys.path.insert(0, HERE)
 from career_profile import schema  # noqa: E402  first: it puts the folder of target_rule on the path
 import rejected  # noqa: E402
 import target_rule  # noqa: E402
+from link_keys import link_key, role_key  # noqa: E402
 import vagas_index  # noqa: E402
 FETCH = os.path.join(HERE, "..", "..", "..", "opportunity-log", "scripts", "fetch_posting.py")
 
@@ -49,6 +51,41 @@ def file_name(name, link):
     """The card's file, one per job: the links of a site may all end alike (`?utm_source=api`), several jobs may share
     a careers page, and `slug` cuts a long title and drops other alphabets. So the code covers the whole of both."""
     return f"{slug(name)}-{hashlib.sha256(f'{link} {name}'.encode()).hexdigest()[:10]}"
+
+
+def job_id(link, title):
+    """What tells one job from another: its link, and on a page several jobs share the role too."""
+    return rejected.job_key(link) or link_key(link) + "|" + role_key(title or "")
+
+
+def dropped_by_title(target, board, title):
+    """What this script drops, and for a job site what refine_cards.py would: no text is needed for that."""
+    if target.other_stack_only(title) or target.has_check_word(title) and not target.check_title(title):
+        return True
+    return not board and not target.check_title(title) and not target.is_target_role(title)
+
+
+def rows(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+
+
+def no_text_jobs(run):
+    """(source, job) of each line of the run's no-text.tsv, with what the scripts' results say of it."""
+    try:
+        with open(os.path.join(run, "scripts", "script-results.json"), encoding="utf-8") as f:
+            listed = {(j["link"], j.get("title")): (r, j) for r in json.load(f) for j in r.get("jobs", [])}
+    except (OSError, ValueError):
+        listed = {}
+    return [listed.get((row[0], row[2])) or ({"name": row[1]}, {"link": row[0], "title": row[2]})
+            for row in rows(os.path.join(run, "scripts", "no-text.tsv")) if len(row) > 2]
+
+
+def done_ids(run):
+    """Job id -> outcome of what no_text.py has ended in this run."""
+    return {row[0]: row[1] for row in rows(os.path.join(run, "scripts", "no-text-done.tsv")) if len(row) > 1}
 
 
 def known(links):
@@ -65,6 +102,14 @@ RETRY_PAUSE = 15
 BATCH = 50
 _sites = {}
 _sites_lock = threading.Lock()
+_linkedin_refused = threading.Event()  # set by the first refusal: the rest of the run leaves LinkedIn alone
+
+
+RUN = None  # the run folder, once main knows it
+
+
+def linkedin(link):
+    return "linkedin.com/" in link
 
 
 def site_slot(link):
@@ -75,14 +120,17 @@ def site_slot(link):
 
 def fetch_politely(link):
     with site_slot(link):
+        if linkedin(link) and _linkedin_refused.is_set():
+            return None
         return fetch(link)
 
 
 def fetch_all(links):
-    """Texts by link; what fails the first time is tried once more, one request per site, after a pause."""
+    """Texts by link; what fails the first time is tried once more, one request per site, after a pause. Never
+    LinkedIn, asked once: after it refuses, its links come back with no text."""
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         texts = dict(zip(links, pool.map(fetch_politely, links)))
-    missing = [link for link in links if not texts[link]]
+    missing = [link for link in links if not texts[link] and not linkedin(link)]
     if missing:
         time.sleep(RETRY_PAUSE)
         global PER_SITE
@@ -99,9 +147,36 @@ def fetch(link):
     try:
         out = subprocess.run(["python3", "-I", FETCH, link], capture_output=True, text=True, timeout=120).stdout
         data = json.loads(out)
+        if data.get("error") == "refused":
+            _linkedin_refused.set()
+            if RUN:
+                rejected.note_linkedin_refusal(RUN)
         return data if data.get("text") else None
     except (subprocess.TimeoutExpired, json.JSONDecodeError):
         return None
+
+
+def text_of(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def card_of(source, job, posting):
+    """The card of one job of a source, from the posting's text (empty when nobody read it; see no_text.py)."""
+    board = source.get("type") == schema("sources").option("type", "board")
+    # A source that lists many employers names each one in the job's own "company" field, or else the posting's
+    # page does.
+    company = source["name"] if board else text_of(job.get("company")) or text_of(posting.get("company")) or None
+    card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
+            "source": source["name"],
+            "title": f"{company} → {job['title']}" if company else job["title"],
+            "empresa": company, "link": job["link"], "post": None, "email": None,
+            "pais": None, "local": job.get("location") or posting.get("location"),
+            "criacao": job.get("date") or job.get("posted") or posting.get("posted_at"),
+            "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
+            "description": posting.get("text") or "", "found_by": "script"}
+    if not board:
+        card["aggregator"] = True
+    return card
 
 
 def carded_links(run):
@@ -116,7 +191,13 @@ def carded_links(run):
 
 
 def main():
-    run = sys.argv[1]
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
+    global RUN
+    run = RUN = sys.argv[1]
+    if rejected.linkedin_refused(run):
+        _linkedin_refused.set()
     names = schema("sources")
     results = json.load(open(os.path.join(run, "scripts", "script-results.json")))
     jobs = [(r, j) for r in results for j in r.get("jobs", [])]
@@ -169,7 +250,8 @@ def main():
             dropped_now = []
             for source, job in batch:
                 posting = texts[job["link"]]
-                if not posting:
+                # Closed on the page that was read: no_text.py looks for it on the employer's own board.
+                if not posting or posting.get("closed"):
                     column = ("\tcheck_description" if target.check_title(job["title"]) else "\t") if target.check else ""
                     no_text.write(f"{job['link']}\t{source['name']}\t{job['title']}{column}\n")
                     counts["no_text"] += 1
@@ -185,20 +267,9 @@ def main():
                     off_target.append(("not-target", job["link"], job["title"], source["name"]))
                     dropped_now.append((job["link"], source["name"], job["title"], "no target term"))
                     continue
-                # A job board that lists many employers names each one in the job's own "company" field.
-                company = source["name"] if board else (job.get("company") or "").strip() or None
-                card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
-                        "source": source["name"],
-                        "title": f"{company} → {job['title']}" if company else job["title"],
-                        "empresa": company, "link": job["link"], "post": None, "email": None,
-                        "pais": None, "local": job.get("location") or posting.get("location"),
-                        "criacao": job.get("date") or job.get("posted") or posting.get("posted_at"),
-                        "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
-                        "description": posting["text"], "found_by": "script"}
+                card = card_of(source, job, posting)
                 if found:
                     card["check_description"] = found != "keep"
-                if not board:
-                    card["aggregator"] = True
                 json.dump(card, open(os.path.join(run, "cards", card["slug"] + ".json"), "w"), ensure_ascii=False, indent=1)
                 counts["cards"] += 1
             no_text.flush()

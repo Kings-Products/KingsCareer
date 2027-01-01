@@ -13,6 +13,8 @@ sys.path.insert(0, os.path.join(ROOT, "skills", "job-sweep", "scripts"))
 import origin  # noqa: E402
 
 GH = "https://boards.greenhouse.io/acme/jobs/4481234567"
+UUID = "0a1b2c3d-1111-2222-3333-444455556666"
+LEVER = "https://jobs.lever.co/acme/" + UUID
 
 
 def web(pages):
@@ -119,7 +121,7 @@ class CompanyBoardTest(unittest.TestCase):
     def test_one_copy_is_the_origin_and_several_are_left_to_the_agent(self):
         blocked = {"status": "agent", "url": None, "hops": [], "why": "HTTP 403"}
         one = [{"title": "T", "location": "London", "url": "https://jobs.ashbyhq.com/zopa/1"}]
-        with mock.patch.object(origin, "find", lambda *a: dict(blocked)):
+        with mock.patch.object(origin, "find", lambda *a, **k: dict(blocked)):
             with mock.patch.object(origin, "on_company_board", lambda t: one):
                 self.assertEqual(origin.resolve("https://x.io/1", "Zopa → T")["status"], "found")
             with mock.patch.object(origin, "on_company_board", lambda t: one * 2):
@@ -136,6 +138,124 @@ class LinkTest(unittest.TestCase):
                           ("https://acme.com/jobs#ios-developer", "https://acme.com/jobs#ios-developer"),
                           ("https://acme.com/jobs/1#apply", "https://acme.com/jobs/1")):
             self.assertEqual(origin.posting_url(url), want)
+
+
+class HiddenPostingTest(unittest.TestCase):
+    def test_the_posting_in_the_pages_data(self):
+        for markup, want in (
+                ('"u":"https:\\/\\/boards.greenhouse.io\\/embed\\/job_app?for=acme\\u0026token=4481234"',
+                 "https://job-boards.greenhouse.io/acme/jobs/4481234"),
+                ('<iframe src="https://boards.greenhouse.io/embed/job_app?token=4481234&amp;for=acme">',
+                 "https://job-boards.greenhouse.io/acme/jobs/4481234"),
+                ('"https://boards.greenhouse.io/embed/job_app?token=4481234"',
+                 "https://boards.greenhouse.io/embed/job_app?token=4481234"),
+                ('"https://acme.breezy.hr/p/0a1b2c-nurse/apply"', "https://acme.breezy.hr/p/0a1b2c-nurse"),
+                ('"https://acme.applytojob.com/apply/AbCdEfGhIj/Nurse"', "https://acme.applytojob.com/apply/AbCdEfGhIj/Nurse"),
+                ('"https://acme.peopleforce.io/careers/apply/x7Yk2pQ"', "https://acme.peopleforce.io/careers/apply/x7Yk2pQ"),
+                ('"https://board.example/out?id=1&url=https://jobs.lever.co/acme/%s"' % UUID, LEVER),
+                ('<a href="https://board.example/out?id=1&amp;url=https://jobs.lever.co/acme/%s">' % UUID, LEVER),
+                ('"https://board.example/out?id=1&url=https%%3A%%2F%%2Fjobs.lever.co%%2Facme%%2F%s"' % UUID, LEVER),
+                ('"https://board.example/out?url=https://jobs.lever.co/acme/%s"' % UUID, LEVER),
+                ('"https://boards.greenhouse.io/embed/job_app?token=4481234" "https://boards.greenhouse.io/acme/jobs/4481234"',
+                 "https://boards.greenhouse.io/acme/jobs/4481234"),
+                ('"https://careers-acme.icims.com/jobs/1234/nurse/job?in_iframe=1&amp;utm_source=x" '
+                 '"https://careers-acme.icims.com/jobs/1234/nurse/job"', "https://careers-acme.icims.com/jobs/1234/nurse/job"),
+                ('"https://boards.eu.greenhouse.io/embed/job_app?for=acme&token=4481234"',
+                 "https://job-boards.eu.greenhouse.io/acme/jobs/4481234")):
+            with self.subTest(markup):
+                self.assertEqual(origin.hidden_posting(markup), want)
+
+    def test_two_postings_images_and_api_addresses_are_none(self):
+        for markup in (
+                '"https://acme.breezy.hr/p/0a1b2c-nurse" "https://acme.breezy.hr/p/9f8e7d-cook"',
+                '"https://boards.greenhouse.io/embed/job_app?for=acme\\u0026token=1111111" '
+                '"https://boards.greenhouse.io/embed/job_app?for=acme\\u0026token=2222222"',
+                '"https://boards-api.greenhouse.io/v1/boards/acme/jobs/4481234"',
+                '"https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/x/job/Nurse_4481234"',
+                '"https://cdn.greenhouse.io/logos/4481234"', '"https://boards.greenhouse.io/logos/4481234.png"',
+                '"https://acme.applytojob.com/apply/application"', '"https://acme.breezy.hr/p/privacy-policy"',
+                '"https://acme.applytojob.com/apply/categories"', '"https://acme.applytojob.com/apply/Categories"',
+                '"https://1800flowers.icims.com/jobs/search"', '"https://team2024.teamtailor.com/privacy"'):
+            with self.subTest(markup):
+                self.assertIsNone(origin.hidden_posting(markup))
+
+
+class RetryTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.run_dir = folder.name
+        os.makedirs(os.path.join(self.run_dir, "cards"))
+
+    def card(self, name, **fields):
+        card = dict({"title": "Nurse", "link": "https://jobicy.com/jobs/" + name, "aggregator": True}, **fields)
+        with open(os.path.join(self.run_dir, "cards", name + ".json"), "w") as f:
+            json.dump(card, f)
+
+    def read(self, name):
+        with open(os.path.join(self.run_dir, "cards", name + ".json")) as f:
+            return json.load(f)
+
+    def run_origin(self, *extra):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["origin.py", "run", self.run_dir, *extra]), \
+                contextlib.redirect_stdout(out):
+            origin.main()
+        return out.getvalue()
+
+    def test_only_cards_left_to_the_agent_and_named_since_are_looked_at_again(self):
+        left = {"status": "agent", "url": None, "hops": [], "why": "no apply link"}
+        self.card("named", title="Acme → Nurse", verdict="new", origin=left)
+        self.card("unnamed", origin=left)
+        self.card("skipped", title="Acme → Nurse", verdict="skip", origin=left)
+        self.card("known", title="Acme → Nurse", verdict="same-origin", origin=left)
+        self.card("merged", title="Acme → Nurse", verdict="merge", origin=left)
+        self.card("made", title="Acme → Nurse", created={"id": "1"}, origin=left)
+        self.card("settled", title="Acme → Nurse", origin=dict(left, status="gone"))
+        self.card("fresh", title="Acme → Nurse")
+        found = {"status": "found", "url": GH, "hops": [], "why": "x"}
+        with mock.patch.object(origin, "resolve", return_value=found) as resolve:
+            out = self.run_origin("--retry")
+            self.assertEqual(resolve.call_count, 1)
+            self.run_origin("--retry")
+            self.assertEqual(resolve.call_count, 1)
+        self.assertIn("1 of 8 cards looked at again: 1 found", out)
+        card = self.read("named")
+        self.assertEqual((card["link"], card["via"]), (GH, ["https://jobicy.com/jobs/named"]))
+        self.assertNotIn("origin", self.read("fresh"))
+
+    def test_a_card_still_open_is_not_asked_a_third_time(self):
+        self.card("a", title="Acme → Nurse", origin={"status": "agent", "url": None, "hops": [], "why": "no apply link"})
+        left = {"status": "agent", "url": None, "hops": [], "why": "no apply link"}
+        with mock.patch.object(origin, "resolve", return_value=left) as resolve:
+            self.run_origin("--retry")
+            self.run_origin("--retry")
+        self.assertEqual(resolve.call_count, 1)
+
+    def test_a_card_named_from_the_start_is_not_looked_at_again(self):
+        self.card("a", title="Acme → Nurse")
+        left = {"status": "agent", "url": None, "hops": [], "why": "no apply link"}
+        with mock.patch.object(origin, "resolve", return_value=left) as resolve:
+            self.run_origin()
+            self.run_origin("--retry")
+        self.assertEqual(resolve.call_count, 1)
+
+    def test_a_refused_page_is_not_requested_again_only_the_companys_board(self):
+        self.card("a", title="Acme → Nurse",
+                  origin={"status": "agent", "url": None, "hops": [], "why": "HTTP 403 at https://jobicy.com/jobs/a"})
+        with mock.patch.object(origin, "find") as find, mock.patch.object(
+                origin, "on_company_board", return_value=[{"title": "Nurse", "location": "", "url": GH}]):
+            self.run_origin("--retry")
+        find.assert_not_called()
+        self.assertEqual(self.read("a")["link"], GH)
+
+    def test_linkedins_own_refusal_counts_too(self):
+        self.card("a", title="Acme → Nurse",
+                  origin={"status": "agent", "url": None, "hops": [], "why": "HTTP 999 at https://jobicy.com/jobs/a"})
+        with mock.patch.object(origin, "find") as find, \
+                mock.patch.object(origin, "on_company_board", return_value=[]):
+            self.run_origin("--retry")
+        find.assert_not_called()
 
 
 class RunTest(unittest.TestCase):

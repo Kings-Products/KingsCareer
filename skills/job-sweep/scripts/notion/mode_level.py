@@ -36,6 +36,9 @@ def card_format():
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     run, dry = sys.argv[1], "--dry-run" in sys.argv
     counts = {"jobs": 0, "modelo": 0, "senioridade": 0, "hint": 0}
     core.enrich_folder(os.path.join(run, "cards"), dry, card_format(), counts, normalize_card)

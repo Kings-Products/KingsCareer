@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from career_profile import profile_dir  # noqa: F401,E402
 from notion_schema import normalize_card  # noqa: E402
 from fold_cards import confirmed_first, employer, one_posting, place_free, two_jobs  # noqa: E402
+import rejected  # noqa: E402
 import target_rule  # noqa: E402
 
 SALARY = re.compile(r"[$€£][\d.,]+\s*(?:k\s*)?(?:a|per|/)\s*(?:month|year|hour|mês|ano)", re.I)
@@ -75,9 +76,13 @@ def absorb(card, other):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):   # never taken for a run folder
+        print(__doc__)
+        return
     run, dry = sys.argv[1], "--dry-run" in sys.argv
     cards = [(p, json.load(open(p, encoding="utf-8"))) for p in sorted(glob.glob(os.path.join(run, "cards", "*.json")))]
-    cards = [(p, normalize_card(c)) for p, c in cards if c.get("aggregator")]
+    # A card nobody read is left alone: folded with a readable one, it could be the copy that stays.
+    cards = [(p, normalize_card(c)) for p, c in cards if c.get("aggregator") and not rejected.unread(c)]
     target = target_rule.load()
     counts = collections.Counter(cards=len(cards))
 

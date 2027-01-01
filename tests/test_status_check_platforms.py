@@ -38,6 +38,11 @@ class BoardsThatOnlyList(unittest.TestCase):
     def test_a_gupy_job_on_the_board_is_open(self):
         self.assertEqual(verdict(self.GUPY, {"https://acme.gupy.io/": (200, board(["123456", "9"]))})[0], "open")
 
+    def test_a_gupy_portal_link_is_looked_up_by_its_job_id(self):
+        # base64 of {"jobId":123456,"source":"gupy_portal"}
+        portal = {**REC, "link": "https://acme.gupy.io/job/eyJqb2JJZCI6MTIzNDU2LCJzb3VyY2UiOiJndXB5X3BvcnRhbCJ9"}
+        self.assertEqual(verdict(portal, {"https://acme.gupy.io/": (200, board(["123456"]))})[0], "open")
+
     def test_a_gupy_job_off_the_board_is_not_closed_on_that_alone(self):
         table = {"https://acme.gupy.io/jobs/123456": (200, "<p>Sign in</p>", "https://acme.gupy.io/candidates/signin"),
                  "https://acme.gupy.io/": (200, board(["9"]))}

@@ -62,7 +62,7 @@ ends:**
 | 2 | `groups/<name>.md` as a sweeper starts and `groups/<name>.done` as it is in; the runner's `scripts/run-progress.json` |
 | 3 | `groups/reroute-<n>.md` and `groups/reroute-<n>.done` |
 | 5 | `verify/list<n>.txt` per verifier and its `verify/list<n>.done` |
-| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script; with a markdown pipeline, the session, once the card's row is written) |
+| 6, 7 | each card in `cards/*.json`: `verdict`, `apply` (the briefer), `created` (the create script; with a markdown pipeline, the session, once the card's row is written or, for a `same-origin` card, the existing row updated) |
 
 ## 2. Pick what is due
 
@@ -95,7 +95,7 @@ LinkedIn login keep the date given even then: a wide window there is hundreds of
 
 When the index names an **Extra links file**, read it before the sweep: every line above a `# done` line is a
 posting the user wants in this run. Screen each with a `job-screener` (it follows a LinkedIn post to the real
-posting) and write its card with `"source": "user"`, so dedupe, verification, enrichment and recording treat
+posting) and write its card (a file name no card in `cards/` has) with `"source": "user"`, so dedupe, verification, enrichment and recording treat
 it like any other card; a link already in the pipeline is a duplicate. Afterwards move the line under `# done`
 with the run's date and the record it became (the page or the row). No such file, or nothing above `# done` → skip.
 
@@ -237,10 +237,19 @@ done (an unattended run has no one to approve it), the sweeper and the session d
 or stop: the source or step is reported as `blocked` with the tool and how many calls were refused, and the run
 goes on with what can still be read. Report, triage and queue are written with whatever was read.
 
-When every sweeper is in, the sources a sweeper **without** the browser couldn't read (a JS-only
-page, empty HTML, a 403 or a check), and every link of `scripts/no-text.tsv` (the postings the scripts got no text for;
-a `check_description` in the last column marks that card), go to one more browser sweeper **in the same run**, so
-today's roles aren't lost; `source-check` then finds a cheaper access for the next run.
+**No posting the scripts listed is only a line in a file.** When every sweeper is in, and after
+`scripts/notion/carry_held.py <run>` (any pipeline), run [`scripts/notion/no_text.py`](scripts/notion/no_text.py) `<run>` (`--paused <sites the profile
+paused>`, and `--no-playwright` when the **Playwright** setting is `off`) for the links of `scripts/no-text.tsv` (the
+postings the scripts got no text for) and for the unread cards carried over: it cards the ones it can read by cheap
+ways, files as `closed` those whose page takes no more applications and the employer no longer lists, and cards the rest
+with an empty `description` and `unread: "<why>"`. Run it again after `origin.py`
+(`pipeline-order.md`, step 4d): an unread card whose original posting was found is read there.
+
+Then the sources a sweeper **without** the browser couldn't read (a JS-only page, empty HTML, a 403 or a check), and
+every card with `unread` whose `origin` is not `paused` (`UNREAD`, their files), go to one more browser sweeper **in the
+same run**, so today's roles aren't lost; `source-check` then finds a cheaper access for the next run. A card still
+unread after it goes to no verifier or briefer: it is **held**, never recorded, and `carry_held.py` brings it to the
+next run.
 
 ## 4. Merge and dedupe
 
@@ -292,9 +301,21 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
 
 6. **The origin first by script, then by agent.** [`scripts/origin.py`](scripts/origin.py) follows each card's link to
    the end and, when a board hides it, looks for the same title on the company's own public board; `--paused` names the
-   sites it must not open. What it could not settle, and the briefing of every new card, goes to the
-   [`posting-briefer`](../../agents/posting-briefer.md) agent, one card per call, which reads the posting at its origin
+   sites it must not open. After the verifiers name the employers, `origin.py run <run> --retry` looks once more at the
+   cards it left open; a link it swaps is matched again (point 2) by the briefer's known-link command and, in a
+   Notion pipeline, by the create script. What it still could not settle, and the briefing of every new card, goes to the
+   [`posting-briefer`](../../agents/posting-briefer.md) agent, which reads the posting at its origin
    (`CHECK` = `scripts/target_rule.py` for a card with `check_description`).
+
+   **Every card with `verdict: "new"` is briefed in the run that verified it**, whatever its level, country or however
+   many there are: the session never picks a subset. In two passes:
+   - **lists without a browser**: one file per list, `<run>/brief/list<n>.txt`, about 14 card paths, one per line;
+     one agent per list (`CARDS`, `DONE` = `<run>/brief/list<n>.done`, `BROWSER: no`), up to 10 at once;
+   - **then one card per call** with the browser (`CARD_FILE`, `BROWSER: yes`) only for the cards left with
+     `apply: "needs-browser"`.
+
+   When something stops the run (the usage limit, a refusal), what was not briefed stays as a **held** card (the create
+   script holds a new card with no `apply` or no `description`; `carry_held.py` brings it back) for the next run, and the report says how many and why (§5).
 
 7. **A title that only the description can decide.** With **Check-the-description terms** in `rules.md` (`mobile`,
    say, or `nurse`), a title with one of them, no target, other-stack or excluded term and no
@@ -314,7 +335,7 @@ today's roles aren't lost; `source-check` then finds a cheaper access for the ne
    Notion pipeline, `scripts/notion/fold_cards.py <run> --after-check` joins the copies one role has per city. **A card still marked is never
    recorded.** A card with `to_decide` is reported under *For you to decide* with that doubt, and queued `To decide`.
    A title with a check word that `script_cards.py` could not read is in `scripts/no-text.tsv`, marked in its last
-   column: the re-route sweeper marks its card, and one it can't read either keeps an empty `description`. A card
+   column: `no_text.py` marks its card, and one nobody reads stays unread and held, not judged. A card
    with `verdict: "skip"` never goes to a verifier.
 
 **The order of a scripted sweep** — which script or agent runs when, what each leaves on disk, and how a
@@ -323,7 +344,7 @@ markdown one.
 
 **Notion pipeline scripts.** With a `notion` pipeline, the index, the dedupe and the page creation can run
 with no model: [`scripts/notion/`](scripts/notion/card-format.md) holds them (the card format, `vagas_index.py`,
-`sweep_candidates.py`, `carry_held.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `mode_level.py`,
+`sweep_candidates.py`, `carry_held.py`, `fold_cards.py`, `refine_cards.py`, `script_cards.py`, `no_text.py`, `mode_level.py`,
 `create_opportunities.py`) and the Notion client they share, plus `sources.py` for sources kept in a Notion
 database (pull to the markdown page, push, run the scripts). Three ways to use them:
 
@@ -331,7 +352,8 @@ database (pull to the markdown page, push, run the scripts). Three ways to use t
   `scripts/notion/notion_check.py` (read-only; it lists what does not match). Nothing else to configure.
 - **Your own Notion:** the same, plus `notion.json` → `names` with the names of your properties and options
   (only the differences; `notion_schema.py` prints the keys). `profile-template/notion.md` explains both.
-- **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts.
+- **No Notion:** the markdown pipeline covers the sweep (`pipeline.md`, `sources.md`); skip these scripts, except
+  `carry_held.py` and `no_text.py`, which every pipeline runs.
 
 What titles count (target terms, other specialties, country aliases) is read from the profile's `rules.md` →
 Targeting. Each part is optional on its own: sources in markdown with opportunities in Notion works, and the
@@ -351,6 +373,7 @@ Discarded: <n> by reason   (US-only, other country, junior, specialty, closed)
 Dropped by their description: <n> (no target term; the sum of script_cards.py, every `check` and the briefers' `not-target`; only with Check-the-description terms)
 Not read back: <name> — say "sweep only <name> since <SINCE>" (only when the search changed)
 Given up: <company> — <role> — <why> | <link>   (what `rejected.py collect` and `carry_held.py` printed as GIVEN UP)
+Left for the next run: <n> (<why>)   (cards held unread, and new cards not briefed: `held.tsv`, `not-recorded.tsv`; markdown: cards with no row)
 Sources: <name> — ok | nothing new | down (<why>) | needs login | blocked (<tool>, <n> calls)
 Scripts to repair: <name> — <error or suspect, with the numbers> (read by an agent today)
 Scripts awaiting approval: <name> — new | changed (read by an agent today; the user reviews it with `pending` / `show` / `approve`)
@@ -379,7 +402,7 @@ every posting the run read and dropped in the profile's `rejected.md`, with the 
 again ([`pipeline-order.md`](pipeline-order.md), "Rejected postings"). Never in Notion, whatever the pipeline.
 
 **Remember what was found.** In a markdown pipeline, every card reported as new or for the user is
-recorded in the **Opportunities** table (never a card still `check_description: true`) (`pipeline-keeper`, `EVENT: opportunity`, status `open`,
+recorded in the **Opportunities** table (never a card still `check_description: true`, unread or not briefed) (`pipeline-keeper`, `EVENT: opportunity`, status `open`,
 `skipped: <why>` for the discarded ones worth remembering) before the hand-off — that is the sweep's
 memory, and the next run's dedupe. In a `notion` pipeline the record is the opportunity page
 (`opportunity-log`, opportunity-only), as the profile's rules say what to record.

@@ -1,8 +1,10 @@
 """The keys that tell two postings apart, shared by the Notion scripts and the markdown known-link command:
 the job id inside a link, the company without suffixes, the role without the company.
 Standard library only."""
+import base64
+import json
 import re
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 
 # Query parameters that only say where a click came from, the session, or how a list was shown (language, page,
@@ -53,13 +55,27 @@ def workday_key(url):
     return f"{(host.group(1) or host.group(2)).lower()}/{number}"
 
 
+def gupy_portal_key(url):
+    """The job id of a Gupy portal link (`/job/<base64 of {"jobId": …, "source": …}>`), "" when it has none: the text
+    changes with the source, and the company's own address is `/jobs/<id>`."""
+    found = re.search(r"gupy\.io/job/([A-Za-z0-9+/=_%-]+)", url)
+    if not found:
+        return ""
+    raw = unquote(found.group(1)).rstrip("/=").replace("-", "+").replace("_", "/")
+    try:
+        job = str(json.loads(base64.b64decode(raw + "=" * (-len(raw) % 4)))["jobId"])
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return job if job.isdigit() else ""
+
+
 def link_key(url):
     """The part of a URL that identifies the posting."""
     if not url:
         return ""
-    workday = workday_key(url)
-    if workday:
-        return workday
+    own = workday_key(url) or gupy_portal_key(url)
+    if own:
+        return own
     for pattern in (r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d{6,})", r"lever\.co/[^/]+/([0-9a-f-]{36})",
                     r"greenhouse\.io/[^/]+/jobs/(\d+)", r"[?&]gh_jid=(\d+)", r"ashbyhq\.com/[^/]+/([0-9a-f-]{36})",
                     r"himalayas\.app/companies/([^/]+/jobs/[^/?#]+)", r"jobgether\.com/offer/([0-9a-f]+)",
