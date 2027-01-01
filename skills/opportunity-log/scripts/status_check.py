@@ -216,7 +216,8 @@ def by_api(host, segs, query, get):
                 return "closed", "Workday API 404"
             if status == 200 and '"jobPostingInfo"' in body:
                 return "open", "Workday API 200"
-    if host.endswith(".gupy.io") and len(segs) >= 2 and segs[0] == "jobs" and segs[1].isdigit():
+    gupy_job = link_key(f"https://{host}/" + "/".join(segs)) if host.endswith(".gupy.io") else ""
+    if len(segs) >= 2 and segs[0] in ("jobs", "job") and gupy_job.isdigit():
         # A Gupy job page that no longer exists redirects to the candidate sign-in: no evidence either way. The
         # board's own list can only confirm a job is still published.
         _, _, page = get(f"https://{host}/")
@@ -225,7 +226,7 @@ def by_api(host, segs, query, get):
             ids = {str(j.get("id")) for j in json.loads(found.group(1))["props"]["pageProps"].get("jobs") or []} if found else None
         except (ValueError, KeyError, AttributeError):
             ids = None
-        if ids and segs[1] in ids:
+        if ids and gupy_job in ids:
             return "open", "Gupy board lists it"
         return "unverified", "not on the Gupy board's list (its job page redirects to sign-in, which proves nothing)"
     if host.endswith(".inhire.app") and len(segs) >= 2 and segs[0] == "vagas":

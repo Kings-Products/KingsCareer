@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
     def opts(self, **kw):
         base = dict(scripts=self.scripts, out=os.path.join(self.tmp, "out"), terms="ios", board_terms="", since=None, known=None,
                     workers=2, health=None, repair=None, no_playwright=True, only=None, accept=False, proof="",
-                    approvals=self.approvals, detach=False, ids=[], all=False, id=None, url="")
+                    approvals=self.approvals, detach=False, ids=[], all=False, id=None, url="", type="")
         base.update(kw)
         return argparse.Namespace(**base)
 
@@ -1277,6 +1277,57 @@ class NotGenericTests(Base):
         run = subprocess.run([sys.executable, "-I", RUNNER, "lint", "--scripts", self.scripts, "--terms", "welder"],
                              capture_output=True, text=True)
         self.assertEqual((run.returncode, "term in the path" in run.stdout), (1, True))
+
+
+def listing(*companies):
+    jobs = [dict({"title": "iOS Dev %d" % n, "link": "https://o/%d" % n}, **({"company": c} if c else {}))
+            for n, c in enumerate(companies)]
+    return "import json\nprint(json.dumps(%r))\n" % {"total": len(jobs), "jobs": jobs}
+
+
+class EmployerTests(Base):
+    def test_check_counts_the_named_jobs_and_warns_only_a_source_with_many_employers(self):
+        path = os.path.join(self.tmp, "s.py")
+        for companies, kind, count, warned in ((("Acme", None), "aggregator", "1 of 2", False),
+                                               ((None, None), "Aggregator", "0 of 2", True),
+                                               ((None,), "platform", "0 of 1", True),
+                                               ((None,), "board", "0 of 1", False),
+                                               ((None,), "", "0 of 1", False)):
+            with self.subTest(kind=kind, companies=companies):
+                with open(path, "w") as f:
+                    f.write(listing(*companies))
+                code, out, _ = self.call(sr.check, file=path, type=kind)
+                self.assertEqual(code, 0)
+                self.assertIn("company: %s jobs name one" % count, out)
+                self.assertEqual("WARNING: no job names its employer" in out, warned)
+
+    def test_a_renamed_type_option_still_warns_and_stays_as_it_is(self):
+        renamed = mock.Mock(option_key=lambda group, name: {"Agregador": "aggregator"}.get(name, name))
+        self.add("bare", listing(None), type="Agregador")
+        self.call(sr.approve, ids=["bare"])
+        with mock.patch("target_rule.schema", return_value=renamed):
+            results, out = self.run_all()
+        self.assertEqual(results["bare"]["type"], "Agregador")
+        self.assertIn("return `company` if the answer has it: BARE\n", out)
+
+    def test_with_no_type_the_readers_lines_say_it(self):
+        self.assertTrue(sr.many_employers("", "linkedin_jobs"))
+        self.assertFalse(sr.many_employers("board", "linkedin_jobs"))
+        self.assertFalse(sr.many_employers("", "ats_list https://acme.example.com"))
+
+    def test_only_a_text_names_an_employer(self):
+        self.assertEqual(sr.employers([{"company": "Acme"}, {"company": {"name": "x"}}, {"company": "  "}, {}]), 1)
+
+    def test_run_keeps_the_employer_and_names_the_sources_without_one(self):
+        self.add("named", listing("Acme", None), type="aggregator")
+        self.add("bare", listing(None), type="list")
+        self.add("own", listing(None), type="board")
+        for source_id in ("named", "bare", "own"):
+            self.call(sr.approve, ids=[source_id])
+        results, out = self.run_all()
+        self.assertEqual([j.get("company") for j in results["named"]["jobs"]], ["Acme", None])
+        self.assertIn("company: 1 of 3 jobs from sources with many employers name one", out)
+        self.assertIn("return `company` if the answer has it: BARE\n", out)
 
 
 if __name__ == "__main__":

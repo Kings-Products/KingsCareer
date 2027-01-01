@@ -264,7 +264,7 @@ sweep until someone notices. Per source:
      list it in the report, with the user present or not. A script that fails `check` is never approved.
    - **`ask`, empty or missing:** its content is run only after the user approved it, as the next two items say.
    - **With the user present:** show the user the script (the whole text) and say that `check` runs it once
-     with their access. Only after an explicit ok, run `sources_run.py check <file> --terms "<terms>" --url <source url>`: valid
+     with their access. Only after an explicit ok, run `sources_run.py check <file> --terms "<terms>" --url <source url> --type <the source's type>`: valid
      JSON, the count matches what the page shows (within a few), one distinct link per posting, the last
      page reached. Store it (step 3), then, once the user confirms they read it, `sources_run.py approve
      --scripts <folder> <id> --terms "<terms>"`. Approving is the user's decision, never inferred from "looks fine".

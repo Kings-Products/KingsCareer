@@ -30,6 +30,7 @@ GAP = 1.5                # seconds between pages
 def convert(row):
     """One posting of the answer -> the contract's job. `date` is ISO (YYYY-MM-DD) and drives the stop."""
     return {"title": row.get("title") or "", "link": row.get("applyUrl") or "", "location": row.get("location"),
+            "company": row.get("company"),  # the employer's own name; drop the key on one company's board
             "remote": None, "date": (row.get("createdAt") or "")[:10] or None}
 # ------------------------------------------------------------------------------------------------------------------
 
