@@ -1,11 +1,13 @@
 # Sweep card — one JSON file per posting
 
 The daily sweep never writes to Notion while it searches. Every posting found becomes one JSON file in
-`<profile>/sweeps/run-<YYYY-MM-DD>/cards/<slug>.json`; scripts dedupe and create the pages.
+`<profile>/sweeps/run-<YYYY-MM-DD>/cards/<slug>.json`; scripts dedupe and create the pages. The file name must be
+unique in the folder: whoever writes a new card never overwrites an existing one.
 
 | Step | Who | Fields it writes |
 |---|---|---|
 | 1. Sweep | `source-sweeper` agents | everything under "found", plus `description` (the posting's literal text) |
+| 1a. No text | [`no_text.py`](no_text.py) | a card for each posting the scripts got no text for: `description`, or `unread` |
 | 1b. Origin | [`origin.py`](../origin.py) | `origin`, and `link` + `via` when it found the posting's origin |
 | 2. Candidates | `sweep_candidates.py` | `candidates` |
 | 3. Verify + enrich | [`sweep-verifier`](../../../../agents/sweep-verifier.md) → [`posting-briefer`](../../../../agents/posting-briefer.md) | `verdict`, `merge_into`, `previous`, `notes`, `apply`, and everything under "enriched" |
@@ -89,6 +91,9 @@ scripts write come from `notion_schema.py`: the template's, or the profile's `no
 - `check_description`: `true` on a card kept only by a "Check-the-description term", until its text is judged
   (`target_rule.py check`, the `posting-briefer` agent); `false` once judged. A card still `true` is never recorded as a new posting.
   `origin_read` and `unread_link` are the check's own notes: the link whose text it read, or failed to read.
+- `unread`: why nobody could read the posting, on a card with an empty `description`. No verifier or briefer gets
+  it and the create script holds it (`held: "not read: <why>"`), so `carry_held.py` brings it to the next run.
+  Whoever fills `description` removes it.
 - `to_decide`: one line with the doubt the scripts leave to the user.
 - `previous`: the ids of every earlier page of the same role (one id or a list). `fold_cards.py` fills it for an
   aggregator card whose role already has pages in the same country; the `sweep-verifier` agent checks it and fills

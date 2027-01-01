@@ -635,7 +635,11 @@ def linkedin_post_date(url):
 
 def json_ld(url):
     # Many careers pages (Teamtailor and others) embed the posting as schema.org JSON-LD.
-    page = get(url)
+    return posting_data(get(url))
+
+
+def posting_data(page):
+    """The posting a page embeds as schema.org JSON-LD, or None."""
     for block in re.findall(r"<script[^>]*application/ld(?:\+|&#x2B;|&#43;)json[^>]*>(.*?)</script>", page, re.S | re.I):
         try:
             data = json.loads(block, strict=False)
@@ -739,7 +743,8 @@ def main():
         try:
             result = fetcher(url)
         except Exception as error:  # a dead posting or a changed endpoint: try the next source
-            print(f"{fetcher.__name__}: {error}", file=sys.stderr)
+            detail = (getattr(error, "stderr", None) or b"").decode(errors="replace").strip()  # curl says the HTTP status
+            print(f"{fetcher.__name__}: {error} {detail}".rstrip(), file=sys.stderr)
             continue
         if result:
             result["url"] = url

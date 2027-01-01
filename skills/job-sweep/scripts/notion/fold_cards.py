@@ -16,6 +16,7 @@ Opportunities table already has. Two rules, both on the company key + the role w
      joining the open one and recording it again. A page of that role in another country is left to the
      `sweep-verifier` agent (it may be a country copy to merge).
 A card that names no company yet is never folded nor matched to a page here: the `sweep-verifier` agent names it and decides.
+A card nobody read (`unread`, no_text.py) is left alone.
 A card whose origin is confirmed (`origin.py`) is its own job: another card or page in the same place doesn't absorb it,
 only the copies for other places fold. `same-origin` cards already have their page and are left alone.
 Copies whose description still had to be judged stay apart when their texts differ. `--after-check` folds them once the
@@ -35,6 +36,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vagas_index import company_key, index_items, role_key, run_date  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
+import rejected  # noqa: E402
 from sweep_candidates import UNNAMED  # noqa: E402
 
 PLACE = re.compile(r"\b(?:remot[eo]|remote work|trabalho remoto|home office|h[ií]brido|hybrid|presencial|on site|onsite|"
@@ -129,7 +131,8 @@ def main():
     cards = []
     for path in sorted(glob.glob(os.path.join(run, "cards", "*.json"))):
         card = normalize_card(json.load(open(path, encoding="utf-8")))
-        if card.get("aggregator") and card.get("verdict") != "same-origin" and (judged(card) or not after_check):
+        if card.get("aggregator") and card.get("verdict") != "same-origin" and not rejected.unread(card) \
+                and (judged(card) or not after_check):
             cards.append((path, card))
 
     groups = collections.defaultdict(list)

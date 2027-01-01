@@ -435,7 +435,7 @@ def at_origin(card):
 
 def unresolved(card):
     """A mark still to be settled; a card recorded, or that nobody can apply to for now, keeps it."""
-    return card.get("check_description") is True and not card.get("created") \
+    return card.get("check_description") is True and not card.get("created") and not rejected.unread(card) \
         and card.get("verdict") in (None, "", "new", "merge") and card.get("apply") in (None, "", "ok") \
         and origin_of(card) not in ("paused", "gone")
 

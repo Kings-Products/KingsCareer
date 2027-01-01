@@ -9,7 +9,7 @@ posting's literal text from fetch_posting.py. A company board names the company;
 (an aggregator, a job board) takes it from the job's "company" field when the script gives one, or else
 leaves it to the `sweep-verifier` agent, and marks the card "aggregator",
 as the agents' cards from such sources are. A posting whose text can't be fetched gets no card and
-is listed in <run>/scripts/no-text.tsv. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
+is listed in <run>/scripts/no-text.tsv, for no_text.py. A title of another stack only (the profile's "Other-stack terms" with none of its "Target terms", see
 target_rule.py) is dropped here, as a sweeper would. A title with one of the "Check-the-description terms" and no
 target term is decided by the text. No target term in the full text of the employer's own page (a company board or a
 hiring system) → filed as `not-target`, with no card; a target term → a normal card; anything less certain keeps the
@@ -104,6 +104,24 @@ def fetch(link):
         return None
 
 
+def card_of(source, job, posting):
+    """The card of one job of a source, from the posting's text (empty when nobody read it; see no_text.py)."""
+    board = source.get("type") == schema("sources").option("type", "board")
+    # A job board that lists many employers names each one in the job's own "company" field.
+    company = source["name"] if board else (job.get("company") or "").strip() or None
+    card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
+            "source": source["name"],
+            "title": f"{company} → {job['title']}" if company else job["title"],
+            "empresa": company, "link": job["link"], "post": None, "email": None,
+            "pais": None, "local": job.get("location") or posting.get("location"),
+            "criacao": job.get("date") or job.get("posted") or posting.get("posted_at"),
+            "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
+            "description": posting.get("text") or "", "found_by": "script"}
+    if not board:
+        card["aggregator"] = True
+    return card
+
+
 def carded_links(run):
     links = set()
     for name in os.listdir(os.path.join(run, "cards")):
@@ -185,20 +203,9 @@ def main():
                     off_target.append(("not-target", job["link"], job["title"], source["name"]))
                     dropped_now.append((job["link"], source["name"], job["title"], "no target term"))
                     continue
-                # A job board that lists many employers names each one in the job's own "company" field.
-                company = source["name"] if board else (job.get("company") or "").strip() or None
-                card = {"slug": file_name(f"{company or source['name']} {job['title']}", job["link"]),
-                        "source": source["name"],
-                        "title": f"{company} → {job['title']}" if company else job["title"],
-                        "empresa": company, "link": job["link"], "post": None, "email": None,
-                        "pais": None, "local": job.get("location") or posting.get("location"),
-                        "criacao": job.get("date") or job.get("posted") or posting.get("posted_at"),
-                        "description_header": " — ".join(p for p in (posting.get("title"), posting.get("location")) if p),
-                        "description": posting["text"], "found_by": "script"}
+                card = card_of(source, job, posting)
                 if found:
                     card["check_description"] = found != "keep"
-                if not board:
-                    card["aggregator"] = True
                 json.dump(card, open(os.path.join(run, "cards", card["slug"] + ".json"), "w"), ensure_ascii=False, indent=1)
                 counts["cards"] += 1
             no_text.flush()

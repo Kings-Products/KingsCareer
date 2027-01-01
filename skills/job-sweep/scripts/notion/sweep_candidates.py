@@ -13,7 +13,8 @@ other card gets a `candidates` list:
 an existing page or another card of the same run with the same link key, the same company + role, the
 same role in the same country, or the same company with a similar role (titles that differ only by a tag,
 a level word or a place: "[Platform] Senior iOS Engineer" / "iOS Engineer (KMP)" / "Desenvolvedor iOS - SP"),
-or any other page of the same named company. A card with an empty list is new for sure; the `sweep-verifier` agent only compares
+or any other page of the same named company. A card nobody read (no_text.py) gets an empty list and is in no other card's.
+A card with an empty list is new for sure; the `sweep-verifier` agent only compares
 the cards that have candidates. Each page candidate carries its `created` date: a page created on the run's date can
 absorb the card (a country copy to merge), and an earlier one goes to the card's `previous`, for the create script
 to join or record again. Prints a summary: how many cards, how many with candidates.
@@ -36,6 +37,7 @@ from vagas_index import index_items, link_key, role_key  # noqa: E402
 from link_keys import company_key, same_job  # noqa: E402
 from career_profile import schema  # noqa: E402
 from notion_schema import normalize_card  # noqa: E402
+import rejected  # noqa: E402
 
 
 def same_company(title, empresa=""):
@@ -141,7 +143,8 @@ def main():
                 page_by_link.setdefault(key, item)
                 page_links[item["id"]].add(key)
     first_in_run, dropped, same_origin = {}, [], 0
-    for path, card in list(cards.items()):
+    # A card nobody read comes last: of two with one link, the one with the text stays.
+    for path, card in sorted(cards.items(), key=lambda item: (rejected.unread(item[1]), item[0])):
         name = os.path.basename(path)
         card_keys = {link_key(card.get("link") or ""), link_key(card.get("post") or "")} - {""}
         match = next((k for k in card_keys if k in page_by_link or k in first_in_run), None)
@@ -184,7 +187,9 @@ def main():
                              "pais": item["country"], "local": item["local"], "status": item["status"],
                              "created": item["created"]})
     in_run = collections.defaultdict(list)
-    for path, card in cards.items():
+    # A card nobody read is compared with nothing: a verifier could not judge it, or drop a readable copy for it.
+    readable = {path: card for path, card in cards.items() if not rejected.unread(card)}
+    for path, card in readable.items():
         for k in keys(card["title"], card.get("link") or "", card.get("pais") or [], card.get("empresa") or ""):
             in_run[k].append(os.path.basename(path))
 
@@ -236,7 +241,7 @@ def main():
                           "pais": item["country"], "local": item["local"], "status": item["status"],
                           "created": item["created"], "reason": reason})
         # Cards of the same run are compared too: a posting reached twice in one sweep has no page yet.
-        for other, other_card in cards.items():
+        for other, other_card in readable.items():
             name = os.path.basename(other)
             if other == path or name in seen or same_company(other_card["title"], other_card.get("empresa") or "") not in parents:
                 continue
@@ -248,7 +253,7 @@ def main():
     # First pass: which page texts the comparison will read; fetch them all at once, then compare for real.
     global WANTED
     WANTED = set()
-    for path, card in cards.items():
+    for path, card in readable.items():
         candidates(path, card)
     wanted, WANTED = sorted(WANTED), None
     with ThreadPoolExecutor(FETCH_WORKERS) as pool:
@@ -257,7 +262,7 @@ def main():
 
     with_candidates = 0
     for path, card in cards.items():
-        found = candidates(path, card)
+        found = candidates(path, card) if path in readable else []
         card["candidates"] = found
         with_candidates += bool(found)
         with open(path, "w", encoding="utf-8") as f:

@@ -155,6 +155,11 @@ def dead_end(card):
     return "closed" if apply.startswith("gone") else "blocked" if apply.startswith(("blocked", "no way")) else None
 
 
+def unread(card):
+    """A card no script could read and nobody filled since (no_text.py): held, never a page, judged or filed."""
+    return bool(card.get("unread")) and not str(card.get("description") or "").strip()
+
+
 def card_entries(card, reason):
     """One entry per link that leads to the posting. The copies for other places share its text, so what the text
     ruled out rules them out too; what was closed or old about one link says nothing about theirs."""
